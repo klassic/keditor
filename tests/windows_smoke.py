@@ -42,10 +42,10 @@ def screen(handle):
 def type_keys(handle, text):
     records = bytearray()
     # KEY_EVENT_RECORD uses UTF-16 code units. Include key-up events, a real
-    # right-arrow key and Ctrl-C/S alongside regular text and a surrogate pair.
+    # right-arrow key and Ctrl combinations alongside text and a surrogate pair.
     for (code,) in struct.iter_unpack("<H", text.encode("utf-16-le")):
-        vk = {3: 67, 19: 83, 13: 13, 27: 27, 0: 39}.get(code, 0)
-        held = 8 if code in (3, 19) else 0
+        held = 8 if code in (3, 14, 19, 25) else 0
+        vk = code + 64 if held else {13: 13, 27: 27, 0: 39}.get(code, 0)
         for down in (1, 0):
             records.extend(struct.pack("<H2xIHHHHI", 1, down, 1, vk, 0, code, held))
     written = DWORD()
@@ -80,6 +80,15 @@ def exercise(binary, folder):
             wait_for("first frame", lambda: "NORMAL" in screen(stdout))
             assert not mode(stdin) & 7, "processed, line or echo input still enabled"
             assert mode(stdout) & 4, "VT processing was not enabled"
+            type_keys(stdin, "A se")
+            wait_for("completion popup", lambda: "Ctrl-N/P" in screen(stdout))
+            type_keys(stdin, "\x0e")
+            wait_for("Ctrl-N", lambda: "> seed" in screen(stdout))
+            type_keys(stdin, "\x19")
+            wait_for("Ctrl-Y", lambda: "seed seed" in screen(stdout) and "Ctrl-N/P" not in screen(stdout))
+            type_keys(stdin, "\x1bu")
+            wait_for("completion undo", lambda: "Undone" in screen(stdout) and "seed seed" not in screen(stdout))
+            type_keys(stdin, "0")
             type_keys(stdin, "i日本😀\rabc\0!")
             wait_for("inserted text", lambda: "abcs!eed" in screen(stdout))
             type_keys(stdin, "\x03")

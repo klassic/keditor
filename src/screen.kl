@@ -1,5 +1,7 @@
 module screen
 
+import completion.{Completion}
+
 import std.math.{min, max, clamp}
 import std.path.{basename, fileExtension}
 import std.unicode.{graphemes, displayWidth, cutToWidth, padToWidth}
@@ -30,6 +32,7 @@ record View {
   total: Int
   theme: String
   ignoreCase: Boolean = false
+  menu: Completion? = null
 }
 
 record Frame { text: String; top: Int; left: Int }
@@ -301,6 +304,34 @@ private def statusBar(v: View, width: Int, p: Palette): String = {
 record Pane { x: Int; y: Int; width: Int; height: Int }
 record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int }
 
+// The popup stays in the active text area, even in a horizontally scrolled
+// split. Flip it above the cursor if there is more space there.
+private def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<String>): Unit = {
+  val below = pane.height - 2 - y
+  val count = min(min(menu.items.size(), 7), max(y, below))
+  if(count <= 0 || pane.width < 4) return ()
+  val first = clamp(menu.selected - count / 2, 0, menu.items.size() - count)
+  val top = pane.y + (if(below >= count) y + 1 else y - count)
+  mutable wordWidth = 10
+  mutable kindWidth = 0
+  foreach(item in menu.items) {
+    wordWidth = max(wordWidth, displayWidth(plain(item.word)))
+    kindWidth = max(kindWidth, displayWidth(plain(item.kind)))
+  }
+  val label = if(pane.width >= kindWidth + 14) kindWidth + 2 else 0
+  val width = min(pane.width, min(40, wordWidth) + label + 3)
+  val left = pane.x + clamp(x - 2, 0, pane.width - width)
+  val room = width - label - 3
+  foreach(i in range(0, count)) {
+    val item = menu.items[first + i]
+    val selected = first + i == menu.selected
+    out.push(moveTo(top + i, left) + (if(selected) p.badge + "> " else p.bar + "  "))
+    out.push(padToWidth(cutToWidth(plain(item.word), room, "…"), room))
+    if(label > 0) out.push((if(selected) "" else p.accent) + "  " + padToWidth(plain(item.kind), kindWidth))
+    out.push(" ")
+  }
+}
+
 private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<String>): Viewport = {
   val cols = pane.width
   val bodyRows = max(0, pane.height - 1)
@@ -331,6 +362,11 @@ private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out:
       out.push(drawLine(view, row, left, room, lang, p, base))
     }
     i += 1
+  }
+  val menu = view.menu
+  if(menu != null && bodyRows > 1) {
+    val x = gutter + cellOf(line, menu.start, max(1, view.tabstop)) - left
+    popup(menu, pane, x, view.row - top, p, out)
   }
   if(pane.height > 0) out.push(moveTo(pane.y + bodyRows, pane.x) + statusBar(view, cols, p))
   Viewport {
@@ -366,7 +402,14 @@ private def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, 
   } else {
     val pending = cutToWidth(plain(view.pending), cols, "")
     val space = cols - displayWidth(pending)
-    val message = cutToWidth(plain(view.status), max(0, space - 1), "…")
+    val menu = view.menu
+    val hint = if(menu == null) view.status else {
+      val index = if(menu.selected < 0) "" else "#{menu.selected + 1}/"
+      val detail = menu.items[max(0, menu.selected)].detail
+      val guide = if(detail != "") detail + "    " else ""
+      "#{index}#{menu.items.size()}  " + guide + "Tab accept    Ctrl-N/P select    Ctrl-E cancel"
+    }
+    val message = cutToWidth(plain(hint), max(0, space - 1), "…")
     out.push(if(pending == "") message else padToWidth(message, space) + p.accent + pending)
   }
   val shape = if(view.prompt != "" || view.mode == "INSERT") "6" else if(view.mode == "REPLACE") "4" else "2"

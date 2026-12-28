@@ -5,6 +5,8 @@ import edit
 import commands
 import plugins
 import motion
+import completion
+import omni.{symbolMenu, filterSymbols}
 import std.math.{min, max, clamp}
 import std.result.{attempt}
 
@@ -12,6 +14,8 @@ mutable prompt = ""
 mutable caret = 0
 mutable pageHeight = 22
 mutable failed = false
+mutable menu: Completion? = null
+private mutable ctrlX = false
 
 private mutable digits = 0
 private mutable multiplier = 0
@@ -35,11 +39,13 @@ private mutable historyAt = 0
 
 def pendingKeys(): String =
   (if(recording != "") "recording @" + recording + "  " else "") +
+  (if(ctrlX) "^X  ^O Klassic" else "") +
   (if(register != "") "\"" + register else "") +
   (if(multiplier > 0) toString(multiplier) else "") + operator +
   (if(digits > 0) toString(digits) else "") + awaiting
 
 private def clearPending(): Unit = {
+  ctrlX = false
   operator = ""
   awaiting = ""
   register = ""
@@ -48,6 +54,7 @@ private def clearPending(): Unit = {
 }
 
 def resetInput(): Unit = {
+  menu = null
   if(inserting()) finishInsert()
   mode = "NORMAL"
   prompt = ""
@@ -359,7 +366,89 @@ private def normalKey(key: String): Unit = {
   clearPending()
 }
 
+// A dot repeat must insert the same spelling even after the candidate
+// order changes. Keep raw keystrokes for macros, but omit menu navigation
+// from the change and remember the accepted edit relative to the cursor.
+private def omitPreviewKey(): Unit = {
+  if(depth == 0 && !sequence.isEmpty()) { sequence.pop(); () }
+}
+
+private def accept(shown: Completion, key: String, keepKey: Boolean): Unit = {
+  val word = shown.items[max(0, shown.selected)].word
+  if(depth == 0) {
+    omitPreviewKey()
+    sequence.push("complete:#{col - shown.start}:#{word}")
+    if(keepKey) sequence.push(key)
+  }
+  completeWord(shown.start, word)
+  if(keepKey) insertKey(key)
+}
+
+private def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
+  if(startsWith(key, "complete:")) {
+    val edit = key.drop(9)
+    val sep = indexOf(edit, ":")
+    return completeWord(max(0, col - edit.take(sep).toIntOr(0)), edit.drop(sep + 1))
+  }
+  if(key == "ctrl-x") {
+    omitPreviewKey()
+    ctrlX = true
+    return ()
+  }
+  if(extended && key == "ctrl-o") {
+    omitPreviewKey()
+    attempt(() => symbolMenu(ignoreCase)) match {
+      case Ok(result) => {
+        menu = result
+        if(result == null) status = "No Klassic completion matches"
+      }
+      case Err(message) => status = "Klassic: " + message
+    }
+    return ()
+  }
+  if(key == "ctrl-n" || key == "ctrl-p") {
+    omitPreviewKey()
+    val choices = if(shown == null || shown.selected < 0 && shown.symbols == null) wordMenu(true, ignoreCase) else shown
+    if(choices == null) status = "No completion matches"
+    else menu = cycle(choices, key == "ctrl-p")
+    return ()
+  }
+  if(shown != null) {
+    if(key == "ctrl-e") return ()
+    if(key == "shift-tab" || key == "up" || key == "down") {
+      omitPreviewKey()
+      menu = cycle(shown, key != "down")
+      return ()
+    }
+    if(key == "tab" || key == "ctrl-y") return accept(shown, key, false)
+    if(shown.selected >= 0) {
+      if(key == "enter") return accept(shown, key, false)
+      if(key == "escape" || length(key) == 1 && !wordCode(codePoint(key))) return accept(shown, key, true)
+    }
+  }
+  val previousRow = row
+  insertKey(key)
+  if(key == "backspace" || length(key) == 1 && wordCode(codePoint(key))) {
+    if(shown != null && row == previousRow && col >= shown.start) {
+      val pool = shown.symbols
+      if(pool != null) {
+        menu = filterSymbols(pool, shown.start, ignoreCase)
+        return ()
+      }
+      if(!autocomplete && col > shown.start) {
+        menu = wordMenu(true, ignoreCase)
+        return ()
+      }
+    }
+    if(autocomplete) menu = wordMenu(false, ignoreCase)
+  }
+}
+
 private def dispatch(key: String): Unit = {
+  val shown = menu
+  val extended = ctrlX
+  ctrlX = false
+  menu = null
   if(panel.size() > 0) return panelKey(key)
   if(prompt != "") return promptKey(key)
   if(key == "ctrl-s") {
@@ -391,7 +480,7 @@ private def dispatch(key: String): Unit = {
       return clearPending()
     }
   }
-  if(inserting()) insertKey(key) else normalKey(key)
+  if(inserting()) typing(key, shown, extended) else normalKey(key)
 }
 
 private def step(key: String): Unit = {
@@ -423,6 +512,7 @@ def feed(key: String): Unit = {
       clearPending()
       sequence.clear()
       prompt = ""
+      menu = null
       mode = "NORMAL"
       position(here())
     }

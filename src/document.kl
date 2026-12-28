@@ -81,6 +81,7 @@ def line(): String = lines[row]
 def dirty(): Boolean = revision != saved
 def bufferCount(): Int = buffers.size()
 def bufferPath(i: Int): String = if(i == active) path else buffers[i].path
+def bufferLines(i: Int): Array<String> = if(i == active) lines else buffers[i].state.lines
 def bufferDirty(i: Int): Boolean =
   if(i == active) dirty() else buffers[i].saved != buffers[i].state.id
 

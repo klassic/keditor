@@ -32,6 +32,7 @@
 | 移動 | `h j k l`、矢印、`w b e W B E`、`0 ^ $`、`gg G 42G`、`f t F T`、`; ,`、`%`、`{ }` |
 | スクロール | Ctrl-D / U / F / B、`zz zt zb`、`H M L` |
 | 挿入・置換 | `i a I A o O`、`r R`、挿入中の Ctrl-W / U、Delete |
+| 入力補完 | Ctrl-N / P で候補を選択、Tab で確定、Ctrl-E で取り消し。Ctrl-X Ctrl-O で Klassic の型を使った補完 |
 | 編集 | `x X d c y p P J ~`、`dd cc yy`、`D C Y`、`>> << ==`、`gU gu`、`.` |
 | 範囲 | `v` で文字、`V` で行、Ctrl-V で矩形。例として `2d3w`、`ci"`、`da(`、`yiw`、矩形選択後の `I` |
 | レジスタ・マーク | `"ayy`、`"ap`、`:reg`、`ma`、`'a`、バッククォートと `a` |
@@ -46,6 +47,33 @@
 ![サンプルとプラグイン実装を左右に分割し、words を検索](docs/split.png)
 
 最大2ペインです。同じファイルを開くと編集内容と履歴を共有し、カーソル位置は別々に保持します。分割中の `:q` は現在のペインを閉じます。全体を終了するには `:qa` を使います。未保存のバッファがあれば確認できるよう終了を止めます。
+
+## 入力補完を試す
+
+`ke examples/timetable.kl` でサンプルを開き、`16ggO` で16行目の上に空行を作って `pri` と入力します。Tab で `println` が入り、Esc で通常モードに戻れます。`u` で空行を作る前まで取り消せます。
+
+![pri に対して文書中の println や組み込み関数を提案する画面](docs/completion.png)
+
+挿入・置換モードでは、単語を2文字入力すると近くの行や開いている別のバッファから候補が出ます。日本語の単語も対象です。`.kl` と無名のバッファでは Klassic のキーワード、型、よく使う組み込み関数も候補になります。単語補完は `ke` 単体で使えます。
+
+| キー | 動作 |
+| --- | --- |
+| Ctrl-N / Ctrl-P | 手動で全バッファを検索し、次・前の候補を選びます。単語候補は最大100件です |
+| ↓ / ↑ | メニュー内で次・前の候補へ移動します |
+| Tab / Ctrl-Y | 選択中の候補を確定します。未選択なら先頭を確定します。メニューがなければ Tab は通常の字下げです |
+| Enter | 選択中なら確定、未選択なら改行します |
+| Ctrl-E | 確定せずに閉じて、入力した文字を残します |
+| Esc | 選択中の候補があれば確定して通常モードに戻ります |
+
+文字を入力し続けると候補が絞られます。候補を選んでから `(` や空白などを打つと、選択を確定してその文字を続けます。`:set noautocomplete`（`:set noac`）で手動のみに、`:set ac` で自動表示に戻せます。`:set ic` では英字の大小を区別せずに探し、元の綴りで補完します。
+
+### Klassic の型を使う
+
+`klassic` が PATH にあるか、環境変数 `KLASSIC` に実行ファイルの絶対パスを指定している場合は、続けて **Ctrl-X Ctrl-O** を押すとローカルの `klassic lsp` が未保存のコードを解析します。たとえば上の空行で `println(stop.` まで入力して試してください。`name` を選ぶと画面下に型の `String` が表示されます。`import std.un` や `Map#ge` の補完にも使えます。
+
+![stop. に対するフィールドとメソッドの補完、選択中の name の型は String](docs/symbols.png)
+
+この操作でだけコンパイラを起動し、現在のバッファを標準入力から渡します。待ち時間の上限は3秒です。別の行に import を追加する必要がある候補は除外しています。
 
 ## 設定とプラグイン
 
@@ -97,6 +125,7 @@ klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 | --- | --- |
 | [main.kl](src/main.kl) | 引数、端末モードの復元、イベントループ、ペイン |
 | [keys.kl](src/keys.kl) | モード、回数指定、演算子、マクロ、ドットリピート |
+| [completion.kl](src/completion.kl) と [omni.kl](src/omni.kl) | 単語候補、Klassic の言語サーバーとの通信、型を使った補完 |
 | [edit.kl](src/edit.kl) と [motion.kl](src/motion.kl) | 文字・行・矩形の編集、移動とテキストオブジェクト |
 | [document.kl](src/document.kl) | バッファごとの変更履歴、保存済み世代の判定、読み書き |
 | [commands.kl](src/commands.kl) と [substitute.kl](src/substitute.kl) | Ex コマンド、行範囲、正規表現置換 |

@@ -1,0 +1,132 @@
+module omni
+
+import completion.{Candidate, Completion, wordStart}
+import document.{line, lines, path, row, col}
+import process_io.{requestProcess}
+import std.file.{fileInfo}
+import std.json.{Json, decode, encode, fromJson}
+import std.unicode.{codePoints}
+import std.url.{encodePart}
+
+private def windows(): Boolean = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+
+private def absolute(name: String): Boolean =
+  if(windows()) length(name) > 2 && name[1] == ":" && (name[2] == "\\" || name[2] == "/") || startsWith(name, "\\\\")
+  else startsWith(name, "/")
+
+// Never search the edited file's directory or a relative PATH entry.
+private def compiler(): String = {
+  val configured = if(hasEnv("KLASSIC")) getEnv("KLASSIC") else ""
+  if(configured != "" && configured != "klassic") {
+    if(!absolute(configured)) __fail("Set KLASSIC to an absolute executable path")
+    return configured
+  }
+  val win = windows()
+  if(hasEnv("PATH")) foreach(dir in split(getEnv("PATH"), if(win) ";" else ":")) {
+    if(absolute(dir)) {
+      val name = dir + (if(win) "/klassic.exe" else "/klassic")
+      val info = fileInfo(name)
+      if(info != null && info.isFile) return name
+    }
+  }
+  __fail("Set KLASSIC or add klassic to PATH")
+}
+
+private def uri(name: String): String = {
+  val full = if(absolute(name)) name else Dir#current() + "/" + name
+  val file = if(windows()) replaceAll(full, "\\", "/") else full
+  val encoded = replaceAll(replaceAll(encodePart(file), "%2F", "/"), "%3A", ":")
+  (if(startsWith(file, "/")) "file://" else "file:///") + encoded
+}
+
+def utf16Length(text: String): Int = {
+  mutable n = 0
+  foreach(code in codePoints(text)) n += if(code > 65535) 2 else 1
+  n
+}
+
+private def message(method: String, params: String = "{}", id: Int = 0): String = {
+  val seq = if(id == 0) "" else "\"id\":#{id},"
+  val data = "{\"jsonrpc\":\"2.0\",#{seq}\"method\":\"#{method}\",\"params\":#{params}}"
+  "Content-Length: #{data.byteLength()}\r\n\r\n" + data
+}
+
+// klassic lsp handles requests in order. Send the in-memory snapshot and
+// ask once per Ctrl-X Ctrl-O, then filter locally as more letters arrive.
+private def request(): String = {
+  val url = encode(uri(if(path == "") "untitled.kl" else path))
+  val text = encode(lines.join("\n"))
+  val offset = utf16Length(line().take(col))
+  val doc = "{\"uri\":#{url},\"languageId\":\"klassic\",\"version\":1,\"text\":#{text}}"
+  val pos = "{\"line\":#{row},\"character\":#{offset}}"
+  message("initialize", "{\"capabilities\":{}}", 1) +
+    message("initialized") +
+    message("textDocument/didOpen", "{\"textDocument\":#{doc}}") +
+    message("textDocument/completion", "{\"textDocument\":{\"uri\":#{url}},\"position\":#{pos}}", 2) +
+    message("shutdown", "{}", 3) + message("exit")
+}
+
+record Reply { id: Int?; result: Json?; error: Json? }
+record Item { label: String; kind: Int; detail: String?; additionalTextEdits: Json? }
+
+private def kindName(kind: Int): String =
+  if(kind == 2) "method"
+  else if(kind == 3) "function"
+  else if(kind == 5) "field"
+  else if(kind == 6) "variable"
+  else if(kind == 7) "record"
+  else if(kind == 8) "interface"
+  else if(kind == 9) "module"
+  else if(kind == 13) "enum"
+  else if(kind == 14) "keyword"
+  else if(kind == 20) "variant"
+  else "symbol"
+
+def readItems(output: String): Array<Candidate> = {
+  mutable data = output
+  while(data != "") {
+    val splitAt = data.byteIndexOf("\r\n\r\n")
+    if(splitAt < 0 || !startsWith(data, "Content-Length:")) __fail("Invalid LSP header")
+    val size = trim(data.byteSlice(15, splitAt)).toIntOr(-1)
+    val body = splitAt + 4
+    if(size < 0 || size > data.byteLength() - body) __fail("Invalid LSP length")
+    val reply: Reply = decode(data.byteSlice(body, body + size))
+    if(reply.id == 2) {
+      if(reply.error != null) __fail("Completion request failed")
+      val items: Array<Candidate> = Array#empty()
+      val result = reply.result ?? return items
+      val entries: Array<Item> = fromJson(result)
+      foreach(entry in entries) {
+        // Don't offer an item that requires changing imports elsewhere.
+        if(entry.additionalTextEdits != null) continue
+        // Klassic labels Map#get as a single name. Leave Map# in place.
+        val word = entry.label.drop(lastIndexOf(entry.label, "#") + 1)
+        if(word != "" && !contains(word, "\n") && !contains(word, "\r") && !contains(word, "\u0000"))
+          items.push(Candidate { word; kind = kindName(entry.kind); detail = entry.detail ?? "" })
+      }
+      return items
+    }
+    data = data.byteSlice(body + size, data.byteLength())
+  }
+  __fail("Missing LSP completion response")
+}
+
+def filterSymbols(pool: Array<Candidate>, start: Int, ignoreCase: Boolean): Completion? = {
+  if(col < start) return null
+  val prefix = substring(line(), start, col)
+  val needle = if(ignoreCase) toLowerCase(prefix) else prefix
+  val items: Array<Candidate> = Array#empty()
+  mutable exact = false
+  foreach(item in pool) {
+    if(item.word == prefix) exact = true
+    else if(startsWith(if(ignoreCase) toLowerCase(item.word) else item.word, needle))
+      items.push(item)
+  }
+  // Typing the opening parenthesis of toInt() must not select toIntOr.
+  if(items.isEmpty()) null else Completion { start; items; selected = if(exact) -1 else 0; symbols = pool }
+}
+
+def symbolMenu(ignoreCase: Boolean): Completion? = {
+  val pool = readItems(requestProcess(compiler(), ["lsp"], request(), 3000))
+  filterSymbols(pool, wordStart(line(), col), ignoreCase)
+}

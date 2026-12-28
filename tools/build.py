@@ -29,6 +29,7 @@ def package(target, programs):
         "plugins/hygiene.kplugin", "plugins/transform.kplugin", "plugins/README.md",
         "plugins/hygiene.kl", "plugins/transform.kl", "src/plugin_api.kl",
         "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",
+        "docs/completion.png", "docs/symbols.png",
     )] + programs
     if target.startswith("windows"):
         output = BUILD / f"ke-{target}.zip"

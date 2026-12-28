@@ -1,0 +1,33 @@
+import omni
+import std.test.{assertEquals, assertFails}
+
+def frame(text: String): String =
+  "Content-Length: #{text.byteLength()}\r\n\r\n" + text
+
+@test
+def lsp_counts_utf16_positions_and_utf8_message_lengths() = {
+  assertEquals(utf16Length("a日😀𠮷"), 6)
+  val previous = frame("""{"id":1,"result":{"capabilities":{}}}""") +
+    frame("""{"method":"textDocument/publishDiagnostics","params":{"message":"エラー"}}""")
+  val reply = frame("""{"id":2,"result":[
+    {"label":"時刻","kind":5,"detail":"Int"},
+    {"label":"Map#get","kind":3},
+    {"label":"broken\nline","kind":3},
+    {"label":"needsImport","kind":3,"additionalTextEdits":[{}]}
+  ]}""")
+  val result = readItems(previous + reply + frame("""{"id":3,"result":null}"""))
+  assertEquals(result.size(), 2)
+  assertEquals(result[0].word, "時刻")
+  assertEquals(result[0].kind, "field")
+  assertEquals(result[0].detail, "Int")
+  assertEquals(result[1].word, "get")
+}
+
+@test
+def lsp_null_response_and_protocol_errors() = {
+  assert(readItems(frame("""{"id":2,"result":null}""")).isEmpty())
+  assertFails(() => readItems(frame("""{"id":2,"error":{"message":"bad file"}}""")))
+  assertFails(() => readItems(frame("""{"id":1,"result":{}}""")))
+  assertFails(() => readItems("Content-Length: 100\r\n\r\n{}"))
+  assertFails(() => readItems("bad header"))
+}

@@ -184,6 +184,20 @@ def insertText(text: String, replace: Boolean = false): Unit = {
   }
 }
 
+// Only acceptance touches the buffer. Replace the prefix too, so a match
+// found with 'ignorecase' gets the spelling of the original identifier.
+def completeWord(start: Int, word: String): Unit = {
+  val end = start + length(word)
+  val suffix = word.drop(col - start)
+  val skip = if(mode == "REPLACE" || startsWith(line().drop(col), suffix)) length(suffix) else 0
+  val updated = line().take(start) + word + line().drop(min(length(line()), col + skip))
+  if(updated != line()) {
+    beginInsertEdit()
+    lines[row] = updated
+  }
+  col = end
+}
+
 def insertKey(key: String): Unit = {
   if(key == "escape" || key == "ctrl-c") return finishInsert()
   if(key == "insert") {

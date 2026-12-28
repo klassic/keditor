@@ -33,6 +33,120 @@ def typeKeys(keys: String): Unit = {
 }
 
 @test
+def completion_is_a_preview_until_accepted() = {
+  fresh("zebra zero zebra\nze")
+  typeKeys("GA")
+  feed("ctrl-n")
+  val shown = menu ?? __fail("no completion")
+  assertEquals(shown.items.size(), 2)
+  assertEquals(shown.items[0].word, "zebra")
+  assertEquals(shown.selected, 0)
+  feed("ctrl-p")
+  assertEquals((menu ?? __fail("no previous")).selected, 1)
+  assertEquals(line(), "ze")
+  assert(!dirty())
+  feed("ctrl-e")
+  assert(menu == null && !dirty())
+  feed("ctrl-p")
+  feed("ctrl-y")
+  feed("escape")
+  assertEquals(line(), "zero")
+  feed("u")
+  assertEquals(line(), "ze")
+  assert(!dirty())
+  feed("ctrl-r")
+  assertEquals(line(), "zero")
+}
+
+@test
+def automatic_completion_filters_and_keeps_enter_for_newlines() = {
+  fresh("京浜東北線 京浜急行")
+  typeKeys("o京")
+  assert(menu == null)
+  typeKeys("浜")
+  assertEquals((menu ?? __fail("no auto menu")).selected, -1)
+  typeKeys("急")
+  assertEquals((menu ?? __fail("no filtered menu")).items.size(), 1)
+  feed("backspace")
+  feed("down")
+  feed("down")
+  feed("enter")
+  assertEquals(line(), "京浜急行")
+  typeKeys(" 京浜\n")
+  assertEquals(line(), "")
+  assertEquals(lines[1], "京浜急行 京浜")
+  feed("tab")
+  assert(trim(line()) == "" && col > 0)
+  typeKeys("\u001bu")
+  assert(!dirty())
+}
+
+@test
+def completion_options_replacement_and_unchanged_suffix() = {
+  fresh("Quartz\n;\nQuartz!")
+  setOptions("ic noac")
+  {
+    typeKeys("jiqu")
+    assert(menu == null)
+    feed("ctrl-n")
+    feed("ctrl-y")
+    assertEquals(line(), "Quartz;")
+    typeKeys("\u001buG0lli")
+    feed("ctrl-n")
+    feed("ctrl-y")
+    assertEquals(line(), "Quartz!")
+    assert(!dirty())
+    typeKeys("\u001b0Rqu")
+    feed("ctrl-n")
+    feed("enter")
+    assertEquals(line(), "Quartz!")
+  } cleanup setOptions("noic ac")
+}
+
+@test
+def manual_completion_finds_distant_and_long_lines() = {
+  fresh("trains123" + "\n".repeat(150) + "trains1")
+  typeKeys("GA2")
+  assert(menu == null)
+  feed("ctrl-n")
+  feed("enter")
+  assertEquals(line(), "trains123")
+  fresh("各駅 ".repeat(550) + "急行列車\n急")
+  typeKeys("GA行")
+  feed("tab")
+  assertEquals(line(), "急行列車")
+}
+
+@test
+def dot_repeats_the_accepted_text_after_candidate_order_changes() = {
+  fresh("\n")
+  typeKeys("ipri")
+  feed("ctrl-n")
+  feed("ctrl-n")
+  feed("ctrl-y")
+  typeKeys("\u001bj.")
+  assertEquals(lines.join("\n"), "print\nprint")
+}
+
+@test
+def completion_includes_unsaved_buffers_and_preserves_normal_keys() = {
+  fresh("")
+  typeKeys("ihiddenBufferValue\u001b:enew\nihiddenB")
+  feed("tab")
+  assertEquals(line(), "hiddenBufferValue")
+  typeKeys("\u001b")
+  val index = active
+  feed("ctrl-p")
+  assertEquals(active, index - 1)
+  feed("ctrl-n")
+  assertEquals(active, index)
+  typeKeys(":sav")
+  feed("tab")
+  assertEquals(prompt, ":saveas")
+  feed("escape")
+}
+
+@test
 def insert_session_is_one_change() = {
   fresh("  alpha")
   typeKeys("A!\n日本語\u001b")

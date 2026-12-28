@@ -52,6 +52,12 @@ def exercise(binary, path, save):
         assert not raw[3] & (termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN)
         keys(CSI + b"11~", b"QUICK HELP")  # F1 opens the guide.
         keys(b"q", b"NORMAL")
+        keys(b"A se", b"Ctrl-N/P")
+        keys(b"\x0e", b"> seed")  # Ctrl-N selects the first word.
+        keys(b"\x19", b"seed seed")  # Ctrl-Y accepts the suggestion.
+        keys(b"\x1b", b"NORMAL")
+        keys(b"u", b"Undone")
+        keys(b"0", b"1:1")
         keys(b"i", b"INSERT")
         if save:
             text = "日本😀\n  code".encode()

@@ -61,6 +61,8 @@ private def wordClass(code: Int, big: Boolean): Int = {
   if(isSpaces(glyph)) 0 else if(big || isLetters(glyph) || isDigits(glyph)) 1 else 2
 }
 
+def wordCode(code: Int): Boolean = wordClass(code, false) == 1
+
 private def runStart(codes: Array<Int>, col: Int, big: Boolean): Int = {
   val kind = wordClass(codes[col], big)
   mutable i = col

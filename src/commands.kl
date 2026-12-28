@@ -15,6 +15,7 @@ mutable numbering = true
 mutable relative = false
 mutable syntax = true
 mutable ignoreCase = false
+mutable autocomplete = true
 mutable highlight = true
 mutable theme = if(hasEnv("NO_COLOR")) "mono" else "dark"
 mutable query = ""
@@ -102,6 +103,7 @@ def setOptions(text: String): Unit = {
     else if(name == "et" || name == "expandtab") expandTab = on
     else if(name == "ai" || name == "autoindent") autoIndent = on
     else if(name == "ic" || name == "ignorecase") ignoreCase = on
+    else if(name == "ac" || name == "autocomplete") autocomplete = on
     else if(name == "syntax") syntax = on
     else if(name == "hls" || name == "hlsearch") highlight = on
     else if(name == "ro" || name == "readonly") readOnly = on

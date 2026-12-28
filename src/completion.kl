@@ -1,0 +1,107 @@
+module completion
+
+import document.{line, lines, row, col, path, active, bufferCount, bufferLines}
+import motion.{wordCode}
+import std.path.{fileExtension}
+import std.unicode.{codePoints, textOfCodePoints}
+
+record Candidate { word: String; kind: String; detail: String = "" }
+record Completion {
+  start: Int
+  items: Array<Candidate>
+  // An automatic suggestion has no selection. Enter still inserts a newline.
+  selected: Int = -1
+  symbols: Array<Candidate>? = null
+}
+
+private val keywords = "axiom break case cleanup continue def else enum extension false foreach if import in instance match module mutable null private record return theorem true trust typeclass val where while".words()
+private val types = "Array Boolean Byte Double Float Float32 Float64 Int Int8 Int16 Int32 Int64 List Long Map Option Result Set String UInt8 UInt16 UInt32 UInt64 Unit".words()
+private val builtins = "println print printlnError printError args assert contains endsWith getEnv hasEnv indexOf join lastIndexOf length max min range replaceAll split startsWith substring toLowerCase toString toUpperCase trim trimLeft trimRight".words()
+
+def wordStart(text: String, cursor: Int): Int = {
+  val codes = codePoints(text.take(cursor))
+  mutable i = codes.size()
+  while(i > 0 && wordCode(codes[i - 1])) i -= 1
+  i
+}
+
+def cycle(menu: Completion, backwards: Boolean): Completion = {
+  val n = menu.items.size()
+  val i = if(menu.selected < 0) (if(backwards) n - 1 else 0)
+    else (menu.selected + (if(backwards) n - 1 else 1)) % n
+  menu.copy(selected = i)
+}
+
+// Automatic completion has a fixed work budget even on a large file.
+// Explicit requests can search farther, including other unsaved buffers.
+def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
+  if(!manual && (col < 2 || line().byteLength() > 8192)) return null
+  val start = wordStart(line(), col)
+  if(!manual && col - start < 2) return null
+  val prefix = substring(line(), start, col)
+  val needle = if(ignoreCase) toLowerCase(prefix) else prefix
+  val items: Array<Candidate> = Array#empty()
+  mutable seen: Set<String> = %()
+  val limit = 100
+  def offer(word: String, kind: String): Unit = {
+    if(items.size() >= limit || word == prefix || !startsWith(if(ignoreCase) toLowerCase(word) else word, needle)) return ()
+    if(Set#contains(seen, word)) return ()
+    seen = Set#add(seen, word)
+    items.push(Candidate { word; kind })
+  }
+  mutable budget = 16384
+  def scan(text: String, current: Boolean, kind: String): Unit = {
+    if(!manual && text.byteLength() > budget) return ()
+    if(text == "" || !contains(if(ignoreCase) toLowerCase(text) else text, needle)) return ()
+    if(!manual) budget -= text.byteLength()
+    val codes = codePoints(text)
+    val ascii = codes.size() == text.byteLength()
+    mutable i = 0
+    while(i < codes.size() && items.size() < limit) {
+      if(!wordCode(codes[i])) i += 1
+      else {
+        val a = i
+        i += 1
+        while(i < codes.size() && wordCode(codes[i])) i += 1
+        if((!current || a != start) && i - a <= 128 && i - a >= col - start) {
+          // Avoid traversing the start of a long UTF-8 line for every word.
+          if(ascii) offer(text.byteSlice(a, i), kind)
+          else if(codes.size() < 512) offer(substring(text, a, i), kind)
+          else {
+            val word: Array<Int> = Array#empty()
+            foreach(j in range(a, i)) word.push(codes[j])
+            offer(textOfCodePoints(word), kind)
+          }
+        }
+      }
+    }
+  }
+  // Visit the current line, then alternate above and below the cursor.
+  scan(line(), true, "buffer")
+  mutable distance = 1
+  while((row >= distance || row + distance < lines.size()) && (manual || distance < 128) && budget > 0 && items.size() < limit) {
+    if(row >= distance) scan(lines[row - distance], false, "buffer")
+    if(row + distance < lines.size()) scan(lines[row + distance], false, "buffer")
+    distance += 1
+  }
+  if(path == "" || toLowerCase(fileExtension(path)) == ".kl") {
+    foreach(word in builtins) offer(word, "builtin")
+    foreach(word in keywords) offer(word, "keyword")
+    foreach(word in types) offer(word, "type")
+  }
+  mutable index = 0
+  mutable remaining = 256
+  while(index < bufferCount() && items.size() < limit && budget > 0 && (manual || remaining > 0)) {
+    if(index != active) {
+      val other = bufferLines(index)
+      mutable i = 0
+      while(i < other.size() && (manual || i < 128 && remaining > 0) && budget > 0 && items.size() < limit) {
+        scan(other[i], false, "other")
+        remaining -= 1
+        i += 1
+      }
+    }
+    index += 1
+  }
+  if(items.isEmpty()) null else Completion { start; items }
+}

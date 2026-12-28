@@ -39,6 +39,15 @@ EDITING
   >>  <<  ==         Indent, unindent, reindent a line
   dw  c$  y2j        Delete a word, change to line end, copy 3 lines
 
+COMPLETION IN INSERT AND REPLACE
+  Type 2 letters     Suggest words from buffers and Klassic names
+  Ctrl-N / Ctrl-P    Find words, select next / previous match
+  Tab  Ctrl-Y        Accept selected item or first suggestion
+  Enter              Accept selection. Otherwise start a new line
+  Ctrl-E             Dismiss and keep what you typed
+  Ctrl-X Ctrl-O      Ask klassic lsp for members, imports and names
+  :set noac          Manual only. :set ac restores suggestions
+
 SELECTIONS AND TEXT OBJECTS
   v  V  Ctrl-V       Select characters, whole lines, a rectangle
   d  c  y            Delete, change or copy the selection

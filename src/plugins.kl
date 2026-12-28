@@ -1,14 +1,13 @@
 module plugins
 
 import plugin_api
+import process_io.{requestProcess}
 import std.array
-import std.bytes.{bytesOf, textOf, readBytes}
-import std.concurrent.{channel, Channel}
+import std.bytes.{textOf, readBytes}
 import std.json.{encode, decode}
 import std.list.{sort, distinct}
 import std.path.{dirname}
-import std.process.{startProcess}
-import std.result.{attempt, fail, unwrap}
+import std.result.{attempt, fail}
 
 record PluginContext {
   path: String
@@ -196,26 +195,6 @@ def pluginReload(name: String): String = report(() => {
   "Reloaded " + (if(name == "") "#{next.size()} plugin(s)" else name)
 })
 
-// Drain output while writing input, even for messages larger than a pipe.
-// Bound both the I/O and waiting for an exit after the child closes stdout.
-private def exchange(p: LoadedPlugin, request: String): String = {
-  val child = startProcess(p.executable, joinErrors = true)
-  val replies: Channel<Result<String, String>> = channel()
-  val deadline = Time#nowMillis() + long(p.timeout)
-  thread(() => replies.send(attempt(() => child.exchange(request))))
-  val response = replies.receiveWithin(p.timeout)
-  val remaining = deadline - Time#nowMillis()
-  val status = child.waitWithin(if(remaining > 0L) remaining else 0L)
-  if(status.isNone()) {
-    child.kill()
-    child.wait()
-  }
-  if(response.isNone() || status.isNone()) fail("timed out (#{p.timeout} ms)")
-  val code = status.getOrElse(-1)
-  if(code != 0) fail("exit #{code}")
-  textOf(bytesOf(unwrap(response.getOrElse(Err("missing response")))))
-}
-
 private def effect(c: PluginContext, reply: PluginReply): PluginEffect = {
   val error = reply.error
   if(error != null) fail(error)
@@ -244,7 +223,7 @@ private def failure(c: PluginContext, message: String): PluginEffect =
 private def invoke(c: PluginContext, p: LoadedPlugin, event: String, command: String, arguments: String): PluginEffect =
   attempt(() => {
     val request = PluginRequest { version = 1; event; command; arguments; path = c.path; lines = c.lines; row = c.row; col = c.col; mode = c.mode; anchorRow = c.anchorRow; anchorCol = c.anchorCol }
-    val reply: PluginReply = decode(exchange(p, encode(request)))
+    val reply: PluginReply = decode(requestProcess(p.executable, [], encode(request), p.timeout))
     effect(c, reply)
   }) match {
     case Ok(result) => result

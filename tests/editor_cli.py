@@ -1,10 +1,13 @@
 """Run python tests/editor_cli.py build/ke[.exe] after building both sample plugins."""
 
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
@@ -45,6 +48,35 @@ class EditorCLI(unittest.TestCase):
                 path.write_bytes(data)
                 self.assertEqual(self.ke(path, "-c", "w"), data)
                 self.assertEqual(path.read_bytes(), data)
+
+    def test_word_completion_is_contextual_and_independent_of_the_compiler(self):
+        with patch.dict(os.environ, {"KLASSIC": str(self.work / "missing")}):
+            self.assertEqual(self.ke("new.kl", "--keys", "ipri<Tab><Esc>"), b"println\n")
+            self.assertEqual(self.ke("new.kl", "--keys", "ipri<C-n>(1)<Esc>"), b"println(1)\n")
+            self.assertEqual(self.ke("new.txt", "--keys", "ipri<C-n><C-y><Esc>"), b"pri\n")
+            self.assertEqual(self.ke("new.kl", "--keys", "ipri<C-x><C-o>ze<Esc>"), b"prize\n")
+            self.assertEqual(self.ke("new.kl", "--keys", "ipri<C-n><C-e><Esc>"), b"pri\n")
+            self.assertEqual(self.ke("new.kl", "--keys", "ipri<CR>foo<Esc>"), b"pri\nfoo\n")
+            self.assertEqual(self.ke("new.kl", "-c", "set noac", "--keys", "ipri<C-p><Esc>"), b"private\n")
+            self.assertEqual(self.ke("new.kl", "-c", "set noac", "--keys", "ip<C-n>ri<Tab><Esc>"), b"println\n")
+
+    @unittest.skipUnless(os.getenv("KLASSIC") or shutil.which("klassic"), "requires klassic lsp")
+    def test_klassic_completion_uses_unsaved_source_and_utf16_positions(self):
+        name = "駅 #1.kl"
+        record = ('record Stop { name: String; minutes: Int }\n'
+                  'val p = Stop { name = "東京"; minutes = 3 }\np.')
+        for source, keys, completed in [
+            (record, "<C-x><C-o>na<Tab>", "name"),
+            (record, "<C-x><C-o><C-n><CR>", "name"),
+            ('val s = "東京😀".toU', "<C-x><C-o><C-y>", "pperCase"),
+            ('val n = "42".', "<C-x><C-o>toInt()", "toInt()"),
+            ("import std.un", "<C-x><C-o><Tab>", "icode"),
+            ("Map#ge", "<C-x><C-o><Tab>", "t"),
+        ]:
+            with self.subTest(prefix=source, keys=keys):
+                sequence = "i" + source.replace("\n", "<CR>") + keys + "<Esc>"
+                self.assertEqual(self.ke(name, "--keys", sequence), (source + completed + "\n").encode())
+                self.assertFalse((self.work / name).exists())
 
     def test_file_format_and_undo(self):
         args = ("--keys", "ione<CR>two<Esc>", "-c", "set ff=dos noeol")

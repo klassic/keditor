@@ -34,7 +34,7 @@ def draw(): Unit = {
     query = if(!overlay && highlight && !hideMatches) query else ""
     numbering = !overlay && numbering
     relative = !overlay && relative
-    tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase
+    tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase; menu
   }
   val frame = if(overlay || w == null) render(view, width, height) else {
     val b = windowBuffer(w)
@@ -43,7 +43,7 @@ def draw(): Unit = {
     val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
     val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
       mode = "NORMAL", path = b.path, dirty = bufferDirty(w.index), buffer = w.index + 1,
-      status = "", prompt = "", caret = 0, pending = "")
+      status = "", prompt = "", caret = 0, pending = "", menu = null)
     renderPair(view, passive, width, height, vertical, activeFirst)
   }
   if(overlay) panelTop = frame.top else {
