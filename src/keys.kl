@@ -382,11 +382,11 @@ private def dispatch(key: String): Unit = {
     return clearPending()
   }
   if(awaiting == "" && operator == "" && key != "escape") {
-    val mapped = if(mode == "NORMAL") mappings.getOrElse(key, "") else ""
+    val mapped = if(mode == "NORMAL" || visual()) mappings.getOrElse(key, "") else ""
     val cmd = if(mapped != "") mapped else pluginKey(mode, key)
     if(cmd != "") {
       sequence.clear()
-      execute(cmd)
+      execute(if(visual() && mapped != "") "'<,'>" + cmd else cmd)
       if(visual()) mode = "NORMAL"
       return clearPending()
     }

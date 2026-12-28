@@ -131,6 +131,36 @@ class EditorCLI(unittest.TestCase):
         result = self.ke("--plugin", PLUGINS / "transform.kplugin", "--keys", keys)
         self.assertEqual(result, b"// ACME\nabc\n")
 
+    def test_example_config_in_visual_mode(self):
+        # Use the distributed config, replacing only the relative plugin path.
+        config = (PLUGINS.parent / "examples/ke.conf").read_text(encoding="utf-8")
+        (self.work / "ke.conf").write_text(
+            config.replace("plugindir plugins", "plugindir " + str(PLUGINS)), encoding="utf-8"
+        )
+        keys = "ione<CR>two<CR>three<CR>four<Esc>ggVjj<F8>"
+        self.assertEqual(self.ke("--config", "ke.conf", "--keys", keys),
+                         b"//one\n//two\n//three\nfour\n")
+        self.assertEqual(self.ke("--config", "ke.conf", "--keys", keys + "u"),
+                         b"one\ntwo\nthree\nfour\n")
+
+    def test_commands_close_the_previous_insert_session(self):
+        # B is a motion again. An explicit second insert must set the new dirty flag.
+        self.assertEqual(self.ke("--keys", "iA", "-c", "enew", "--keys", "B<Esc>"), b"\n")
+        self.ke("--keys", "iA", "-c", "enew", "--keys", "iB<Esc>:bd<CR>", error="Unsaved")
+        self.assertEqual(self.ke("--keys", "i<b>title</b><Esc>"), b"<b>title</b>\n")
+
+    def test_mixed_endings_are_normalized_only_on_request(self):
+        path = self.work / "mixed.txt"
+        original = b"one\r\ntwo\nthree\r\n"
+        path.write_bytes(original)
+        self.assertEqual(self.ke(path, "-c", "set ff=dos"), b"one\r\ntwo\r\nthree\r\n")
+        self.assertEqual(self.ke(path, "-c", "set ff=unix"), b"one\ntwo\nthree\n")
+        self.assertEqual(self.ke(path, "-c", "set ff=dos", "--keys", "u"), original)
+
+    def test_explorer_opens_a_selected_file(self):
+        (self.work / "一.txt").write_bytes(b"opened")
+        self.assertEqual(self.ke(".", "--keys", "j<CR>"), b"opened")
+
     def test_pre_write_hook_uses_destination_and_can_be_undone(self):
         for name, written in (("new.kl", b"code\n"), ("new.txt", b"code   \n")):
             with self.subTest(name=name):
