@@ -1,0 +1,37 @@
+name: Build and test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  editor:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: klassic/klassic
+          ref: a24bf71a779d8c3277988a4e79a565bc762ffb09
+          path: build/compiler
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build Klassic
+        working-directory: build/compiler
+        run: cargo build --release --locked
+      - name: Add Klassic to PATH
+        shell: bash
+        run: echo "$GITHUB_WORKSPACE/build/compiler/target/release" >> "$GITHUB_PATH"
+      - run: python tools/build.py --test --package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ke-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            build/ke-*.zip
+            build/ke-*.tar.gz
+          if-no-files-found: error

@@ -1,0 +1,112 @@
+# ke · Klassic Editor
+
+**Vim キーバインドで使える、Klassic 製の端末テキストエディタです。** 編集、キーの解釈、画面描画、ファイル管理、プラグインのホストとサンプルをすべて Klassic で実装しています。ビルドした実行ファイルは単体で動きます。
+
+![Windows Terminal で日本語を含む Klassic のコードを行選択している画面](docs/visual.png)
+
+## すぐに使う
+
+[GitHub Actions](https://github.com/klassic/editor/actions/workflows/ci.yml) の成功したビルドの Artifacts に、OS ごとの実行ファイルとサンプルが入っています。展開して `ke` ディレクトリで実行してください。
+
+```powershell
+# Windows Terminal
+.\ke.exe --config examples/ke.conf examples/timetable.kl
+```
+
+```sh
+# Linux / macOS
+./ke --config examples/ke.conf examples/timetable.kl
+```
+
+設定なしなら `ke notes.txt`、ディレクトリ一覧から開くなら `ke .`。ファイル名は複数指定できます。初めて使う場合は以下の順で試せます。
+
+1. `i` で入力を開始し、日本語などを入力して Esc で戻ります。
+2. `Vjj` で3行を選択します。サンプル設定では F8 が行頭に `//` を付けます。取り消しは `u`、やり直しは Ctrl-R です。
+3. `:saveas notes.kl` と入力して Enter を押すと、新しいファイルに保存して編集を続けられます。
+4. `:wq` で保存して終了、`:q!` で現在の変更を破棄して終了します。F1 で[操作ガイド](docs/help.png)を開けます。
+
+## 操作早見表
+
+| 操作 | キーとコマンド |
+| --- | --- |
+| 移動 | `h j k l`、矢印、`w b e W B E`、`0 ^ $`、`gg G 42G`、`f t F T`、`; ,`、`%`、`{ }` |
+| スクロール | Ctrl-D / U / F / B、`zz zt zb`、`H M L` |
+| 挿入・置換 | `i a I A o O`、`r R`、挿入中の Ctrl-W / U、Delete |
+| 編集 | `x X d c y p P J ~`、`dd cc yy`、`D C Y`、`>> << ==`、`gU gu`、`.` |
+| 範囲 | `v` で文字、`V` で行、Ctrl-V で矩形。例として `2d3w`、`ci"`、`da(`、`yiw`、矩形選択後の `I` |
+| レジスタ・マーク | `"ayy`、`"ap`、`:reg`、`ma`、`'a`、バッククォートと `a` |
+| マクロ | `qa` から `q` までを記録し、`@a`、`3@a`、`@@` で再生 |
+| 検索 | `/文字列`、`?文字列`、`n N * #`、`:noh`。プロンプトでは上下で履歴、Tab でコマンド補完 |
+| 正規表現置換 | `:s/old/new/`、`:%s/old/new/gi`、`:2,5s#(\w+)=(\d+)#\2: \1#g`。選択後の `:` は選択行を対象にします |
+| ファイル | Ctrl-S、`:w`、`:wq`、`:x`、`:e file`、`:e!`、`:r file`、`:2,4w excerpt.txt`、`:sort`、`:sort!` |
+| ファイル一覧 | `:Ex [dir]`。Enter で開く、`-` で親へ、`.` で隠し項目の切り替え、`q` で戻る |
+| バッファ | `:enew`、`:ls` から Enter、`:b 2`、`:bn :bp`、`:bd`、`:wa`、`:qa`、`:qa!` |
+| 画面分割 | `:vs [file]` で左右、`:sp [file]` で上下。Ctrl-W w で切り替え、`:only` で現在の画面だけに戻す |
+
+![サンプルとプラグイン実装を左右に分割し、words を検索](docs/split.png)
+
+最大2ペインです。同じファイルを開くと編集内容と履歴を共有し、カーソル位置は別々に保持します。分割中の `:q` は現在のペインを閉じます。全体を終了するには `:qa` を使います。未保存のバッファがあれば確認できるよう終了を止めます。
+
+## 設定とプラグイン
+
+[examples/ke.conf](examples/ke.conf) は設定ファイルの例です。`--config FILE`、環境変数 `KE_CONFIG`、または起動後の `:source FILE` で読み込みます。パスの基準は起動時の作業ディレクトリです。常用する設定では絶対パスや `~/` が便利です。
+
+```text
+set theme=dark nu rnu ai et ts=4 hls syntax
+plugindir plugins
+map f5 Stats
+map f8 Prefix //
+```
+
+`:set theme=light`、`:set theme=mono`、`:set nonu nornu`、`:set ignorecase` なども使えます。`NO_COLOR` があれば初期値は mono です。改行形式の変更は編集時に `:set ff=dos`、`:set ff=unix`、`:set noeol` で指定します。
+
+**プラグインは信頼できるものだけを有効にしてください。** 明示的に読み込んだ実行ファイルに、編集中のテキストと選択範囲を JSON で渡します。プラグインは起動したユーザーの権限で動作します。作業ディレクトリを自動で探索してプラグインを起動することはありません。
+
+- `:plugins` で一覧、`:plugin FILE` / `:plugindir DIR` で追加、`:reload [name]` で再読み込み、`:unload name` で解除します。
+- `transform` は `:Upper`、`:Lower`、`:Prefix`、`:Unprefix` を提供します。F6 は選択範囲または現在行を大文字に変換します。
+- `hygiene` は `:Stats`、`:Trim` を提供します。**有効な間は .kl の保存時に行末の空白とタブを削除します。** 取り消し可能です。
+- コマンド、モード別キー、ファイルを開いた時、保存の前後に処理を登録できます。[プラグイン開発ガイド](plugins/README.md) に JSON の仕様と最小例があります。
+
+![選択した3行をコメント化し、Stats で集計した結果](docs/plugin.png)
+
+## ソースからビルド
+
+Klassic 本体に追加した [withRawTerminal と一括貼り付け](https://github.com/klassic/klassic/pull/958) が必要です。CI と同じコンパイラを Rust の Cargo でインストールする例です。
+
+```sh
+cargo install --locked --git https://github.com/klassic/klassic --rev a24bf71a779d8c3277988a4e79a565bc762ffb09 klassic
+git clone https://github.com/klassic/editor.git
+cd editor
+klassic build
+klassic run -- examples/timetable.kl
+```
+
+プラグインも含めてビルドするには Python 3.10 以降で `python tools/build.py` を実行します。実行ファイルは Windows では `build/ke.exe`、Unix では `build/ke` にできます。コンパイラを直接指定する場合は環境変数 `KLASSIC` を設定します。
+
+```sh
+python tools/build.py --test --package
+klassic test src
+klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
+```
+
+`--headless` は編集後のバッファを標準出力へ出し、スクリプトのエラーで終了コード 1 を返します。保存コマンドは通常どおりディスクに書き込みます。`-c 'set ic'` と `--keys '...'` は複数指定できます。`<Esc>`、`<CR>`、`<C-r>`、`<F6>`、`<lt>` などでキーを指定します。
+
+### 実装を読む
+
+| ファイル | 役割 |
+| --- | --- |
+| [main.kl](src/main.kl) | 引数、端末モードの復元、イベントループ、ペイン |
+| [keys.kl](src/keys.kl) | モード、回数指定、演算子、マクロ、ドットリピート |
+| [edit.kl](src/edit.kl) と [motion.kl](src/motion.kl) | 文字・行・矩形の編集、移動とテキストオブジェクト |
+| [document.kl](src/document.kl) | バッファごとの変更履歴、保存済み世代の判定、読み書き |
+| [commands.kl](src/commands.kl) と [substitute.kl](src/substitute.kl) | Ex コマンド、行範囲、正規表現置換 |
+| [screen.kl](src/screen.kl) と [explorer.kl](src/explorer.kl) | ANSI 描画、表示幅、構文強調、ファイル一覧 |
+| [plugins.kl](src/plugins.kl) と [plugin_api.kl](src/plugin_api.kl) | プラグイン登録、プロセス、タイムアウト、応答の検証 |
+
+### 対応範囲
+
+- UTF-8 のテキストが対象です。BOM、LF / CRLF、最終改行の有無を保持します。混在改行では LF の前の CR が制御文字として見えることがあります。新規ファイルは LF で最終改行ありです。
+- 保存には同じディレクトリの一時ファイルと `std.file.replaceFile` を使います。外部変更を検出すると通常の保存を止めます。シンボリックリンクへの上書きは拒否します。履歴はメモリ内にあり、クラッシュ後の復旧機能はありません。
+- Vim の主要な操作を実装しています。Vimscript 互換性はありません。通常検索はリテラル、置換は `std.regex` の正規表現です。大文字小文字を無視する検索は ASCII を対象とします。
+- 位置は Unicode コードポイント単位で管理し、描画では書記素と端末のセル幅を考慮します。構文強調は行単位です。リサイズは次の入力で反映します。
+- [Windows コンソール](tests/windows_smoke.py) と [Unix 疑似端末](tests/pty_smoke.py) のテストでは実行ファイルにキーを送り、保存結果と端末モードの復元を検証します。

@@ -1,0 +1,41 @@
+// No disk access. Even a pre-write edit goes through the editor.
+import plugin_api
+import std.json.{decode, encode}
+import std.unicode.{codePoints}
+
+def stats(lines: Array<String>): PluginReply = {
+  mutable chars = 0
+  mutable words = 0
+  foreach(line in lines) {
+    mutable space = true
+    foreach(code in codePoints(line)) {
+      val next = code <= 32 || code == 160 || code == 12288
+      if(space && !next) words += 1
+      space = next
+      chars += 1
+    }
+  }
+  PluginReply { message = "#{lines.size()} lines | #{words} words | #{chars} characters" }
+}
+
+def hygiene(r: PluginRequest): PluginReply = {
+  if(r.command == "Stats") return stats(r.lines)
+  if(r.event == "pre-write" && !endsWith(r.path, ".kl")) return PluginReply {}
+  mutable changed = 0
+  mutable i = 0
+  while(i < r.lines.size()) {
+    val text = r.lines[i]
+    mutable end = String#byteLength(text)
+    while(end > 0 && (String#byteAt(text, end - 1) == 32 || String#byteAt(text, end - 1) == 9)) end -= 1
+    if(end < String#byteLength(text)) {
+      r.lines[i] = String#byteSlice(text, 0, end)
+      changed += 1
+    }
+    i += 1
+  }
+  val message = if(r.event == "pre-write") "" else "Trimmed #{changed} line(s)"
+  if(changed == 0) PluginReply { message } else PluginReply { lines = r.lines; message }
+}
+
+val request: PluginRequest = decode(stdin())
+println(encode(hygiene(request)))

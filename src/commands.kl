@@ -1,0 +1,348 @@
+module commands
+
+import document
+import edit
+import motion
+import plugins
+import substitute
+import std.math.{max, min}
+import help
+import explorer
+import std.path.{dirname}
+
+mutable running = true
+mutable numbering = true
+mutable relative = false
+mutable syntax = true
+mutable ignoreCase = false
+mutable highlight = true
+mutable theme = if(hasEnv("NO_COLOR")) "mono" else "dark"
+mutable query = ""
+mutable forward = true
+mutable hideMatches = false
+mutable mappings: Map<String, String> = %[]
+mutable panel: Array<String> = Array#empty()
+mutable panelRow = 0
+mutable panelTop = 0
+mutable panelTitle = ""
+mutable readOnly = false
+private mutable directory = ""
+private mutable paths: Array<String> = Array#empty()
+private mutable showHidden = false
+
+def showPanel(title: String, content: Array<String>): Unit = {
+  panel = content
+  panelRow = 0
+  panelTop = 0
+  panelTitle = title
+}
+
+def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
+
+def explore(folder: String): Unit = {
+  val page = browse(if(folder == "") "." else folder, showHidden)
+  paths = page.paths
+  directory = page.directory
+  showPanel("Files  " + directory, page.labels)
+}
+
+def chooseFile(key: String): Unit = {
+  if(key == ".") {
+    showHidden = !showHidden
+    explore(directory)
+  } else {
+    val name = paths[if(key == "-") 0 else panelRow]
+    if(Dir#isDirectory(name)) explore(name)
+    else {
+      openDocument(name)
+      panel = Array#empty()
+    }
+  }
+}
+
+def splitWindow(sideBySide: Boolean, file: String): Unit = {
+  if(other != null) __fail("Two panes already open. Use :only first")
+  val before = windowHere()
+  if(file != "") openDocument(file)
+  other = before
+  activeFirst = false
+  vertical = sideBySide
+}
+
+def filePath(name: String): String = {
+  val text = if(getEnvOrEmpty("OS") == "Windows_NT") replaceAll(name, "\\", "/") else name
+  if(startsWith(text, "~/")) Dir#home() + text.drop(1) else text
+}
+
+private def getEnvOrEmpty(name: String): String = if(hasEnv(name)) getEnv(name) else ""
+
+def findNext(text: String, direction: Boolean, times: Int): Unit = {
+  if(text == "") __fail("No previous search")
+  query = text
+  hideMatches = false
+  mutable n = times
+  while(n > 0) {
+    val hit = search(lines, here(), query, direction, ignoreCase) ?? __fail("Pattern not found: " + query)
+    position(hit)
+    n -= 1
+  }
+  status = (if(direction) "/" else "?") + query
+}
+
+def setOptions(text: String): Unit = {
+  if(text == "") {
+    status = "ts=#{tabstop} theme=#{theme} " + (if(crlf) "dos" else "unix") + (if(eol) " eol" else " noeol")
+    return ()
+  }
+  foreach(option in text.words()) {
+    val on = !startsWith(option, "no")
+    val name = if(on) option else option.drop(2)
+    if(name == "nu" || name == "number") numbering = on
+    else if(name == "rnu" || name == "relativenumber") relative = on
+    else if(name == "et" || name == "expandtab") expandTab = on
+    else if(name == "ai" || name == "autoindent") autoIndent = on
+    else if(name == "ic" || name == "ignorecase") ignoreCase = on
+    else if(name == "syntax") syntax = on
+    else if(name == "hls" || name == "hlsearch") highlight = on
+    else if(name == "ro" || name == "readonly") readOnly = on
+    else if(name == "eol" || name == "endofline") {
+      if(eol != on) checkpoint()
+      eol = on
+    } else if(startsWith(option, "ts=") || startsWith(option, "tabstop=")) {
+      val n = split(option, "=")[1].toIntOr(0)
+      if(n < 1 || n > 32) __fail("tabstop must be 1..32")
+      tabstop = n
+    } else if(startsWith(option, "theme=")) {
+      val value = option.drop(6)
+      if(value != "dark" && value != "light" && value != "mono") __fail("Use theme=dark, theme=light or theme=mono")
+      theme = value
+    } else if(startsWith(option, "ff=") || startsWith(option, "fileformat=")) {
+      val value = split(option, "=")[1]
+      if(value != "dos" && value != "unix") __fail("Use ff=dos or ff=unix")
+      setLineEnding(value == "dos")
+    } else __fail("Unknown option: " + option)
+  }
+}
+
+private def context(name: String): PluginContext = PluginContext {
+  path = name; lines; row; col; mode; anchorRow; anchorCol
+}
+
+def applyEffect(effect: PluginEffect): Unit = {
+  if(!effect.ok) __fail(effect.message)
+  foreach(option in effect.options) setOptions(option)
+  if(effect.changed) {
+    if(inserting()) beginInsertEdit() else checkpoint()
+    lines = effect.lines
+  }
+  position(Pos { row = effect.row; col = effect.col }, inserting())
+  if(effect.message != "") status = effect.message
+}
+
+def hooks(event: String, name: String): Unit = {
+  foreach(plugin in pluginHooks(event)) applyEffect(pluginEvent(context(name), plugin, event))
+}
+
+def openDocument(name: String, reload: Boolean = false): Unit = {
+  val fresh = findBuffer(name) < 0 || reload
+  openBuffer(name, reload)
+  if(fresh) hooks("open", path)
+}
+
+def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
+  if(name == "") __fail("No file name. Use :w filename")
+  if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
+  hooks("pre-write", name)
+  writeBuffer(name, force, rename)
+  hooks("post-write", name)
+}
+
+private def saveAll(force: Boolean): Unit = {
+  val previous = active
+  {
+    foreach(i in range(0, bufferCount())) if(bufferDirty(i)) {
+      switchBuffer(i)
+      saveDocument(path, force, false)
+    }
+  } cleanup switchBuffer(previous)
+}
+
+private def quit(force: Boolean, all: Boolean): Unit = {
+  if(!all && other != null) {
+    focusOther()
+    return singleWindow()
+  }
+  if(!all && dirty() && !force) __fail("Unsaved changes. Use :w or :q!")
+  foreach(i in range(0, bufferCount())) {
+    if(bufferDirty(i) && (all || i != active)) {
+      if(force && !all) return closeBuffer(true)
+      if(!force) __fail("Buffer #{i + 1} has changes. Use :wa or :qa!")
+    }
+  }
+  running = false
+}
+
+private def showBuffers(): Unit = {
+  val list: Array<String> = Array#empty()
+  foreach(i in range(0, bufferCount())) {
+    val name = if(bufferPath(i) == "") "[No Name]" else bufferPath(i)
+    list.push(" #{i + 1} " + (if(i == active) "%" else " ") + (if(bufferDirty(i)) "+ " else "  ") + name)
+  }
+  showPanel("Buffers", list)
+  panelRow = active
+}
+
+private def showRegisters(): Unit = {
+  val list: Array<String> = Array#empty()
+  foreach((key, clip) in registers) {
+    list.push("\"" + (if(key == "") "\"" else key) + "   " + replaceAll(clip.text.take(256), "\n", "^J"))
+  }
+  if(list.size() == 0) status = "No registers yet" else showPanel("Registers", list)
+}
+
+private def readBelow(name: String): Unit = {
+  val data = replaceAll(readText(name), "\r\n", "\n").lines()
+  if(data.isEmpty()) return ()
+  checkpoint()
+  insertRows(row + 1, Array#fromList(data), 1)
+  row += data.size()
+  col = 0
+}
+
+private def rangeAddress(text: String): Int = {
+  val n = if(text == ".") row else if(text == "$") lines.size() - 1 else text.toIntOr(0) - 1
+  if(n < 0 || n >= lines.size()) __fail("Invalid range")
+  n
+}
+
+record ExRange { first: Int; last: Int; rest: String; explicit: Boolean }
+
+private def parseRange(text: String): ExRange = {
+  if(startsWith(text, "%")) return ExRange { first = 0; last = lines.size() - 1; rest = text.drop(1); explicit = true }
+  if(startsWith(text, "'<,'>")) return ExRange {
+    first = min(row, anchorRow); last = max(row, anchorRow)
+    rest = text.drop(5); explicit = true
+  }
+  mutable i = 0
+  while(i < length(text) && contains("0123456789,.$", text[i])) i += 1
+  if(i == 0) return ExRange { first = row; last = row; rest = text; explicit = false }
+  val addresses = split(text.take(i), ",")
+  val a = rangeAddress(addresses[0])
+  val b = if(addresses.size() == 1) a else rangeAddress(addresses[1])
+  if(a > b || addresses.size() > 2) __fail("Invalid range")
+  ExRange { first = a; last = b; rest = trimLeft(text.drop(i)); explicit = true }
+}
+
+private def replaceMatches(r: ExRange): Unit = {
+  val result = substitute(lines, r.first, r.last, r.rest, query, ignoreCase)
+  if(result.count == 0) __fail("Pattern not found")
+  checkpoint()
+  lines = result.lines
+  row = result.row
+  firstNonblank()
+  status = "#{result.count} substitutions"
+  query = result.pattern
+  hideMatches = true
+}
+
+private def sortLines(r: ExRange, reverse: Boolean): Unit = {
+  val first = if(r.explicit) r.first else 0
+  val last = if(r.explicit) r.last else lines.size() - 1
+  val data: Array<String> = Array#empty()
+  foreach(i in range(first, last + 1)) data.push(lines[i])
+  data.sort()
+  if(reverse) data.reverse()
+  checkpoint()
+  foreach(i in range(first, last + 1)) lines[i] = data[i - first]
+  row = first
+  col = 0
+}
+
+private def plugStatus(message: String): Unit = {
+  if(startsWith(message, "Plugin error:")) __fail(message)
+  status = message
+}
+
+// Only settings, mappings and explicit plugin paths are valid in config.
+// In particular, a startup file cannot silently execute a write command.
+def configure(file: String): Unit = {
+  foreach(raw in readText(file).lines()) {
+    val text = trim(raw)
+    if(text != "" && !startsWith(text, "#")) {
+      val op = split(text, " ")[0]
+      if(!["set", "map", "unmap", "plugin", "plugindir"].contains(op)) __fail("Invalid config entry: " + text)
+      execute(text)
+    }
+  }
+}
+
+def execute(text: String): Unit = {
+  val r = parseRange(trimLeft(text))
+  val cmd = r.rest
+  if(cmd == "") {
+    row = r.last
+    firstNonblank()
+    return ()
+  }
+  if(length(cmd) > 1 && cmd[0] == "s" && !contains("abcdefghijklmnopqrstuvwxyz ", cmd[1])) return replaceMatches(r)
+  val space = indexOf(cmd, " ")
+  val verb = if(space == -1) cmd else cmd.take(space)
+  val force = endsWith(verb, "!")
+  val op = if(force) verb.take(length(verb) - 1) else verb
+  val arg = if(space == -1) "" else trimLeft(cmd.drop(space + 1))
+  val name = if(arg == "") path else filePath(arg)
+  if(r.explicit && (op == "w" || op == "write")) {
+    if(readOnly && !force) __fail("Read-only mode")
+    if(arg == "" && r.first == 0 && r.last == lines.size() - 1) return saveDocument(path, force, false)
+    if(arg == "") __fail("A partial write needs a new file name")
+    return writeRange(name, r.first, r.last, force)
+  }
+  if(r.explicit && !["d", "delete", "y", "yank", ">", "<", "sort"].contains(op) && !pluginHas(op)) __fail("Command does not accept a range")
+  if(op == "w" || op == "write" || op == "saveas" || op == "wq" || op == "x") {
+    if(op != "x" || dirty() || arg != "" || path == "") saveDocument(name, force, op == "saveas" || op == "wq")
+    if(op == "wq" || op == "x") quit(false, false)
+  } else if(op == "wa" || op == "wqa" || op == "xa") {
+    saveAll(force)
+    if(op != "wa") quit(false, true)
+  } else if(op == "q" || op == "quit" || op == "qa" || op == "qall") quit(force, op == "qa" || op == "qall")
+  else if(op == "e" || op == "edit") {
+    val same = name == path || findBuffer(name) == active
+    if(same && dirty() && !force) __fail("Unsaved changes. Use :e! to discard")
+    openDocument(name, same)
+  } else if(op == "enew" || op == "new") openDocument("")
+  else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount())
+  else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount())
+  else if(op == "b" || op == "buffer") switchBuffer(if(arg.isInteger()) arg.toInt() - 1 else findBuffer(name))
+  else if(op == "bd" || op == "bdelete") closeBuffer(force)
+  else if(op == "ls" || op == "buffers") showBuffers()
+  else if(op == "split" || op == "sp" || op == "vsplit" || op == "vs") splitWindow(op == "vsplit" || op == "vs", filePath(arg))
+  else if(op == "only" || op == "on") singleWindow()
+  else if(op == "wincmd") focusOther()
+  else if(op == "Ex" || op == "Explore") explore(if(arg == "") dirname(path) else name)
+  else if(op == "r" || op == "read") readBelow(name)
+  else if(op == "d" || op == "delete" || op == "y" || op == "yank" || op == ">" || op == "<") operate(op[0], rowSpan(r.first, r.last))
+  else if(op == "sort") sortLines(r, force)
+  else if(op == "set") setOptions(arg)
+  else if(op == "source") configure(filePath(arg))
+  else if(op == "noh" || op == "nohlsearch") hideMatches = true
+  else if(op == "undo" || op == "u" || op == "redo") undoChange(op != "redo")
+  else if(op == "reg" || op == "registers") showRegisters()
+  else if(op == "f" || op == "file") status = "#{path}   #{row + 1}/#{lines.size()}  col #{col + 1}" + (if(crlf) " CRLF" else " LF") + (if(eol) "" else " [noeol]")
+  else if(op == "help" || op == "h") showPanel("Help", helpLines())
+  else if(op == "plugins") showPanel("Plugins", Array#fromList(split(pluginList(), " | ")))
+  else if(op == "plugin") plugStatus(pluginLoad(filePath(arg)))
+  else if(op == "plugindir") plugStatus(pluginDirectory(filePath(arg)))
+  else if(op == "unload") plugStatus(pluginUnload(arg))
+  else if(op == "reload") plugStatus(pluginReload(arg))
+  else if(op == "map") {
+    val end = indexOf(arg, " ")
+    if(end < 1) __fail("Use :map key Command [args]")
+    mappings = mappings.put(arg.take(end), trimLeft(arg.drop(end)))
+  } else if(op == "unmap") mappings = Map#remove(mappings, arg)
+  else if(pluginHas(op)) {
+    val c = context(path)
+    val request = if(r.explicit && !startsWith(text, "'<,'>")) c.copy(mode = "V-LINE", row = r.last, anchorRow = r.first, anchorCol = 0, col = 0) else c
+    applyEffect(pluginRun(request, op, arg))
+  }
+  else __fail("Unknown command: " + op)
+}

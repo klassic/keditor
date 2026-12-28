@@ -1,0 +1,20 @@
+// Klassic で書く、旅の記録
+
+record Stop { name: String; minutes: Int }
+
+val route = [
+  Stop { name = "東京"; minutes = 0 },
+  Stop { name = "上野"; minutes = 5 },
+  Stop { name = "大宮"; minutes = 24 },
+  Stop { name = "仙台"; minutes = 92 }
+]
+
+def timetable(stops: List<Stop>): Unit = {
+  foreach(stop in stops) {
+    val hour = 9 + stop.minutes / 60
+    val minute = toString(stop.minutes % 60).padStart(2, "0")
+    println("#{hour}:#{minute}  #{stop.name}")
+  }
+}
+
+timetable(route)

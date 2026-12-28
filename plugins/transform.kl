@@ -1,0 +1,40 @@
+// Unicode case conversion of the current line or a Visual selection.
+// Prefix and Unprefix always operate on whole selected lines.
+import plugin_api
+import std.json.{decode, encode}
+import std.unicode.{upperCase, lowerCase}
+
+def transform(r: PluginRequest): PluginReply = {
+  val prefix = r.command == "Prefix" || r.command == "Unprefix"
+  if(prefix && r.arguments == "") return PluginReply { error = "Supply a prefix, e.g. :Prefix //" }
+  if(!prefix && r.command != "Upper" && r.command != "Lower") return PluginReply { error = "Unknown transformation" }
+
+  val visual = r.mode == "VISUAL"
+  val block = r.mode == "V-BLOCK"
+  val selection = visual || block || r.mode == "V-LINE"
+  val backwards = selection && (r.row < r.anchorRow || (r.row == r.anchorRow && r.col < r.anchorCol))
+  val first = if(backwards) r.row else if(selection) r.anchorRow else r.row
+  val last = if(backwards) r.anchorRow else r.row
+  val start = if(backwards) r.col else r.anchorCol
+  val end = if(backwards) r.anchorCol else r.col
+  mutable i = first
+  while(i <= last) {
+    val line = r.lines[i]
+    val n = length(line)
+    if(prefix) {
+      if(r.command == "Prefix") r.lines[i] = r.arguments + line
+      else if(startsWith(line, r.arguments)) r.lines[i] = substring(line, length(r.arguments), n)
+    } else {
+      val left = if(block) min(n, min(start, end)) else if(visual && i == first) min(n, start) else 0
+      val right = if(block) min(n, max(start, end) + 1) else if(visual && i == last) min(n, end + 1) else n
+      val text = substring(line, left, right)
+      val replacement = if(r.command == "Upper") upperCase(text) else lowerCase(text)
+      r.lines[i] = substring(line, 0, left) + replacement + substring(line, right, n)
+    }
+    i += 1
+  }
+  PluginReply { lines = r.lines; row = first; col = if(visual) start else if(block) min(start, end) else r.col; message = "#{r.command}: #{last - first + 1} line(s)" }
+}
+
+val request: PluginRequest = decode(stdin())
+println(encode(transform(request)))

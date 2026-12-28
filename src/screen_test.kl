@@ -1,0 +1,146 @@
+import screen
+import std.test.{assertEquals}
+import std.terminal.{withoutStyles}
+
+def sample(): View = View {
+  lines = Array#fromList(["def answer() = 42", "名前", "\tA😀B", ""])
+  row = 2; col = 3; top = 0; left = 0
+  mode = "INSERT"; path = "hello.kl"; dirty = true
+  status = "Ready"; prompt = ""; caret = 0; pending = ""
+  anchorRow = 0; anchorCol = 4; query = ""
+  numbering = true; relative = false; tabstop = 4; syntax = true
+  buffer = 1; total = 2; theme = "dark"
+}
+
+@test
+def cellsAndCaret(): Unit = {
+  val v = sample()
+  // Five cells for the gutter, four for the tab, one for A and two for 😀.
+  assert(render(v, 80, 8).text.contains("\u001b[3;13H"))
+  val active = v.copy(lines = Array#fromList(["e\u0301東京"]), row = 0, col = 3, numbering = false)
+  assert(render(active, 40, 4).text.contains("\u001b[1;4H"))
+  val command = active.copy(prompt = ":open 東京", caret = 7, mode = "COMMAND", status = "suggestion")
+  val prompt = render(command, 40, 4)
+  assert(prompt.text.contains("\u001b[4;9H"))
+  assert(prompt.text.contains("suggestion"))
+}
+
+@test
+def viewportFollowsCursor(): Unit = {
+  val v = sample().copy(lines = Array#fromList(["", "", "0123456789𠮷"]), col = 10, numbering = false)
+  val frame = render(v, 6, 3)
+  assertEquals(frame.top, 2)
+  assertEquals(frame.left, 6)
+  assert(withoutStyles(frame.text).startsWith("6789𠮷"))
+  val first = render(v.copy(top = frame.top, left = frame.left, row = 0, col = 0), 6, 3)
+  assertEquals(first.top, 0)
+  assertEquals(first.left, 0)
+}
+
+@test
+def terminalInputIsPlainText(): Unit = {
+  val bad = "\u001b[3J\u009b\u0007"
+  val v = sample().copy(lines = Array#fromList([bad]), row = 0, col = 0,
+    path = bad, status = bad, pending = bad)
+  foreach(prompt in ["", ":" + bad]) {
+    val output = render(v.copy(prompt = prompt), 80, 5).text
+    assert(!output.contains("\u001b[3J"))
+    assert(!output.contains("\u009b"))
+    assert(!output.contains("\u0007"))
+  }
+}
+
+@test
+def selectionAndSearch(): Unit = {
+  val v = sample().copy(mode = "VISUAL", row = 0, col = 9, theme = "mono")
+  assert(render(v, 80, 8).text.contains("\u001b[7manswer"))
+  val found = v.copy(mode = "NORMAL", query = "AnSWer", ignoreCase = true)
+  assert(render(found, 80, 8).text.contains("\u001b[4manswer"))
+  assert(!render(found.copy(ignoreCase = false), 80, 8).text.contains("\u001b[4manswer"))
+}
+
+@test
+def syntaxAndGuide(): Unit = {
+  val v = sample()
+  val frame = render(v, 80, 8)
+  assert(frame.text.contains("mdef\u001b"))
+  assert(!render(v.copy(syntax = false), 80, 8).text.contains("mdef\u001b"))
+  val guide = v.copy(lines = Array#fromList(["MOVING", "  h j k l            Left, down, up, right"]),
+    row = 0, col = 0, mode = "PANEL", path = "Help", syntax = false)
+  val help = render(guide, 80, 8)
+  assert(help.text.contains("h j k l            \u001b"))
+  assert(withoutStyles(help.text).contains("h j k l            Left, down, up, right"))
+}
+
+@test
+def compactScreens(): Unit = {
+  foreach(theme in ["light", "dark", "mono"]) {
+    val v = sample().copy(theme = theme, relative = true, mode = "V-BLOCK")
+    foreach(width in [1, 2, 6, 9, 12, 16, 34, 100]) {
+      foreach(height in [1, 2, 6]) {
+        val text = render(v, width, height).text
+        assert(text.endsWith("\u001b[?25h"))
+        assert(!text.contains(";0H"))
+      }
+    }
+  }
+}
+
+@test
+def verticalPanesShareOnlyTheCommandRow(): Unit = {
+  val active = sample()
+  val passive = sample().copy(lines = Array#fromList(["other text"]), path = "other.kl",
+    row = 0, col = 0, buffer = 2, mode = "NORMAL", status = "hidden", prompt = ":ignored")
+  foreach(first in [true, false]) {
+    val frame = renderPair(active, passive, 80, 8, true, first)
+    val text = frame.text
+    assert(text.contains("hello.kl") && text.contains("other.kl") && text.contains("other text"))
+    assert(text.contains("Ready") && !text.contains("hidden") && !text.contains(":ignored"))
+    assertEquals(text.count("\u001b[2K"), 1)
+    assertEquals(text.count("│"), 7)
+    assert(text.contains("\u001b[1;40H│") && text.contains("\u001b[7;40H│"))
+    assert(text.contains("\u001b[7;1H") && text.contains("\u001b[7;41H"))
+    assertEquals(text.count("\u001b[?25h"), 1)
+    val cursor = if(first) "\u001b[3;13H" else "\u001b[3;53H"
+    assert(text.endsWith(cursor + "\u001b[6 q\u001b[?25h"))
+  }
+  val command = active.copy(prompt = ":write", caret = 6)
+  val pair = renderPair(command, passive, 80, 8, true, false)
+  assert(pair.text.endsWith("\u001b[8;7H\u001b[6 q\u001b[?25h"))
+}
+
+@test
+def panesHaveIndependentScrollAndSizes(): Unit = {
+  val v = sample().copy(lines = Array#new(10, "z".repeat(100)), row = 7, col = 1, numbering = false)
+  val other = sample().copy(path = "other.kl", mode = "NORMAL")
+  val upper = renderPair(v, other, 80, 10, false, true)
+  val lower = renderPair(v, other, 80, 10, false, false)
+  // The top status bar is on row 4, the bottom one on row 9.
+  assertEquals(upper.top, 5)
+  assertEquals(lower.top, 4)
+  assert(upper.text.contains("\u001b[4;1H") && upper.text.contains("\u001b[9;1H"))
+  assert(upper.text.endsWith("\u001b[3;2H\u001b[6 q\u001b[?25h"))
+  assert(lower.text.endsWith("\u001b[8;2H\u001b[6 q\u001b[?25h"))
+  // With an odd terminal height, both bodies get the same number of rows.
+  foreach(first in [true, false]) {
+    assertEquals(renderPair(v, other, 80, 11, false, first).top, 4)
+  }
+  val end = v.copy(col = 99)
+  val left = renderPair(end, other, 50, 12, true, true)
+  val right = renderPair(end, other, 50, 12, true, false)
+  assertEquals(left.left, 77)
+  assertEquals(right.left, 76)
+  assert(!left.text.contains("z".repeat(25)))
+  assert(!right.text.contains("z".repeat(26)))
+  val wide = v.copy(lines = Array#fromList(["a".repeat(23) + "界"]), row = 0, col = 0)
+  assert(!renderPair(wide, other, 50, 12, true, true).text.contains("界"))
+  assert(renderPair(wide, other, 50, 12, true, false).text.contains("界"))
+}
+
+@test
+def smallSplitFallsBackToActivePane(): Unit = {
+  val v = sample()
+  val other = v.copy(path = "second.kl")
+  assertEquals(renderPair(v, other, 49, 20, true, false), render(v, 49, 20))
+  assertEquals(renderPair(v, other, 80, 9, false, true), render(v, 80, 9))
+}

@@ -1,0 +1,53 @@
+import substitute
+import std.test.{assertEquals, assertFails}
+
+@test
+def first_per_line_and_range() = {
+  val lines = Array#fromList(["old", "old old", "old old", "old"])
+  val result = substitute(lines, 1, 2, "s/old/new", "", false)
+  assertEquals(result.lines.toList(), ["old", "new old", "new old", "old"])
+  assertEquals(lines[1], "old old")
+  assertEquals(result.row, 2)
+  assertEquals(result.count, 2)
+  assertEquals(result.pattern, "old")
+}
+
+@test
+def global_case_flags_and_previous_pattern() = {
+  val lines = Array#fromList(["OLD old", "Old", "none"])
+  val result = substitute(lines, 0, 2, "s//[&]/gi", "old", false)
+  assertEquals(result.lines.toList(), ["[OLD] [old]", "[Old]", "none"])
+  assertEquals(result.row, 1)
+  assertEquals(result.count, 3)
+  assertEquals(result.pattern, "old")
+  assertEquals(substitute(lines, 0, 1, "s/old/X/I", "", true).count, 1)
+  assertEquals(substitute(lines, 0, 1, "s/old/X/", "", true).count, 2)
+  assertEquals(substitute(lines, 0, 1, "s/abc//", "", true).count, 0)
+}
+
+@test
+def captures_delimiters_and_escapes() = {
+  val lines = Array#fromList(["日本/123 text/4", "a|b"])
+  val result = substitute(lines, 0, 1, "s#([^ ]+)/(\\d+)#\\2:\\1\\&\\t#g", "", false)
+  assertEquals(result.lines[0], "123:日本&\t 4:text&\t")
+  assertEquals(substitute(lines, 0, 0, "s/\\//x\\/y/g", "", false).lines[0], "日本x/y123 textx/y4")
+  assertEquals(substitute(lines, 1, 1, "s|a\\|b|\\0\\|c|", "", false).lines[1], "a|b|c")
+}
+
+@test
+def line_breaks_preserve_empty_lines_and_zero_width_matches_terminate() = {
+  val lines = Array#fromList(["a:x:", "日本語", ""])
+  val result = substitute(lines, 0, 0, "s/:/\\r/g", "", false)
+  assertEquals(result.lines.toList(), ["a", "x", "", "日本語", ""])
+  assertEquals(result.row, 2)
+  assertEquals(substitute(lines, 1, 2, "s/^|$/!/g", "", false).lines.toList(), ["a:x:", "!日本語!", "!"])
+}
+
+@test
+def invalid_commands_leave_input_unchanged() = {
+  val lines = Array#fromList(["text"])
+  foreach(spec in ["s", "s/x", "s//x/", "s/[/x/", "s/x/y/q", "s/x/y\\", "s/text/\\1/"]) {
+    assert(assertFails(() => substitute(lines, 0, 0, spec, "", false)) != "")
+  }
+  assertEquals(lines[0], "text")
+}

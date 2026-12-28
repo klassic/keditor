@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "hygiene",
+  "program": "hygiene",
+  "commands": ["Trim", "Stats"],
+  "keys": {"NORMAL f7": "Trim"},
+  "hooks": ["pre-write"]
+}

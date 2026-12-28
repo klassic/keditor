@@ -1,0 +1,108 @@
+import motion
+import std.test.{assertEquals}
+
+def p(row: Int, col: Int): Pos = Pos { row; col }
+
+def expectSpan(found: Span?, start: Pos, end: Pos, linewise: Boolean = false): Unit = {
+  val s = found ?? __fail("expected a span")
+  assertEquals(s.start, start)
+  assertEquals(s.end, end)
+  assertEquals(s.linewise, linewise)
+}
+
+@test
+def normal_motion_clamps_to_characters() = {
+  val lines = Array#fromList(["  one", "", "  日本語  ", "end"])
+  val start = p(0, 0)
+  assert(isMotion("ctrl-f") && isMotion("W") && !isMotion("d"))
+  assertEquals(move(lines, start, "l", 10, "", 8), p(0, 4))
+  assertEquals(move(lines, start, "gg", 3, "", 8), p(2, 2))
+  assertEquals(move(lines, start, "G", 0, "", 8), p(3, 0))
+  assertEquals(move(lines, start, "G", 1, "", 8), p(0, 2))
+  assertEquals(move(lines, start, "ctrl-d", 0, "", 4), p(2, 0))
+  assertEquals(move(lines, start, "%", 75, "", 8), p(2, 2))
+  assertEquals(move(lines, start, "}", 0, "", 8), p(1, 0))
+  assertEquals(move(lines, p(2, 0), "g_", 0, "", 8), p(2, 4))
+  assertEquals(move(lines, p(2, 3), "k", 0, "", 8), p(1, 0))
+}
+
+@test
+def word_motion_crosses_blank_lines_and_punctuation() = {
+  val lines = Array#fromList(["a_b.foo  日本語", "", "  test", ""])
+  val start = p(0, 0)
+  assertEquals(wordAt(lines, p(0, 1)), "a_b")
+  assertEquals(wordAt(lines, p(0, 9)), "日本語")
+  assertEquals(wordAt(lines, p(1, 0)), "")
+  assertEquals(move(lines, start, "w", 1, "", 8), p(0, 3))
+  assertEquals(move(lines, start, "w", 2, "", 8), p(0, 4))
+  assertEquals(move(lines, start, "W", 1, "", 8), p(0, 9))
+  assertEquals(move(lines, start, "E", 1, "", 8), p(0, 6))
+  assertEquals(move(lines, start, "W", 2, "", 8), p(1, 0))
+  assertEquals(move(lines, start, "W", 3, "", 8), p(2, 2))
+  assertEquals(move(lines, p(2, 2), "b", 2, "", 8), p(0, 9))
+  assertEquals(move(lines, p(0, 9), "ge", 0, "", 8), p(0, 6))
+  assertEquals(move(lines, p(0, 11), "e", 0, "", 8), p(2, 5))
+}
+
+@test
+def operator_count_and_inclusivity() = {
+  val lines = Array#fromList(["one  two", "three", "x"])
+  val start = p(0, 0)
+  expectSpan(motionRange(lines, start, "cw", 0, "", 8), start, p(0, 3))
+  expectSpan(motionRange(lines, p(0, 2), "cw", 0, "", 8), p(0, 2), p(0, 3))
+  expectSpan(motionRange(lines, start, "w", 0, "", 8), start, p(0, 5))
+  expectSpan(motionRange(lines, start, "w", 2, "", 8), start, p(0, 8))
+  expectSpan(motionRange(lines, start, "e", 2, "", 8), start, p(0, 8))
+  expectSpan(motionRange(lines, start, "$", 2, "", 8), start, p(1, 5))
+  expectSpan(motionRange(lines, p(2, 0), "l", 0, "", 8), p(2, 0), p(2, 1))
+  expectSpan(motionRange(lines, p(1, 3), "k", 1, "", 8), start, p(1, 0), true)
+  assert(motionRange(lines, start, "k", 0, "", 8) == null)
+}
+
+@test
+def paragraph_operator_excludes_blank_separator_but_reaches_eof() = {
+  val lines = Array#fromList(["one", "two", "", "last"])
+  expectSpan(motionRange(lines, p(0, 0), "}", 0, "", 8), p(0, 0), p(1, 0), true)
+  expectSpan(motionRange(lines, p(0, 1), "}", 0, "", 8), p(0, 1), p(1, 3))
+  expectSpan(motionRange(lines, p(3, 1), "}", 0, "", 8), p(3, 1), p(3, 4))
+  expectSpan(motionRange(lines, p(3, 0), "}", 0, "", 8), p(3, 0), p(3, 0), true)
+  assert(motionRange(Array#fromList([""]), p(0, 0), "}", 0, "", 8) == null)
+}
+
+@test
+def find_character_and_nested_delimiters() = {
+  val lines = Array#fromList(["go(a, (x),", "   b)"])
+  val start = p(0, 0)
+  assertEquals(move(lines, start, "%", 0, "", 8), p(1, 4))
+  assertEquals(move(lines, p(1, 4), "%", 0, "", 8), p(0, 2))
+  assertEquals(move(lines, start, "f", 2, ",", 8), p(0, 9))
+  assertEquals(move(lines, start, "t", 2, ",", 8), p(0, 8))
+  assertEquals(move(lines, p(0, 8), "T", 1, ",", 8), p(0, 5))
+  assert(motionRange(lines, start, "f", 3, ",", 8) == null)
+  expectSpan(motionRange(lines, start, "i", 1, "b", 8), p(0, 3), p(1, 4))
+  expectSpan(motionRange(lines, p(0, 7), "i", 1, "(", 8), p(0, 7), p(0, 8))
+  expectSpan(motionRange(lines, p(0, 7), "a", 2, ")", 8), p(0, 2), p(1, 5))
+  assert(motionRange(lines, start, "a", 1, "]", 8) == null)
+}
+
+@test
+def words_quotes_and_paragraphs() = {
+  val lines = Array#fromList(["alpha beta", "say \"he\\\"llo\" now", "", "third"])
+  expectSpan(motionRange(lines, p(0, 1), "i", 0, "w", 8), p(0, 0), p(0, 5))
+  expectSpan(motionRange(lines, p(0, 1), "a", 0, "w", 8), p(0, 0), p(0, 6))
+  expectSpan(motionRange(lines, p(0, 8), "a", 0, "W", 8), p(0, 5), p(0, 10))
+  expectSpan(motionRange(lines, p(1, 6), "i", 0, "\"", 8), p(1, 5), p(1, 12))
+  expectSpan(motionRange(lines, p(1, 6), "i", 0, "p", 8), p(0, 0), p(1, 0), true)
+  expectSpan(motionRange(lines, p(1, 6), "a", 0, "p", 8), p(0, 0), p(2, 0), true)
+}
+
+@test
+def search_wraps_and_handles_overlapping_matches() = {
+  val lines = Array#fromList(["aaa", "abc日本abc", "ABC"])
+  assertEquals(search(lines, p(0, 0), "aa", true, false) ?? p(-1, 0), p(0, 1))
+  assertEquals(search(lines, p(0, 1), "aa", false, false) ?? p(-1, 0), p(0, 0))
+  assertEquals(search(lines, p(0, 0), "abc", false, true) ?? p(-1, 0), p(2, 0))
+  assertEquals(search(lines, p(0, 0), "abc", false, false) ?? p(-1, 0), p(1, 5))
+  assertEquals(search(lines, p(1, 3), "日本", true, false) ?? p(-1, 0), p(1, 3))
+  assert(search(lines, p(0, 0), "x", true, false) == null)
+}

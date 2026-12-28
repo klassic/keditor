@@ -1,0 +1,101 @@
+module help
+
+// The overlay uses the normal screen renderer. Leave room for a gutter
+// even on an 80-column terminal.
+def helpLines(): Array<String> = Array#fromList(split(trimRight("""
+ke    Klassic editor                                    QUICK HELP
+
+      j/k  scroll    Ctrl-D/U  half page    gg/G  ends    q  close
+
+GETTING STARTED
+  i                  Start typing at the cursor
+  Esc                Return to Normal mode
+  :w notes.txt       Write to a file. Press Enter to run a command
+  Ctrl-S  :w         Save the current file
+  :wq  :x            Save and quit. :x writes only if changed
+  :q  :q!            Quit, or discard unsaved changes and quit
+  u  Ctrl-R  .       Undo, redo, repeat the last change
+  F1  :help          Show this guide
+
+MOVING
+  h j k l            Left, down, up, right. Arrow keys also work
+  5j  3w  20G        Counts work with motions and operators
+  w b e              Next word, previous word, end of word
+  W B E              Like w b e, grouping punctuation with words
+  0  ^  $            First column, first nonblank, last character
+  gg  G  :42         First line, last line, line 42
+  {  }  %            Previous paragraph, next, matching bracket
+  fx  Fx  tx  Tx     Find x ahead/back, or stop just short of x
+  Ctrl-D/U  Ctrl-F/B Move half a page or a page down/up
+
+EDITING
+  i a  I A           Insert before/after, at first nonblank/end
+  o O                Open a new line below/above
+  rX  R              Replace one character with X, replace mode
+  x  J               Delete a character, join with next line
+  d  c  y            Delete, change, yank (copy) using a motion
+  dd  cc  yy         Apply the operator to a whole line
+  p  P               Put after/before the cursor
+  >>  <<  ==         Indent, unindent, reindent a line
+  dw  c$  y2j        Delete a word, change to line end, copy 3 lines
+
+SELECTIONS AND TEXT OBJECTS
+  v  V  Ctrl-V       Select characters, whole lines, a rectangle
+  d  c  y            Delete, change or copy the selection
+  i  a               Inner object or surrounding object
+  w W p              Word, whitespace-delimited word, paragraph
+  ( [ { <            Balanced pairs. Closing brackets work too
+  " ' `              Quoted text
+  ci"  da(  yiw      Change inside quotes, delete a pair, copy word
+
+SEARCH AND REPLACE
+  /text  ?text       Literal search forward/backward, wrapping
+  n  N               Repeat in the same/opposite direction
+  *  #               Search for the word under the cursor
+  :noh               Clear search highlighting
+  :s/old/new/        Replace the first match on this line
+  :%s/old/new/gi     All lines, all matches, ignore ASCII case
+  :2,5s#x#y#g        Lines 2 to 5. Choose a delimiter like #
+  :%s/(\w+): (.*)/\2 [\1]/
+                     Use std.regex groups, & for the whole match
+                     In replacements, \r splits a line, \t adds a tab
+
+REGISTERS, MARKS AND MACROS
+  "ayy  "ap          Copy a line into register a, put it after
+  :registers         Show register contents
+  ma  'a  `a         Set mark a, jump to its line or exact position
+  qa  ...  q         Record keys in macro a, then stop recording
+  @a  3@a            Play macro a once or three times
+
+FILES AND BUFFERS
+  :e file  :e!       Open a file, reload and discard local changes
+  :w[!] [file]       Write. ! permits overwriting
+  :saveas file       Write and keep editing under a new name
+  :r file  :sort     Read a file below the cursor, sort lines
+  :enew  :ls         New empty buffer, list buffers
+  :bn  :bp  :b 3     Next, previous, switch to buffer 3
+  :bd[!]             Close this buffer. ! discards changes
+  :wa  :qa[!]        Write all, quit all. ! discards changes
+  :Ex [dir]          Browse files. Enter opens, - up, . hidden files
+  :sp [file]         Two panes, stacked. :vs for side by side
+  Ctrl-W w           Switch panes. :only closes the other pane
+
+OPTIONS
+  :set nu rnu        Line numbers and relative numbers
+  :set ai et ts=4    Autoindent, expand tabs, four-column tabs
+  :set ic hls        Case-insensitive search, highlight results
+  :set eol ff=dos    Final newline, CRLF endings (ff=unix for LF)
+  :set syntax        Syntax highlighting. :set nosyntax turns it off
+  :set theme=light   Other choices are dark and mono
+  :source file       Load settings, mappings and plugin paths
+
+PLUGINS AND KEY MAPPINGS
+  :plugins           List loaded plugins, commands and hooks
+  :plugin file       Load a trusted .kplugin manifest
+  :plugindir dir     Load manifests from a trusted directory
+  :unload name       Remove a plugin and its bindings
+  :reload [name]     Reload one plugin or all
+  :map key Cmd args  Bind a key to a command. Arguments are optional
+  :map f5 Upper      Example with the transform plugin loaded
+  :unmap f5          Remove that mapping
+"""), "\n"))

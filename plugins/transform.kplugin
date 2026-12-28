@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "transform",
+  "program": "transform",
+  "commands": ["Upper", "Lower", "Prefix", "Unprefix"],
+  "keys": {
+    "NORMAL f6": "Upper",
+    "VISUAL f6": "Upper",
+    "V-LINE f6": "Upper",
+    "V-BLOCK f6": "Upper"
+  },
+  "hooks": []
+}

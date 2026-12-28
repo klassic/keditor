@@ -1,0 +1,40 @@
+import explorer
+import std.dir.{deleteTree}
+import std.file.{write, readAll, temporaryDirectory}
+import std.test.{assertEquals, assertFails}
+
+@test
+def explorerSortsAndPreservesPaths(): Unit = {
+  val tmp = temporaryDirectory("ke files ")
+  {
+    Dir#mkdir(tmp + "/zebra")
+    Dir#mkdir(tmp + "/docs")
+    Dir#mkdir(tmp + "/.cache")
+    write(tmp + "/.hidden", "hidden")
+    write(tmp + "/日本語 file.txt", "あ")
+    write(tmp + "/alpha", "x".repeat(1536))
+    val visible = browse(tmp + "/.", false)
+    assertEquals(visible.labels.toList(), ["../", "docs/", "zebra/", "alpha  [1.5 KiB]", "日本語 file.txt  [3 B]"])
+    assertEquals(visible.paths.size(), visible.labels.size())
+    assertEquals(readAll(visible.paths[4]), "あ")
+    val all = browse(visible.directory, true)
+    assertEquals(all.labels[1], ".cache/")
+    assertEquals(all.labels[4], ".hidden  [6 B]")
+    assertEquals(readAll(all.paths[4]), "hidden")
+    val empty = browse(visible.paths[1], false)
+    assertEquals(empty.labels.toList(), ["../"])
+    assertEquals(empty.paths[0], visible.directory)
+    assertEquals(browse(empty.directory + "/..", false).directory, visible.directory)
+    assertEquals(browse(empty.paths[0], false).paths.toList(), visible.paths.toList())
+    assert(contains(assertFails(() => browse(tmp + "/missing", true)), "Not a directory"))
+    assert(contains(assertFails(() => browse(tmp + "/alpha", false)), "Not a directory"))
+  } cleanup deleteTree(tmp)
+}
+
+@test
+def explorerStartsAtWorkingDirectory(): Unit = {
+  val page = browse("", false)
+  assertEquals(page.directory, browse(".", false).directory)
+  assertEquals(page.paths[0], browse("..", false).directory)
+  assert(!contains(page.paths[0], "/../"))
+}

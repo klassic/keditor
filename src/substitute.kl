@@ -1,0 +1,109 @@
+module substitute
+
+import std.regex.{Match, regex}
+
+// A successful command returns a new line array. The caller can commit it
+// as a single edit, even if the replacement added several lines.
+record Substitution { lines: Array<String>; row: Int; count: Int; pattern: String }
+
+// An escaped delimiter belongs to the field. Keep the backslash until
+// the regex or replacement parser sees it, including in e.g. s|a\|b|x|.
+private def delimiterAt(spec: String, delimiter: String, from: Int): Int = {
+  val n = length(spec)
+  mutable i = from
+  while(i < n) {
+    if(spec[i] == delimiter) return i
+    if(spec[i] == "\\") {
+      i += 1
+      if(i == n) __fail("Trailing backslash in substitution")
+    }
+    i += 1
+  }
+  n
+}
+
+private def expand(m: Match, replacement: String): String = {
+  val parts: Array<String> = Array#empty()
+  val n = length(replacement)
+  mutable i = 0
+  mutable start = 0
+  while(i < n) {
+    val c = replacement[i]
+    if(c == "&" || c == "\\") {
+      parts.push(substring(replacement, start, i))
+      if(c == "&") parts.push(m.text())
+      else {
+        i += 1
+        val next = replacement[i]
+        if("0" <= next && next <= "9") {
+          m.group(String#parseInt(next)) match {
+            case Some(text) => parts.push(text)
+            case None => ()
+          }
+        } else if(next == "t") parts.push("\t")
+        else if(next == "r" || next == "n") parts.push("\n")
+        else parts.push(next)
+      }
+      start = i + 1
+    }
+    i += 1
+  }
+  parts.push(substring(replacement, start, n))
+  join(parts.toList(), "")
+}
+
+// first and last are inclusive, zero-based. spec starts at the "s";
+// the command parser has already resolved %, marks and line numbers.
+def substitute(lines: Array<String>, first: Int, last: Int, spec: String, previous: String, ignoreCase: Boolean): Substitution = {
+  if(first < 0 || first > last || last >= lines.size()) __fail("Invalid line range")
+  val n = length(spec)
+  if(n < 3 || spec[0] != "s") __fail("Expected s/pattern/replacement/[giI]")
+  val delimiter = spec[1]
+  if(delimiter == "\\" || trim(delimiter) == "" || "0" <= delimiter && delimiter <= "9" || "a" <= toLowerCase(delimiter) && toLowerCase(delimiter) <= "z") {
+    __fail("Expected a punctuation delimiter after s")
+  }
+  val middle = delimiterAt(spec, delimiter, 2)
+  if(middle == n) __fail("Missing replacement delimiter")
+  val pattern = if(middle == 2) previous else substring(spec, 2, middle)
+  if(pattern == "") __fail("No previous search pattern")
+  val end = delimiterAt(spec, delimiter, middle + 1)
+  val replacement = substring(spec, middle + 1, end)
+  mutable global = false
+  mutable fold = ignoreCase
+  mutable i = end + 1
+  while(i < n) {
+    val flag = spec[i]
+    if(flag == "g") global = true
+    else if(flag == "i") fold = true
+    else if(flag == "I") fold = false
+    else __fail("Unknown substitution flag: #{flag}")
+    i += 1
+  }
+  val re = regex(if(fold) "(?i)" + pattern else pattern)
+  val out: Array<String> = Array#empty()
+  mutable row = first
+  mutable count = 0
+  i = 0
+  while(i < lines.size()) {
+    val text = lines[i]
+    if(i < first || i > last) out.push(text)
+    else {
+      val before = count
+      val changed = if(global) re.replace(text, (m) => {
+        count += 1
+        expand(m, replacement)
+      }) else re.find(text) match {
+        case None => text
+        case Some(m) => {
+          count += 1
+          substring(text, 0, m.start()) + expand(m, replacement) + substring(text, m.end(), length(text))
+        }
+      }
+      if(contains(changed, "\n")) foreach(line in split(changed, "\n")) out.push(line)
+      else out.push(changed)
+      if(count > before) row = out.size() - 1
+    }
+    i += 1
+  }
+  Substitution { lines = out; row; count; pattern }
+}

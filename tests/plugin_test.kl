@@ -1,0 +1,116 @@
+// Build as build/plugin_test[.exe]. With --run, test the installed sample
+// binaries and exercise the host against this binary as a disposable plugin.
+import plugins
+import plugin_api
+import std.json.{decode}
+import std.file.{write, temporaryFile}
+import std.bytes.{printBytes}
+import std.test.{assertEquals}
+
+def fixture(): Unit = {
+  val request: PluginRequest = decode(stdin())
+  if(request.event == "open") println("""{"options":["number","tabstop=2"]}""")
+  else if(request.event == "pre-write") println("""{"error":"write veto","lines":["bad"]}""")
+  else if(request.event == "post-write") println("""{"message":"file saved"}""")
+  else if(request.arguments == "timeout") sleep(5000)
+  else if(request.arguments == "crash") Process#exit(13)
+  else if(request.arguments == "malformed") println("[")
+  else if(request.arguments == "encoding") printBytes(Array#fromList([255BY]))
+  else if(request.arguments == "type") println("""{"lines":[3]}""")
+  else if(request.arguments == "empty") println("""{"lines":[]}""")
+  else if(request.arguments == "newline") println("""{"lines":["x\ny"]}""")
+  else if(request.arguments == "nul") println("""{"lines":["x\u0000y"]}""")
+  else println("""{"lines":["new"],"row":500,"col":-1}""")
+}
+
+val base = PluginContext {
+  path = "example.kl"; lines = Array#fromList(["héllo  ", "woRld", "日本語 abc\t"])
+  row = 0; col = 2; mode = "NORMAL"; anchorRow = 0; anchorCol = 0
+}
+
+def samples(): Unit = {
+  assertEquals(pluginList(), "No plugins loaded")
+  assertEquals(pluginDirectory("plugins"), "Loaded 2 plugin(s)")
+  assertEquals(pluginKey("NORMAL", "f6"), "Upper")
+  assertEquals(pluginKey("V-BLOCK", "f6"), "Upper")
+  assertEquals(pluginKey("INSERT", "f6"), "")
+  assertEquals(pluginKey("NORMAL", "f7"), "Trim")
+  assert(pluginHas("Prefix"))
+  assertEquals(pluginHooks("pre-write"), ["hygiene"])
+  assertEquals(pluginCommands(), ["Trim", "Stats", "Upper", "Lower", "Prefix", "Unprefix"])
+  val cmd = pluginRun(base, "Upper", "")
+  assert(cmd.ok && cmd.changed)
+  assertEquals(cmd.lines.toList(), ["HÉLLO  ", "woRld", "日本語 abc\t"])
+  assertEquals(base.lines[0], "héllo  ")
+  assertEquals(pluginRun(base, "Prefix", "//").lines[0], "//héllo  ")
+  val mixed = base.copy(lines = Array#fromList(["a\r", "b", "c\r"]))
+  assertEquals(pluginRun(mixed, "Upper", "").lines.toList(), ["A\r", "b", "c\r"])
+  assert(!pluginRun(base, "Prefix", "").ok)
+  val back = base.copy(mode = "VISUAL", anchorRow = 1, anchorCol = 1)
+  assertEquals(pluginRun(back, "Upper", "").lines.toList(), ["héLLO  ", "WORld", "日本語 abc\t"])
+  val rect = base.copy(mode = "V-BLOCK", anchorRow = 2, anchorCol = 1)
+  assertEquals(pluginRun(rect, "Upper", "").lines.toList(), ["hÉLlo  ", "wORld", "日本語 abc\t"])
+  val whole = base.copy(mode = "V-LINE", anchorRow = 2)
+  assertEquals(pluginRun(whole, "Lower", "").lines[1], "world")
+  val trim = pluginEvent(base, "hygiene", "pre-write")
+  assert(trim.ok && trim.changed)
+  assertEquals(trim.lines.toList(), ["héllo", "woRld", "日本語 abc"])
+  assert(!pluginEvent(base.copy(path = "x.md"), "hygiene", "pre-write").changed)
+  assert(!pluginRun(base.copy(lines = trim.lines), "Trim", "").changed)
+  assertEquals(pluginRun(base, "Stats", "").message, "3 lines | 4 words | 20 characters")
+  assert(startsWith(pluginLoad("plugins/transform.kplugin"), "Plugin error: "))
+  assert(startsWith(pluginReload(""), "Reloaded "))
+  assertEquals(pluginUnload("transform"), "Unloaded transform")
+  assertEquals(pluginKey("NORMAL", "f6"), "")
+  assert(!pluginHas("Upper"))
+  assert(!pluginRun(base, "Upper", "").ok)
+  assertEquals(pluginLoad("plugins/transform.kplugin"), "Loaded transform")
+  // Exceeds a single OS pipe in both directions.
+  val big = "abc日本".repeat(20000)
+  val large = base.copy(lines = Array#fromList([big + "  "]))
+  val result = pluginRun(large, "Trim", "")
+  assert(result.ok && result.changed)
+  assertEquals(result.lines[0], big)
+}
+
+def errors(path: String): Unit = {
+  val manifest = """{"version":1,"name":"fixture","program":"plugin_test","commands":["Fixture"],"hooks":["open","pre-write","post-write"],"keys":{"NORMAL f9":"Fixture"},"timeoutMs":500}"""
+  write(path, replaceAll(manifest, "f9", "f6"))
+  assert(contains(pluginLoad(path), "key already mapped"))
+  assert(!pluginHas("Fixture"))
+  write(path, manifest)
+  assertEquals(pluginLoad(path), "Loaded fixture")
+  assertEquals(pluginHooks("pre-write"), ["hygiene", "fixture"])
+  assertEquals(pluginEvent(base, "fixture", "open").options, ["number", "tabstop=2"])
+  assertEquals(pluginEvent(base, "fixture", "post-write").message, "file saved")
+  val veto = pluginEvent(base, "fixture", "pre-write")
+  assert(!veto.ok && !veto.changed && contains(veto.message, "write veto"))
+  foreach(arg in ["malformed", "encoding", "type", "empty", "newline", "nul", "crash", "timeout"]) {
+    val e = pluginRun(base, "Fixture", arg)
+    assert(!e.ok && !e.changed)
+    assertEquals(e.lines.toList(), base.lines.toList())
+    if(arg == "timeout") assert(contains(e.message, "timed out"))
+    if(arg == "crash") assert(contains(e.message, "exit 13"))
+  }
+  val healthy = pluginRun(base, "Fixture", "")
+  assert(healthy.ok && healthy.changed)
+  assertEquals(healthy.lines.toList(), ["new"])
+  assertEquals(healthy.row, 0)
+  assertEquals(healthy.col, 0)
+  write(path, "broken")
+  assert(startsWith(pluginReload(""), "Plugin error: "))
+  assertEquals(pluginKey("NORMAL", "f9"), "Fixture")
+  write(path, replaceAll(manifest, "f9", "f8"))
+  assertEquals(pluginReload("fixture"), "Reloaded fixture")
+  assertEquals(pluginKey("NORMAL", "f9"), "")
+  assertEquals(pluginKey("NORMAL", "f8"), "Fixture")
+  assertEquals(pluginUnload("fixture"), "Unloaded fixture")
+  assertEquals(pluginHooks("open"), [])
+}
+
+if(contains(args(), "--run")) {
+  samples()
+  val path = temporaryFile("plugin test ", ".kplugin", "build")
+  errors(path) cleanup FileOutput#delete(path)
+  println("Plugin integration tests passed")
+} else fixture()

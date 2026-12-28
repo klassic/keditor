@@ -1,0 +1,46 @@
+import plugins
+import std.dir.{deleteTree}
+import std.file.{write, temporaryDirectory}
+import std.test.{assertEquals}
+
+// Inspect only metadata. Loading a directory must not execute anything.
+@test
+def pluginDirectoryIsAtomic(): Unit = {
+  val folder = temporaryDirectory("ke test ")
+  val first = folder + "/a.kplugin"
+  val second = folder + "/b.kplugin"
+  val manifest = """{"version":1,"name":"example","program":"no exec","commands":["DoSomething"],"keys":{"NORMAL f8":"DoSomething"},"hooks":["open"]}"""
+  {
+    write(folder + "/no exec", "")
+    write(first, manifest)
+    write(second, replaceAll(manifest, "example", "other"))
+    assert(contains(pluginDirectory(folder), "command already registered"))
+    assert(!pluginHas("DoSomething"))
+    assertEquals(pluginHooks("open"), [])
+    assertEquals(pluginKey("NORMAL", "f8"), "")
+    FileOutput#delete(second)
+    assertEquals(pluginDirectory(folder), "Loaded 1 plugin(s)")
+    assertEquals(pluginHooks("open"), ["example"])
+    assertEquals(pluginKey("NORMAL", "f8"), "DoSomething")
+    assertEquals(pluginUnload("example"), "Unloaded example")
+  } cleanup deleteTree(folder)
+}
+
+@test
+def pluginManifestValidation(): Unit = {
+  val folder = temporaryDirectory("ke test ")
+  val path = folder + "/bad.kplugin"
+  val manifest = """{"version":1,"name":"bad","program":"binary","commands":["Action"],"keys":{"NORMAL f8":"Action"},"hooks":["open"]}"""
+  {
+    write(folder + "/binary", "")
+    foreach(invalid in [
+      "[]", replaceAll(manifest, "1", "2"), replaceAll(manifest, "binary", "../other"),
+      replaceAll(manifest, "Action", "q"), replaceAll(manifest, "open", "unknown"),
+      replaceAll(manifest, "NORMAL", "BAD"), replaceAll(manifest, "binary", "absent")
+    ]) {
+      write(path, invalid)
+      assert(startsWith(pluginLoad(path), "Plugin error: "))
+      assert(!pluginHas("Action"))
+    }
+  } cleanup deleteTree(folder)
+}

@@ -1,0 +1,7 @@
+/build/
+/.klassic/
+*.exe
+/plugins/transform
+/plugins/hygiene
+*.pdb
+__pycache__/

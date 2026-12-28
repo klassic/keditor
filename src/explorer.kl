@@ -1,0 +1,85 @@
+module explorer
+
+import std.file.{fileInfo}
+import std.list.{sort}
+import std.result.{attempt}
+
+// Keep the displayed names and the exact arguments to openDocument separate.
+record DirectoryPage { directory: String; labels: Array<String>; paths: Array<String> }
+
+private def childPath(folder: String, name: String): String =
+  if(endsWith(folder, "/")) folder + name else folder + "/" + name
+
+private def drive(path: String): Boolean = length(path) >= 2 && path[1] == ":"
+
+// Resolve relative paths once. Repeated visits to a parent never grow the
+// pathname, and '..' at /, C:/ or //server/share/ stays at that root.
+private def location(input: String): (String, String) = {
+  val here = Dir#current()
+  val windows = drive(here) || startsWith(here, "\\\\")
+  val cwd = if(windows) replaceAll(here, "\\", "/") else here
+  val name = if(windows) replaceAll(input, "\\", "/") else input
+  if(contains(name, "\u0000")) __fail("Invalid directory name")
+  mutable full = name
+  if(windows && drive(name)) {
+    if(length(name) == 2) full += "/"
+    else if(name[2] != "/") __fail("Use an absolute path after the drive letter")
+  } else if(!startsWith(name, "/")) full = childPath(cwd, name)
+  else if(windows && !startsWith(name, "//") && drive(cwd)) full = cwd.take(2) + name
+  if(!Dir#isDirectory(full)) __fail("Not a directory: " + full)
+
+  mutable root = "/"
+  if(windows && drive(full)) root = full.take(3)
+  else if(windows && startsWith(full, "//")) {
+    val share = split(full.drop(2), "/")
+    if(share.size() < 2 || share[0] == "" || share[1] == "") __fail("Expected //server/share")
+    root = "//" + share[0] + "/" + share[1] + "/"
+  }
+  val parts: Array<String> = Array#empty()
+  foreach(piece in split(full.drop(length(root)), "/")) {
+    if(piece == "..") {
+      if(parts.size() > 0) { parts.pop() }
+    } else if(piece != "" && piece != ".") parts.push(piece)
+  }
+  val path = root + parts.join("/")
+  if(parts.size() > 0) { parts.pop() }
+  (path, root + parts.join("/"))
+}
+
+private def fileSize(bytes: Long): String = {
+  if(bytes < 1024L) return "#{bytes} B"
+  mutable value = bytes
+  foreach(unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]) {
+    if(value < 1048576L) return "#{value / 1024L}.#{value % 1024L * 10L / 1024L} " + unit
+    value = value / 1024L
+  }
+  "#{bytes} B"
+}
+
+def browse(directory: String, showHidden: Boolean): DirectoryPage = {
+  val (folder, parent) = location(directory)
+  val labels = Array#fromList(["../"])
+  val paths = Array#fromList([parent])
+  val files: Array<String> = Array#empty()
+  val names: Array<String> = Array#empty()
+  foreach(name in sort(Dir#list(folder))) {
+    if(name != "." && name != ".." && (showHidden || !startsWith(name, "."))) {
+      val path = childPath(folder, name)
+      // One stat per entry. Broken links, inaccessible entries and files
+      // that disappear while the list is being built cannot be opened.
+      val info = attempt(() => fileInfo(path)).getOrElse(null)
+      if(info != null) {
+        if(info.isDirectory) {
+          labels.push(name + "/")
+          paths.push(path)
+        } else if(info.isFile) {
+          names.push(name + "  [" + fileSize(info.size) + "]")
+          files.push(path)
+        }
+      }
+    }
+  }
+  foreach(label in names) labels.push(label)
+  foreach(path in files) paths.push(path)
+  DirectoryPage { directory = folder; labels; paths }
+}

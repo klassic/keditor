@@ -1,0 +1,5 @@
+[package]
+name = "ke"
+klassic = "0.14"
+directory = "src"
+main = "src/main.kl"

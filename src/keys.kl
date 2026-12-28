@@ -1,0 +1,430 @@
+module keys
+
+import document
+import edit
+import commands
+import plugins
+import motion
+import std.math.{min, max, clamp}
+import std.result.{attempt}
+
+mutable prompt = ""
+mutable caret = 0
+mutable pageHeight = 22
+mutable failed = false
+
+private mutable digits = 0
+private mutable multiplier = 0
+private mutable operator = ""
+private mutable awaiting = ""
+private mutable lastFind = ""
+private mutable lastTarget = ""
+private mutable goalCol = -1
+private mutable recording = ""
+private mutable lastMacro = ""
+private mutable macros: Map<String, List<String>> = %[]
+private val recorded: Array<String> = Array#empty()
+private val sequence: Array<String> = Array#empty()
+private mutable previous: List<String> = []
+private mutable beforeChange = 0
+private mutable repeatable = true
+private mutable depth = 0
+private mutable replayed = 0
+private val history: Array<String> = Array#empty()
+private mutable historyAt = 0
+
+def pendingKeys(): String =
+  (if(recording != "") "recording @" + recording + "  " else "") +
+  (if(register != "") "\"" + register else "") +
+  (if(multiplier > 0) toString(multiplier) else "") + operator +
+  (if(digits > 0) toString(digits) else "") + awaiting
+
+private def clearPending(): Unit = {
+  operator = ""
+  awaiting = ""
+  register = ""
+  digits = 0
+  multiplier = 0
+}
+
+def resetInput(): Unit = {
+  if(inserting()) finishInsert()
+  mode = "NORMAL"
+  prompt = ""
+  recording = ""
+  goalCol = -1
+  sequence.clear()
+  panel = Array#empty()
+  clearPending()
+}
+
+private def countArg(): Int =
+  if(multiplier == 0) digits else min(9999, multiplier * max(1, digits))
+
+private def countOrOne(): Int = max(1, countArg())
+
+private def startPrompt(key: String): Unit = {
+  if(key == ":") repeatable = false
+  prompt = key + (if(key == ":" && visual()) "'<,'>" else "")
+  caret = length(prompt)
+  historyAt = history.size()
+}
+
+private def recall(step: Int): Unit = {
+  mutable i = historyAt + step
+  while(i >= 0 && i < history.size() && history[i][0] != prompt[0]) i += step
+  if(i < 0) return ()
+  historyAt = min(i, history.size())
+  prompt = if(i == history.size()) prompt[0] else history[i]
+  caret = length(prompt)
+}
+
+private def promptKey(key: String): Unit = {
+  if(key == "enter") {
+    val text = prompt.drop(1)
+    val prefix = prompt[0]
+    if(text != "") history.push(prompt)
+    if(history.size() > 100) history.removeAt(0)
+    prompt = ""
+    if(prefix == ":") {
+      execute(text)
+      if(visual()) mode = "NORMAL"
+    } else {
+      forward = prefix == "/"
+      findNext(if(text == "") query else text, forward, countOrOne())
+    }
+    clearPending()
+  } else if(key == "escape" || key == "ctrl-c" || key == "backspace" && length(prompt) == 1) {
+    prompt = ""
+    clearPending()
+  } else if(key == "up" || key == "ctrl-p") recall(-1)
+  else if(key == "down" || key == "ctrl-n") recall(1)
+  else if(key == "left") caret = max(1, caret - 1)
+  else if(key == "right") caret = min(length(prompt), caret + 1)
+  else if(key == "home" || key == "ctrl-b") caret = 1
+  else if(key == "end" || key == "ctrl-e") caret = length(prompt)
+  else if(key == "backspace" && caret > 1) {
+    prompt = prompt.take(caret - 1) + prompt.drop(caret)
+    caret -= 1
+  } else if(key == "delete" && caret < length(prompt)) prompt = prompt.take(caret) + prompt.drop(caret + 1)
+  else if(key == "ctrl-u") {
+    prompt = prompt[0] + prompt.drop(caret)
+    caret = 1
+  } else if(key == "tab" && prompt[0] == ":") {
+    val names = ["write", "wq", "quit", "edit", "enew", "help", "set", "sort", "saveas", "buffers", "plugins", "plugin", "plugindir", "unload", "reload", "registers"] + pluginCommands()
+    val prefix = prompt.drop(1)
+    val found = names.filter((s) => startsWith(s, prefix))
+    if(found.size() == 1) {
+      prompt = ":" + found[0]
+      caret = length(prompt)
+    } else status = join(found, "  ")
+  } else if(length(key) == 1 || startsWith(key, "paste:")) {
+    val added = if(length(key) == 1) key else replaceAll(replaceAll(key.drop(6), "\n", " "), "\r", "")
+    prompt = prompt.take(caret) + added + prompt.drop(caret)
+    caret += length(added)
+  }
+}
+
+private def panelKey(key: String): Unit = {
+  if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
+  if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
+    if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
+    panel = Array#empty()
+    clearPending()
+  } else if(key == "g" && awaiting != "g") awaiting = "g"
+  else {
+    val k = if(key == "g") "gg" else key
+    if(isMotion(k)) panelRow = move(panel, Pos { row = panelRow; col = 0 }, k, 0, "", pageHeight).row
+    clearPending()
+  }
+}
+
+private def replay(events: List<String>, times: Int): Unit = {
+  if(depth >= 12) __fail("Macro recursion limit")
+  depth += 1
+  clearPending()
+  {
+    mutable n = times
+    while(n > 0 && running) {
+      foreach(event in events) if(running) {
+        replayed += 1
+        if(replayed > 100000) __fail("Macro key limit")
+        dispatch(event)
+      }
+      n -= 1
+    }
+  } cleanup { depth -= 1 }
+}
+
+private def doMotion(key: String, arg: String): Unit = {
+  val n = countArg()
+  if(operator != "" || key == "i" || key == "a") {
+    val motion = if(operator == "c" && (key == "w" || key == "W")) "c" + key else key
+    val span = motionRange(lines, here(), motion, n, arg, pageHeight)
+    if(span != null) {
+      if(operator != "") operate(operator, span)
+      else {
+        mode = if(span.linewise) "V-LINE" else "VISUAL"
+        anchorRow = span.start.row
+        anchorCol = span.start.col
+        position(Pos { row = span.end.row; col = max(0, span.end.col - 1) })
+      }
+    }
+  } else {
+    val next = move(lines, here(), key, n, arg, pageHeight)
+    if(key == "j" || key == "k" || key == "down" || key == "up") {
+      if(goalCol < 0) goalCol = col
+      position(Pos { row = next.row; col = goalCol })
+    } else {
+      goalCol = if(key == "$") 2147483647 else -1
+      position(next)
+    }
+  }
+  clearPending()
+}
+
+private def replaceChar(key: String): Unit = {
+  if(length(key) != 1 && key != "enter" && key != "tab") return ()
+  val n = countOrOne()
+  if(col + n > length(line())) return ()
+  checkpoint()
+  lines[row] = line().take(col) + line().drop(col + n)
+  if(key == "enter") insertText("\n")
+  else {
+    insertText((if(key == "tab") "\t" else key).repeat(n))
+    col -= 1
+  }
+}
+
+private def argument(key: String): Unit = {
+  val prefix = awaiting
+  awaiting = ""
+  if(prefix == "g") {
+    val combined = "g" + key
+    if(isMotion(combined)) return doMotion(combined, "")
+    if(key == "J") joinLines(countOrOne(), false)
+    else if(key == "U" || key == "u" || key == "~") {
+      if(visual()) operate(key, selection())
+      else {
+        operator = key
+        multiplier = digits
+        digits = 0
+        return ()
+      }
+    } else if(key == "t" || key == "T") {
+      mode = "NORMAL"
+      execute(if(key == "t") "bn" else "bp")
+    }
+  } else if(prefix == "ctrl-w") {
+    if(key == "w" || key == "ctrl-w" ||
+        (activeFirst && (key == "l" || key == "j")) ||
+        (!activeFirst && (key == "h" || key == "k"))) focusOther()
+    if(key == "s" || key == "v") splitWindow(key == "v", "")
+    if(key == "q" || key == "c") execute("q")
+    if(key == "o") singleWindow()
+  } else if(prefix == "z") {
+    if(key == "z") top = max(0, row - pageHeight / 2)
+    if(key == "t" || key == "enter") top = row
+    if(key == "b") top = max(0, row - pageHeight + 1)
+  } else if(prefix == "Z") {
+    if(key == "Z") execute("x")
+    if(key == "Q") execute("q!")
+  } else if(prefix == "r") replaceChar(key)
+  else if(prefix == "m") marks = marks.put(key, here())
+  else if(prefix == "'" || prefix == "`") {
+    val destination = marks.get(key) ?? __fail("Mark not set: " + key)
+    position(destination)
+    if(prefix == "'") firstNonblank()
+  } else if(prefix == "\"") {
+    register = if(key == "\"") "" else key
+    return ()
+  } else if(prefix == "q") {
+    recording = key
+    recorded.clear()
+  } else if(prefix == "@") {
+    repeatable = false
+    val name = if(key == "@") lastMacro else key
+    val data = macros.get(name) ?? __fail("No macro: " + name)
+    lastMacro = name
+    replay(data, countOrOne())
+  } else {
+    if(prefix != "i" && prefix != "a") {
+      lastFind = prefix
+      lastTarget = key
+    }
+    return doMotion(prefix, key)
+  }
+  clearPending()
+}
+
+private def visualKey(key: String): Unit = {
+  val span = selection()
+  if(key == "o") {
+    val old = here()
+    position(Pos { row = anchorRow; col = anchorCol })
+    anchorRow = old.row
+    anchorCol = old.col
+  } else if(key == "p" || key == "P") put(false, countOrOne())
+  else if(key == "J") {
+    row = span.start.row
+    mode = "NORMAL"
+    joinLines(span.end.row - row + 1, true)
+  } else if(mode == "V-BLOCK" && (key == "I" || key == "A")) blockInsert(key == "A")
+  else if(key == "x" || key == "delete") operate("d", span)
+  else if(key == "s") operate("c", span)
+  else if(length(key) == 1 && contains("dcy<>~uU=", key)) operate(key, span)
+}
+
+private def normalKey(key: String): Unit = {
+  if(key == "escape" || key == "ctrl-c") {
+    mode = "NORMAL"
+    clearPending()
+    return ()
+  }
+  if(awaiting != "") return argument(key)
+  if(length(key) == 1 && contains("0123456789", key) && (key != "0" || digits != 0)) {
+    digits = min(9999, digits * 10 + key.toInt())
+    return ()
+  }
+  val n = countOrOne()
+  if(key != "j" && key != "k" && key != "up" && key != "down") goalCol = -1
+  if(key == "g" || length(key) == 1 && contains("fFtT", key) || (visual() || operator != "") && (key == "i" || key == "a")) {
+    awaiting = key
+    return ()
+  }
+  if(operator != "" && key == operator) {
+    operate(key, rowSpan(row, min(lines.size() - 1, row + n - 1)))
+    clearPending()
+    return ()
+  }
+  if(key == ";" || key == ",") {
+    if(lastFind == "") __fail("No previous character search")
+    val repeatKey = if(key == ";") lastFind else if(lastFind == "f") "F" else if(lastFind == "F") "f" else if(lastFind == "T") "t" else "T"
+    val adjacent = col + (if(repeatKey == "t") 1 else -1)
+    if((repeatKey == "t" || repeatKey == "T") && adjacent >= 0 && adjacent < length(line()) && line()[adjacent] == lastTarget) {
+      digits = n + 1
+      multiplier = 0
+    }
+    return doMotion(repeatKey, lastTarget)
+  }
+  if(isMotion(key)) return doMotion(key, "")
+  if(operator != "") return clearPending()
+  if(key == ":" || key == "/" || key == "?") return startPrompt(key)
+  if(key == "v" || key == "V" || key == "ctrl-v") visualMode(if(key == "v") "VISUAL" else if(key == "V") "V-LINE" else "V-BLOCK")
+  else if(key == "n" || key == "N") findNext(query, if(key == "n") forward else !forward, n)
+  else if(key == "*" || key == "#") {
+    forward = key == "*"
+    findNext(wordAt(lines, here()), forward, n)
+  } else if(key == "H" || key == "M" || key == "L") {
+    row = clamp(top + (if(key == "H") n - 1 else if(key == "M") pageHeight / 2 else pageHeight - n), 0, lines.size() - 1)
+    firstNonblank()
+  } else if(key == "\"" || key == "m" || key == "'" || key == "`" || key == "z") {
+    awaiting = key
+    return ()
+  } else if(visual()) visualKey(key)
+  else if(length(key) == 1 && contains("dcy<>=", key)) {
+    operator = key
+    multiplier = digits
+    digits = 0
+    return ()
+  } else if(key == "i" || key == "a" || key == "I" || key == "A" || key == "R" || key == "insert") {
+    if(key == "a") col = min(length(line()), col + 1)
+    if(key == "A") col = length(line())
+    if(key == "I") col = length(indentation(line()))
+    startInsert(key == "R")
+  } else if(key == "o" || key == "O") openLine(key == "o")
+  else if(key == "x" || key == "delete" || key == "s" || key == "X" || key == "~") {
+    val a = if(key == "X") max(0, col - n) else col
+    val b = if(key == "X") col else min(length(line()), col + n)
+    if(a < b) {
+      operate(if(key == "s") "c" else if(key == "~") "~" else "d",
+        Span { start = Pos { row; col = a }; end = Pos { row; col = b }; linewise = false })
+      if(key == "~") col = min(b, length(line()) - 1)
+    } else if(key == "s") startInsert()
+  } else if(key == "D" || key == "C") {
+    operator = if(key == "D") "d" else "c"
+    return doMotion("$", "")
+  } else if(key == "Y" || key == "S") {
+    operate(if(key == "Y") "y" else "c", rowSpan(row, min(lines.size() - 1, row + n - 1)))
+  } else if(key == "J") joinLines(n, true)
+  else if(key == "p" || key == "P") put(key == "p", n)
+  else if(key == "u" || key == "ctrl-r") foreach(i in range(0, n)) undoChange(key == "u")
+  else if(key == ".") replay(previous, n)
+  else if(key == "ctrl-g") execute("file")
+  else if(key == "ctrl-n" || key == "ctrl-p") execute(if(key == "ctrl-n") "bn" else "bp")
+  else if(key == "q" || key == "@" || key == "r" || key == "Z" || key == "ctrl-w") {
+    awaiting = key
+    return ()
+  }
+  clearPending()
+}
+
+private def dispatch(key: String): Unit = {
+  if(panel.size() > 0) return panelKey(key)
+  if(prompt != "") return promptKey(key)
+  if(key == "ctrl-s") {
+    if(inserting()) finishInsert()
+    sequence.clear()
+    clearPending()
+    return saveDocument(path, false, false)
+  }
+  if(key == "f1") return execute("help")
+  if(key == "q" && recording != "" && mode == "NORMAL" && awaiting == "" && depth == 0) {
+    macros = macros.put(recording, recorded.toList())
+    recording = ""
+    status = "Macro recorded"
+    return ()
+  }
+  if(startsWith(key, "paste:") && !inserting()) {
+    if(visual()) operate("c", selection()) else startInsert()
+    insertKey(key)
+    finishInsert()
+    return clearPending()
+  }
+  if(awaiting == "" && operator == "" && key != "escape") {
+    val mapped = if(mode == "NORMAL") mappings.getOrElse(key, "") else ""
+    val cmd = if(mapped != "") mapped else pluginKey(mode, key)
+    if(cmd != "") {
+      sequence.clear()
+      execute(cmd)
+      if(visual()) mode = "NORMAL"
+      return clearPending()
+    }
+  }
+  if(inserting()) insertKey(key) else normalKey(key)
+}
+
+private def step(key: String): Unit = {
+  if(recording != "" && !(key == "q" && mode == "NORMAL" && awaiting == "" && prompt == "")) recorded.push(key)
+  if(sequence.isEmpty()) {
+    beforeChange = changeNumber()
+    repeatable = true
+  }
+  sequence.push(key)
+  replayed = 0
+  dispatch(key)
+  if(prompt == "" && mode == "NORMAL" && operator == "" && awaiting == "" && register == "" && digits == 0) {
+    if(repeatable && !sequence.isEmpty() && changeNumber() != beforeChange && key != ".") previous = sequence.toList()
+    sequence.clear()
+  }
+}
+
+// Keep the same error boundary for interactive, macro and scripted input.
+// A bad command must never leave the terminal or a pending operator stuck.
+def feed(key: String): Unit = {
+  if(!running) return ()
+  failed = false
+  status = ""
+  attempt(() => step(key)) match {
+    case Ok(_) => ()
+    case Err(message) => {
+      failed = true
+      status = message
+      clearPending()
+      sequence.clear()
+      prompt = ""
+      mode = "NORMAL"
+      position(here())
+    }
+  }
+}

@@ -1,0 +1,289 @@
+module document
+
+import motion.{Pos}
+import std.file.{fileInfo, replaceFile, readAll}
+import std.math.{clamp, max, min}
+import std.bytes.{textOf, readBytes}
+
+// An active buffer has one mutable array of immutable strings. History
+// copies references once per change, not once per character in Insert.
+record Revision {
+  lines: Array<String>
+  cursor: Pos
+  id: Int
+  eol: Boolean
+  crlf: Boolean
+}
+
+record Buffer {
+  path: String
+  state: Revision
+  saved: Int
+  original: String
+  existsOnDisk: Boolean
+  bom: Boolean
+  undo: Array<Revision>
+  redo: Array<Revision>
+  marks: Map<String, Pos>
+  top: Int
+  left: Int
+}
+
+mutable lines: Array<String> = Array#fromList([""])
+mutable path = ""
+mutable row = 0
+mutable col = 0
+mutable top = 0
+mutable left = 0
+mutable eol = true
+mutable crlf = false
+mutable marks: Map<String, Pos> = %[]
+mutable active = 0
+mutable status = ""
+
+private mutable bom = false
+private mutable undoStack: Array<Revision> = Array#empty()
+private mutable redoStack: Array<Revision> = Array#empty()
+private mutable saved = 0
+private mutable revision = 0
+private mutable serial = 0
+private mutable original = ""
+private mutable existsOnDisk = false
+private val buffers: Array<Buffer> = Array#empty()
+
+// Two views may share a document, but never their cursor or scroll offsets.
+record Window { index: Int; cursor: Pos; top: Int; left: Int }
+mutable other: Window? = null
+mutable vertical = true
+mutable activeFirst = true
+
+def windowHere(): Window = Window { index = active; cursor = here(); top; left }
+
+def windowBuffer(w: Window): Buffer = if(w.index == active) park() else buffers[w.index]
+
+def focusOther(): Unit = {
+  val w = other ?? return ()
+  other = windowHere()
+  activeFirst = !activeFirst
+  switchBuffer(w.index)
+  position(w.cursor)
+  top = w.top
+  left = w.left
+}
+
+def singleWindow(): Unit = {
+  other = null
+  activeFirst = true
+}
+
+def here(): Pos = Pos { row; col }
+def line(): String = lines[row]
+def dirty(): Boolean = revision != saved
+def bufferCount(): Int = buffers.size()
+def bufferPath(i: Int): String = if(i == active) path else buffers[i].path
+def bufferDirty(i: Int): Boolean =
+  if(i == active) dirty() else buffers[i].saved != buffers[i].state.id
+
+def position(p: Pos, inserting: Boolean = false): Unit = {
+  row = clamp(p.row, 0, lines.size() - 1)
+  col = clamp(p.col, 0, max(0, length(line()) - (if(inserting) 0 else 1)))
+}
+
+private def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf }
+
+private def restore(s: Revision): Unit = {
+  lines = s.lines
+  revision = s.id
+  eol = s.eol
+  crlf = s.crlf
+  position(s.cursor)
+}
+
+def checkpoint(): Unit = {
+  undoStack.push(snapshot())
+  // Limit retained line references as well as the number of undo steps.
+  val limit = clamp(1000000 / lines.size(), 8, 256)
+  while(undoStack.size() > limit) { undoStack.removeAt(0) }
+  redoStack.clear()
+  lines = lines.copy()
+  serial += 1
+  revision = serial
+}
+
+def undoChange(back: Boolean): Unit = {
+  val source = if(back) undoStack else redoStack
+  val dest = if(back) redoStack else undoStack
+  if(source.size() == 0) status = if(back) "Already at oldest change" else "Already at newest change"
+  else {
+    dest.push(snapshot())
+    restore(source.pop())
+    status = if(back) "Undone" else "Redone"
+  }
+}
+
+private def park(): Buffer = Buffer {
+  path; state = snapshot(); saved; original; existsOnDisk; bom
+  undo = undoStack; redo = redoStack; marks; top; left
+}
+
+private def resume(b: Buffer): Unit = {
+  path = b.path
+  saved = b.saved
+  original = b.original
+  existsOnDisk = b.existsOnDisk
+  bom = b.bom
+  undoStack = b.undo
+  redoStack = b.redo
+  marks = b.marks
+  top = b.top
+  left = b.left
+  restore(b.state)
+}
+
+def switchBuffer(index: Int): Unit = {
+  if(index < 0 || index >= buffers.size()) __fail("No such buffer")
+  buffers[active] = park()
+  active = index
+  resume(buffers[index])
+}
+
+private val signature = "\ufeff"
+
+def fileText(): String =
+  (if(bom) signature else "") + lines.join(if(crlf) "\r\n" else "\n") +
+  (if(!eol) "" else if(crlf) "\r\n" else "\n")
+
+def readText(name: String): String = {
+  val info = fileInfo(name)
+  if(info == null || !info.isFile) __fail("Not a regular file: " + name)
+  val raw = textOf(readBytes(name))
+  if(contains(raw, "\u0000")) __fail("Binary file: " + name)
+  raw
+}
+
+// Compare absolute lexical names without changing the path given to the
+// filesystem. This catches ./file and dir/../file as aliases of file.
+private def identityPath(name: String): String = {
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val absolute = startsWith(name, "/") || windows && length(name) > 2 && name[1] == ":"
+  val full = if(absolute) name else Dir#current() + "/" + name
+  val parts: Array<String> = Array#empty()
+  foreach(part in split(if(windows) replaceAll(full, "\\", "/") else full, "/")) {
+    if(part == ".." && parts.size() > 0) { parts.pop(); () }
+    else if(part != "." && part != "") parts.push(part)
+  }
+  val key = parts.join("/")
+  if(windows) toLowerCase(key) else key
+}
+
+def setLineEnding(dos: Boolean): Unit = {
+  // Only an explicit conversion should normalise a mixed LF/CRLF file.
+  val mixed = !crlf && lines.any((s) => endsWith(s, "\r"))
+  if(!mixed && dos == crlf) return ()
+  checkpoint()
+  if(mixed) {
+    mutable i = 0
+    while(i < lines.size()) {
+      if(endsWith(lines[i], "\r") && (i + 1 < lines.size() || eol)) lines[i] = lines[i].withoutSuffix("\r")
+      i += 1
+    }
+    position(here())
+  }
+  crlf = dos
+}
+
+def findBuffer(name: String): Int = {
+  if(name == "") return -1
+  val key = identityPath(name)
+  mutable i = 0
+  while(i < buffers.size()) {
+    if(bufferPath(i) != "" && identityPath(bufferPath(i)) == key) return i
+    i += 1
+  }
+  -1
+}
+
+// Read and validate everything first. A failed :edit leaves even the
+// history, cursor and selection of the old buffer untouched.
+def openBuffer(name: String, reload: Boolean = false): Unit = {
+  val found = findBuffer(name)
+  if(found >= 0 && !(reload && found == active)) return switchBuffer(found)
+  val present = name != "" && fileInfo(name) != null
+  val raw = if(present) readText(name) else ""
+  val mark = startsWith(raw, signature)
+  val body = if(mark) raw.drop(1) else raw
+  // Preserve CRs in mixed files. Convert only a uniform DOS document.
+  val dos = contains(body, "\r\n") && !contains(replaceAll(body, "\r\n", ""), "\n")
+  val plain = if(dos) replaceAll(body, "\r\n", "\n") else body
+  val terminated = endsWith(plain, "\n")
+  val content = if(terminated) plain.take(length(plain) - 1) else plain
+  val data = Array#fromList(split(content, "\n"))
+  val state = Revision {
+    lines = data; cursor = Pos { row = 0; col = 0 }; id = 0
+    eol = terminated || !present; crlf = dos
+  }
+  val b = Buffer {
+    path = name; state; saved = 0; original = raw; existsOnDisk = present; bom = mark
+    undo = Array#empty(); redo = Array#empty(); marks = %[]; top = 0; left = 0
+  }
+  if(reload && buffers.size() > 0) buffers[active] = b
+  else {
+    if(buffers.size() > 0) buffers[active] = park()
+    active = buffers.size()
+    buffers.push(b)
+  }
+  resume(b)
+  status = if(present) "#{data.size()} lines" else "[New File]"
+}
+
+def closeBuffer(force: Boolean): Unit = {
+  if(dirty() && !force) __fail("Unsaved changes (use :bd! to discard)")
+  val w = other
+  if(w != null) {
+    if(w.index == active) singleWindow()
+    else if(w.index > active) other = w.copy(index = w.index - 1)
+  }
+  buffers.removeAt(active)
+  if(buffers.size() == 0) openBuffer("")
+  else {
+    active = min(active, buffers.size() - 1)
+    resume(buffers[active])
+  }
+}
+
+private def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
+  if(name == "") __fail("No file name. Use :w filename")
+  val info = fileInfo(name, false)
+  if(info != null) {
+    if(info.isLink || !info.isFile) __fail("Refusing to replace a link or special file")
+    if(!force && !(same && existsOnDisk)) __fail("File exists (use :w! to replace)")
+    if(!force && info.permissions[1] != "w") __fail("Read-only file")
+    if(!force && readAll(name) != original) __fail("File changed on disk (use :e! or :w!)")
+  } else if(same && existsOnDisk && !force) __fail("File removed on disk (use :w! to recreate)")
+  if(!same && findBuffer(name) >= 0) __fail("File already open in another buffer")
+}
+
+def writeRange(name: String, first: Int, last: Int, force: Boolean): Unit = {
+  checkDestination(name, false, force)
+  val data: Array<String> = Array#empty()
+  foreach(i in range(first, last + 1)) data.push(lines[i])
+  val newline = if(crlf) "\r\n" else "\n"
+  replaceFile(name, data.join(newline) + (if(last == lines.size() - 1 && !eol) "" else newline))
+  status = "#{name}  #{data.size()} lines written"
+}
+
+def writeBuffer(name: String, force: Boolean, rename: Boolean): Unit = {
+  val same = name == path || findBuffer(name) == active
+  checkDestination(name, same, force)
+  val text = fileText()
+  replaceFile(name, text)
+  if(same || rename || path == "") {
+    original = text
+    path = name
+    saved = revision
+    existsOnDisk = true
+  }
+  status = "#{name}  #{lines.size()}L, #{text.byteLength()}B written"
+}
+
+def changeNumber(): Int = serial

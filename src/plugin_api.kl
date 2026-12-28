@@ -1,0 +1,26 @@
+module plugin_api
+
+// Wire format v1. Both programs derive their JSON codecs from these records.
+record PluginRequest {
+  version: Int
+  event: String
+  command: String
+  arguments: String
+  path: String
+  lines: Array<String>
+  row: Int
+  col: Int
+  mode: String
+  anchorRow: Int
+  anchorCol: Int
+}
+
+// Omitted and null fields leave the corresponding part of the editor alone.
+record PluginReply {
+  lines: Array<String>? = null
+  row: Int? = null
+  col: Int? = null
+  message: String? = null
+  options: List<String>? = null
+  error: String? = null
+}

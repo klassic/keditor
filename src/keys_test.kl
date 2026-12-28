@@ -1,0 +1,173 @@
+import commands
+import document
+import keys
+import std.test.{assertEquals, assertFails}
+import std.file.{temporaryFile, delete, readAll, write}
+
+def fresh(text: String): Unit = {
+  resetInput()
+  singleWindow()
+  failed = false
+  running = true
+  openBuffer("")
+  lines = Array#fromList(split(text, "\n"))
+}
+
+@test
+def splits_share_edits_but_not_positions() = {
+  fresh("A\nB\nC")
+  typeKeys(":vs\nGA!\u001b")
+  feed("ctrl-w")
+  feed("w")
+  assertEquals(row, 0)
+  assertEquals(lines[2], "C!")
+  typeKeys(":q\n")
+  assert(running && other == null)
+  assertEquals(row, 2)
+  assertEquals(line(), "C!")
+}
+
+def typeKeys(keys: String): Unit = {
+  foreach(c in keys.chars()) feed(if(c == "\u001b") "escape" else if(c == "\n") "enter" else c)
+  if(failed) __fail(status)
+}
+
+@test
+def insert_session_is_one_change() = {
+  fresh("  alpha")
+  typeKeys("A!\n日本語\u001b")
+  assertEquals(lines.join("\n"), "  alpha!\n  日本語")
+  assert(dirty())
+  feed("u")
+  assert(!dirty())
+  assertEquals(line(), "  alpha")
+  feed("ctrl-r")
+  assertEquals(line(), "  日本語")
+  typeKeys("u0i新\u001b")
+  feed("ctrl-r")
+  assertEquals(line(), "新  alpha")
+}
+
+@test
+def changes_repeat_and_preserve_registers() = {
+  fresh("one two three")
+  typeKeys("ciwX\u001bw.")
+  assertEquals(line(), "X X three")
+  typeKeys("0\"ayiw$\"ap")
+  assertEquals(line(), "X X threeX")
+  typeKeys("0d2w")
+  assertEquals(line(), "threeX")
+  typeKeys("u0daw")
+  assertEquals(line(), "X threeX")
+}
+
+@test
+def counts_marks_and_vertical_motion() = {
+  fresh("123456\nx\nabcdef\nend\nmore")
+  typeKeys("4lmajk")
+  assertEquals(col, 4)
+  typeKeys("jj")
+  assertEquals(col, 4)
+  typeKeys("`a")
+  assertEquals(row, 0)
+  assertEquals(col, 4)
+  typeKeys("2d2d")
+  assertEquals(lines.join("\n"), "more")
+  typeKeys("uG3gg")
+  assertEquals(line(), "abcdef")
+}
+
+@test
+def block_selection_delete_insert_and_put() = {
+  fresh("abc\ndef\nghi")
+  feed("ctrl-v")
+  typeKeys("jld")
+  assertEquals(lines.join("\n"), "c\nf\nghi")
+  typeKeys("P")
+  assertEquals(lines.join("\n"), "abc\ndef\nghi")
+  feed("ctrl-v")
+  typeKeys("jjI# \u001b")
+  assertEquals(lines.join("\n"), "# abc\n# def\n# ghi")
+  typeKeys("u")
+  assertEquals(lines.join("\n"), "abc\ndef\nghi")
+}
+
+@test
+def visual_and_linewise_replacement() = {
+  fresh("a\nb\nc")
+  typeKeys("ggyyVGp")
+  assertEquals(lines.join("\n"), "a")
+  typeKeys("ugg2yyG2p")
+  assertEquals(lines.join("\n"), "a\nb\nc\na\nb\na\nb")
+  typeKeys("ggVj>ggVj<")
+  assertEquals(lines[1], "b")
+  typeKeys("3J")
+  assertEquals(lines[0], "a b c")
+}
+
+@test
+def macros_search_and_repeating_find() = {
+  fresh("a1a2a3\nB\nC")
+  typeKeys("ta;x")
+  assertEquals(line(), "a1aa3")
+  typeKeys("ggqaA!\u001bjq2@a")
+  assertEquals(lines.join("\n"), "a1aa3!\nB!\nC!")
+  typeKeys("/B\n")
+  assertEquals(row, 1)
+  typeKeys("?C\n")
+  assertEquals(row, 2)
+}
+
+@test
+def paste_is_literal_and_undoable() = {
+  fresh("seed")
+  feed("paste:日\r\n:q!\n  a")
+  assert(running)
+  assertEquals(lines.join("\n"), "日\n:q!\n  aseed")
+  typeKeys("u")
+  assertEquals(lines.join(""), "seed")
+}
+
+@test
+def visual_substitution_and_bad_regex_recovery() = {
+  fresh("a 1\nb 2\nc 3")
+  typeKeys("Vj:s/([a-z]) ([0-9])/\\2\\1/\n")
+  assertEquals(lines.join("\n"), "1a\n2b\nc 3")
+  assertFails(() => execute("%s/[/x/"))
+  assertEquals(lines.join("\n"), "1a\n2b\nc 3")
+  typeKeys("u")
+  assertEquals(lines.join("\n"), "a 1\nb 2\nc 3")
+}
+
+@test
+def conflict_and_saved_revision_are_independent_of_history() = {
+  val name = temporaryFile()
+  {
+    write(name, "seed\n")
+    openBuffer(name)
+    typeKeys("A!\u001b")
+    write(name, "other writer\n")
+    assertFails(() => execute("w"))
+    assertEquals(readAll(name), "other writer\n")
+    assert(dirty())
+    execute("w!")
+    assert(!dirty())
+    execute("undo")
+    assert(dirty())
+    execute("redo")
+    assert(!dirty())
+    assertEquals(readAll(name), "seed!\n")
+  } cleanup delete(name)
+}
+
+@test
+def quit_and_buffer_switches_keep_hidden_changes() = {
+  fresh("a")
+  typeKeys("Ax\u001b:enew\n")
+  assertFails(() => execute("qa"))
+  typeKeys(":bp\n")
+  assertEquals(line(), "ax")
+  assert(dirty())
+  assertFails(() => execute("q"))
+  assert(running)
+}

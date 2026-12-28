@@ -1,0 +1,415 @@
+module screen
+
+import std.math.{min, max, clamp}
+import std.path.{basename, fileExtension}
+import std.unicode.{graphemes, displayWidth, cutToWidth, padToWidth}
+
+// Text coordinates are code points. Only the horizontal scroll offset is in
+// terminal cells. No input from a file or plugin is itself terminal markup.
+record View {
+  lines: Array<String>
+  row: Int
+  col: Int
+  top: Int
+  left: Int
+  mode: String
+  path: String
+  dirty: Boolean
+  status: String
+  prompt: String
+  caret: Int
+  pending: String
+  anchorRow: Int
+  anchorCol: Int
+  query: String
+  numbering: Boolean
+  relative: Boolean
+  tabstop: Int
+  syntax: Boolean
+  buffer: Int
+  total: Int
+  theme: String
+  ignoreCase: Boolean = false
+}
+
+record Frame { text: String; top: Int; left: Int }
+
+private val csi = "\u001b["
+private val reset = csi + "0m"
+private val erase = csi + "2K"
+
+private def moveTo(row: Int, col: Int): String = csi + "#{row + 1};#{col + 1}H"
+
+record Palette {
+  body: String; active: String; muted: String; accent: String
+  keyword: String; literal: String; number: String; comment: String; title: String
+  matchBg: String; selection: String; bar: String; badge: String
+}
+
+private def palette(theme: String, mode: String): Palette = {
+  val light = theme == "light"
+  val mono = theme == "mono"
+  def ink(d: Int, l: Int, style: String = "0"): String =
+    if(mono) csi + style + "m" else csi + "38;5;#{if(light) l else d}m"
+  def paint(fg: Int, bg: Int, fallback: String): String =
+    if(mono) csi + fallback + "m" else csi + "0;38;5;#{fg};48;5;#{bg}m"
+  val text = if(light) 235 else 252
+  val tint =
+    if(mode == "INSERT") 114
+    else if(mode == "REPLACE") 210
+    else if(startsWith(mode, "V")) 183
+    else if(mode == "COMMAND" || mode == "SEARCH") 222
+    else 80
+  Palette {
+    body = paint(text, if(light) 255 else 234, "0")
+    active = paint(text, if(light) 254 else 236, "0")
+    muted = ink(243, 245, "2")
+    accent = ink(80, 30, "1")
+    keyword = ink(177, 91, "1")
+    literal = ink(150, 28)
+    number = ink(216, 130)
+    comment = ink(245, 242, "2")
+    title = ink(117, 25, "1")
+    matchBg = paint(234, 222, "4")
+    selection = if(light) paint(232, 153, "7") else paint(231, 60, "7")
+    bar = if(light) paint(235, 250, "7") else paint(253, 238, "7")
+    badge = paint(234, tint, "1;7") + csi + "1m"
+  }
+}
+
+// Remove C0, DEL and C1, including escape sequences in a file name, a
+// pasted command or a plugin's message. Keep one placeholder per code point
+// so that caret indices in command mode do not change.
+private def control(code: Int): Boolean = code < 32 || (code >= 127 && code <= 159)
+
+private def plain(text: String): String = {
+  val parts: Array<String> = Array#empty()
+  foreach(ch in text) parts.push(if(control(codePoint(ch))) "?" else ch)
+  join(parts.toList(), "")
+}
+
+private def cellWidth(ch: String, cell: Int, tab: Int): Int = {
+  if(ch == "\t") return tab - cell % tab
+  if(ch.byteLength() == 1 || control(codePoint(ch))) return 1
+  displayWidth(ch)
+}
+
+// Place a cursor inside a multi-code-point cluster on its first cell.
+private def cellOf(line: String, col: Int, tab: Int): Int = {
+  if(col <= 0) return 0
+  if(col > 512 && line.byteLength() == length(line) && !contains(line, "\t")) return min(col, line.byteLength())
+  mutable i = 0
+  mutable x = 0
+  while(i < line.byteLength() && i < col) {
+    val b = line.byteAt(i)
+    if(b >= 128) break
+    x += if(b == 9) tab - x % tab else 1
+    i += 1
+  }
+  if(i == line.byteLength() || (i == col && line.byteAt(i) < 128)) return x
+  // The first non-ASCII code point could be a mark on the prior letter.
+  if(i > 0 && line.byteAt(i - 1) >= 32) {
+    i -= 1
+    x -= 1
+  }
+  foreach(ch in graphemes(substring(line, i, min(length(line), col + 1)))) {
+    i += length(ch)
+    if(i > col) break
+    x += cellWidth(ch, x, tab)
+  }
+  x
+}
+
+private def language(view: View): String = {
+  if(view.theme == "mono") return ""
+  if(view.mode == "PANEL" && view.path == "Help") return "help"
+  if(!view.syntax) return ""
+  val ext = toLowerCase(fileExtension(view.path))
+  if([".md", ".markdown"].contains(ext)) return "markdown"
+  if([".py", ".sh", ".rb", ".yaml", ".yml", ".toml", ".ps1"].contains(ext)) return "hash"
+  if([".kl", ".rs", ".js", ".ts", ".java", ".c", ".h", ".cpp", ".cs", ".go", ".json", ".scala", ".kt"].contains(ext)) return "slash"
+  ""
+}
+
+private val keywords = " def val mutable private import module as enum case record extension class type trait where match if else then while foreach for in do break continue return cleanup new true false null let fn mut fun const var function export from async await pub impl struct try catch throw switch and not or elif pass "
+
+private def digit(b: Int): Boolean = b >= 48 && b <= 57
+
+private def letter(b: Int): Boolean =
+  b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+
+record Token { end: Int; color: String }
+
+// Single-line lexer. All delimiters are ASCII, so even the offsets of
+// strings with non-ASCII contents can be found without rescanning UTF-8.
+private def token(line: String, start: Int, lang: String, p: Palette): Token = {
+  val n = line.byteLength()
+  val b = line.byteAt(start)
+  mutable i = start + 1
+  if(lang == "help") {
+    if(start == 0 && b != 32) return Token { end = n; color = p.title }
+    // The guide starts each shortcut with two spaces. The description
+    // begins at column 22; prose continuing below it stays unstyled.
+    if(start == 0 && n > 2 && line.byteAt(2) != 32) return Token { end = 21; color = p.accent }
+    return Token { end = n; color = "" }
+  }
+  if(lang == "markdown") {
+    val style = if(b == 35) p.title else if(b == 62 || b == 96) p.comment else ""
+    return Token { end = n; color = style }
+  }
+  if((lang == "slash" && b == 47 && i < n && line.byteAt(i) == 47) || (lang == "hash" && b == 35)) {
+    return Token { end = n; color = p.comment }
+  }
+  if(b == 34 || b == 39 || b == 96) {
+    while(i < n) {
+      val c = line.byteAt(i)
+      i += 1
+      if(c == b) break
+      if(c == 92) i += 1
+    }
+    return Token { end = i; color = p.literal }
+  }
+  if(digit(b)) {
+    while(i < n && (digit(line.byteAt(i)) || line.byteAt(i) == 46)) i += 1
+    return Token { end = i; color = p.number }
+  }
+  if(letter(b)) {
+    while(i < n && (letter(line.byteAt(i)) || digit(line.byteAt(i)))) i += 1
+    val style =
+      if(i - start <= 12 && contains(keywords, " " + line.byteSlice(start, i) + " ")) p.keyword
+      else if((65 <= b && b <= 90) || (i < n && line.byteAt(i) == 40)) p.title
+      else ""
+    return Token { end = i; color = style }
+  }
+  Token { end = i; color = "" }
+}
+
+private def selected(v: View, row: Int, col: Int): Boolean = {
+  if(row < min(v.row, v.anchorRow) || row > max(v.row, v.anchorRow)) return false
+  if(v.mode == "V-LINE") return true
+  if(v.mode == "V-BLOCK") return col >= min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
+  if(v.mode != "VISUAL") return false
+  if(v.row == v.anchorRow) return col >= min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
+  if(v.row < v.anchorRow) (row != v.row || col >= v.col) && (row != v.anchorRow || col <= v.anchorCol)
+  else (row != v.anchorRow || col >= v.anchorCol) && (row != v.row || col <= v.col)
+}
+
+private def matchesAt(line: String, start: Int, query: String): Boolean = {
+  if(start + query.byteLength() > line.byteLength()) return false
+  mutable i = 0
+  while(i < query.byteLength()) {
+    if(line.byteAt(start + i) != query.byteAt(i)) return false
+    i += 1
+  }
+  true
+}
+
+// Limit work on very long lines to a prefix reaching past the viewport.
+// Keep a whole UTF-8 character at the cut, with room for combining marks.
+private def prefix(line: String, right: Int): String = {
+  mutable end = right * 4 + 128
+  while(end < line.byteLength()) {
+    while((line.byteAt(end) & 192) == 128) end -= 1
+    val part = line.byteSlice(0, end)
+    if(length(part) == end || displayWidth(part) > right) return part
+    end *= 2
+  }
+  line
+}
+
+private def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, p: Palette, base: String): String = {
+  val right = left + width
+  val line = prefix(v.lines[row], right)
+  if(line == "") return (if(selected(v, row, 0)) p.selection + " " else "")
+  val tab = max(1, v.tabstop)
+  val out: Array<String> = Array#empty()
+  val visual = startsWith(v.mode, "V")
+  val fold = v.ignoreCase && v.query != ""
+  val needle = if(fold) toLowerCase(v.query) else v.query
+  val haystack = if(fold) toLowerCase(v.lines[row]) else v.lines[row]
+  val ascii = line.byteLength() == length(line)
+  // On a long one-cell-per-byte line there is no need to allocate strings
+  // for the part scrolled off screen. Retain context for partial matches.
+  mutable start = 0
+  if(ascii && left > 0 && !contains(line, "\t")) {
+    if(left >= line.byteLength()) return ""
+    start = max(0, left - needle.byteLength())
+  }
+  val pieces = if(ascii) split(line.byteSlice(start, min(right, line.byteLength())), "") else graphemes(line)
+  mutable x = start
+  mutable col = start
+  mutable hitEnd = -1
+  mutable span = Token { end = 0; color = "" }
+  if(lang != "") while(span.end < start) span = token(line, span.end, lang, p)
+  mutable last = ""
+  foreach(ch in pieces) {
+    if(x >= right) break
+    val cells = cellWidth(ch, x, tab)
+    if(lang != "" && start >= span.end) span = token(line, start, lang, p)
+    if(needle != "" && start >= hitEnd && matchesAt(haystack, start, needle)) {
+      hitEnd = start + needle.byteLength()
+    }
+    if(x + cells > left) {
+      val color =
+        if(visual && selected(v, row, col)) p.selection
+        else if(start < hitEnd) p.matchBg
+        else span.color
+      if(color != last) {
+        if(color == "" || last == p.selection || last == p.matchBg) out.push(base)
+        if(color != "") out.push(color)
+        last = color
+      }
+      if(ch == "\t" || x < left || x + cells > right) {
+        // A half of a wide character must not be printed at either edge.
+        out.push(" ".repeat(min(right, x + cells) - max(left, x)))
+      } else if(control(codePoint(ch))) out.push("?")
+      else out.push(ch)
+    }
+    x += cells
+    col += if(ascii) 1 else length(ch)
+    start += ch.byteLength()
+  }
+  join(out.toList(), "")
+}
+
+private def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
+  if(width == 0) return ""
+  val distance = if(row < v.row) v.row - row else row - v.row
+  val number = if(v.relative && (distance > 0 || !v.numbering)) distance else row + 1
+  val shade = if(row == v.row) p.accent else p.muted
+  shade + "#{number}".padStart(width - 2, " ") + "  "
+}
+
+private def statusBar(v: View, width: Int, p: Palette): String = {
+  val badge = if(width >= 24) " #{v.mode} " else substring(v.mode, 0, 1)
+  val mark = if(v.dirty) " [+]" else ""
+  val position = " #{v.row + 1}:#{v.col + 1} "
+  val buffers = if(v.total > 1 && width >= 40) " #{v.buffer}/#{v.total} " else ""
+  val percent = if(width >= 52) " #{(v.row + 1) * 100 / max(1, v.lines.size())}% " else ""
+  val right = buffers + position + percent
+  val avail = width - length(badge)
+  if(avail < length(mark + right)) return p.badge + badge + p.bar + cutToWidth(mark + right, avail, "")
+  val room = avail - length(mark + right)
+  val path = if(v.path == "") "[No Name]" else plain(v.path)
+  val name = if(displayWidth(path) + 1 <= room) path else basename(replaceAll(path, "\\", "/"))
+  val label = padToWidth(cutToWidth(" " + name, room, "…"), room)
+  p.badge + badge + p.bar + mark + label + right
+}
+
+// Pane bounds include its status bar. The command line belongs to the
+// entire screen. Cursor coordinates are absolute, scroll offsets local.
+record Pane { x: Int; y: Int; width: Int; height: Int }
+record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int }
+
+private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<String>): Viewport = {
+  val cols = pane.width
+  val bodyRows = max(0, pane.height - 1)
+  val top = clamp(view.top, max(0, view.row - max(1, bodyRows) + 1), view.row)
+  val digits = max(2, length("#{view.lines.size()}"))
+  val gutter = if((view.numbering || view.relative) && cols >= digits + 8) digits + 3 else 0
+  val room = cols - gutter
+  val line = if(view.row < view.lines.size()) view.lines[view.row] else ""
+  val cell = cellOf(line, view.col, max(1, view.tabstop))
+  val visibleCells = if(cell + 1 == room + view.left && view.col < length(line)) max(1, displayWidth(line[view.col])) else 1
+  val left =
+    if(cell < view.left) max(0, cell - room / 4)
+    else if(cell + visibleCells > view.left + room) max(0, cell - room + min(2, room))
+    else view.left
+  val lang = language(view)
+  // Erasing a whole terminal line would destroy the neighboring pane.
+  // Explicit blanks also work on terminals without the ECH command.
+  val blank = if(bounded) " ".repeat(cols) else ""
+  mutable i = 0
+  while(i < bodyRows) {
+    val row = top + i
+    val base = if(row == view.row) p.active else p.body
+    val start = moveTo(pane.y + i, pane.x)
+    out.push(start + base + (if(bounded) blank + start else erase))
+    if(row >= view.lines.size()) out.push(p.muted + "~")
+    else {
+      if(gutter > 0) out.push(gutterText(view, row, gutter, p) + base)
+      out.push(drawLine(view, row, left, room, lang, p, base))
+    }
+    i += 1
+  }
+  if(pane.height > 0) out.push(moveTo(pane.y + bodyRows, pane.x) + statusBar(view, cols, p))
+  Viewport {
+    top; left
+    cursorRow = pane.y + view.row - top
+    cursorCol = pane.x + clamp(gutter + cell - left, 0, cols - 1)
+  }
+}
+
+private def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: Int, out: Array<String>): Frame = {
+  out.push(moveTo(rows - 1, 0) + p.body + erase)
+  mutable cursorRow = placement.cursorRow
+  mutable cursorCol = placement.cursorCol
+  if(view.prompt != "") {
+    val prompt = plain(view.prompt)
+    val caret = clamp(view.caret, 0, length(prompt))
+    // Keep room for the caret even when it is just past the last letter.
+    mutable start = max(0, caret - cols + 1)
+    cursorRow = rows - 1
+    cursorCol = cellOf(substring(prompt, start, length(prompt)), caret - start, 1)
+    while(cursorCol >= cols && start < caret) {
+      start += 1
+      cursorCol = cellOf(substring(prompt, start, length(prompt)), caret - start, 1)
+    }
+    val shown = cutToWidth(substring(prompt, start, length(prompt)), cols, "")
+    out.push(shown)
+    // Tab can offer several completions. Keep the prompt and its cursor
+    // fixed; use only the remaining columns for the candidates.
+    if(view.status != "") {
+      val available = cols - displayWidth(shown) - 2
+      if(available > 0) out.push("  " + p.muted + cutToWidth(plain(view.status), available, "…"))
+    }
+  } else {
+    val pending = cutToWidth(plain(view.pending), cols, "")
+    val space = cols - displayWidth(pending)
+    val message = cutToWidth(plain(view.status), max(0, space - 1), "…")
+    out.push(if(pending == "") message else padToWidth(message, space) + p.accent + pending)
+  }
+  val shape = if(view.prompt != "" || view.mode == "INSERT") "6" else if(view.mode == "REPLACE") "4" else "2"
+  out.push(reset + moveTo(clamp(cursorRow, 0, rows - 1), clamp(cursorCol, 0, cols - 1)) + csi + shape + " q" + csi + "?25h")
+  Frame { text = join(out.toList(), ""); top = placement.top; left = placement.left }
+}
+
+// Compose a complete frame. The editor owns the alternate screen and
+// writes the result once. Only finishFrame makes the cursor visible.
+def render(view: View, width: Int, height: Int): Frame = {
+  val pane = Pane { x = 0; y = 0; width = max(1, width); height = max(0, height - 1) }
+  val out = Array#fromList([csi + "?25l"])
+  val p = palette(view.theme, view.mode)
+  val placement = paintPane(view, pane, p, false, out)
+  finishFrame(view, placement, p, pane.width, pane.height + 1, out)
+}
+
+def renderPair(active: View, passive: View, width: Int, height: Int, vertical: Boolean, activeFirst: Boolean): Frame = {
+  if((vertical && width < 50) || (!vertical && height < 10)) return render(active, width, height)
+  val cols = max(1, width)
+  val rows = max(1, height)
+  // One separator cell between columns. In a stack the upper status bar
+  // separates the two views; odd spare rows go to the lower pane.
+  val first = Pane {
+    x = 0; y = 0
+    width = if(vertical) (cols - 1) / 2 else cols
+    height = if(vertical) rows - 1 else (rows - 1) / 2
+  }
+  val second = Pane {
+    x = if(vertical) first.width + 1 else 0
+    y = if(vertical) 0 else first.height
+    width = if(vertical) cols - first.width - 1 else cols
+    height = if(vertical) rows - 1 else rows - 1 - first.height
+  }
+  val out = Array#fromList([csi + "?25l"])
+  val p = palette(active.theme, active.mode)
+  val q = palette(passive.theme, passive.mode)
+  val muted = q.copy(active = q.body, accent = q.muted, badge = q.bar + q.muted)
+  paintPane(passive, if(activeFirst) second else first, muted, vertical, out)
+  val placement = paintPane(active, if(activeFirst) first else second, p, vertical, out)
+  if(vertical) {
+    out.push(p.body + p.muted)
+    foreach(i in range(0, rows - 1)) out.push(moveTo(i, first.width) + "│")
+  }
+  finishFrame(active, placement, p, cols, rows, out)
+}
