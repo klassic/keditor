@@ -6,7 +6,16 @@
 
 ## すぐに使う
 
-[GitHub Actions](https://github.com/klassic/editor/actions/workflows/ci.yml) の成功したビルドの Artifacts に、OS ごとの実行ファイルとサンプルが入っています。展開して `ke` ディレクトリで実行してください。
+[最新版のリリース](https://github.com/klassic/editor/releases/latest) から、お使いの環境に合うファイルをダウンロードしてください。エディタ本体、プラグイン2本、設定例、サンプルコードが入っています。
+
+| 環境 | ダウンロード |
+| --- | --- |
+| Windows x64 | [ke-windows-x86_64.zip](https://github.com/klassic/editor/releases/latest/download/ke-windows-x86_64.zip) |
+| Linux x64 | [ke-linux-x86_64.tar.gz](https://github.com/klassic/editor/releases/latest/download/ke-linux-x86_64.tar.gz) |
+| Linux ARM64 | [ke-linux-aarch64.tar.gz](https://github.com/klassic/editor/releases/latest/download/ke-linux-aarch64.tar.gz) |
+| macOS Apple Silicon | [ke-macos-aarch64.tar.gz](https://github.com/klassic/editor/releases/latest/download/ke-macos-aarch64.tar.gz) |
+
+ファイルの SHA-256 は [SHA256SUMS](https://github.com/klassic/editor/releases/latest/download/SHA256SUMS) で確認できます。展開後、端末で `ke` ディレクトリに移動して起動します。
 
 ```powershell
 # Windows Terminal
