@@ -8,7 +8,7 @@ import std.result.{fail}
 
 // A worker gets its own empty working directory. This also lets us exercise
 // relative paths and an unavailable compiler without changing the parent.
-val root = getOrElse("KEDITOR_TEST_ROOT", Dir#current())
+val root = if(args().isEmpty()) Dir#current() else getEnv("KEDITOR_TEST_ROOT")
 val plugins = root + "/plugins"
 val suffix = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
 val binary = root + "/build/ke" + suffix

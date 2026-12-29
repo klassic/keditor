@@ -24,15 +24,13 @@ jobs:
         run: |
           cargo build --release --manifest-path build/compiler/Cargo.toml
           echo "$PWD/build/compiler/target/release" >> "$GITHUB_PATH"
-      - name: Check the AppKit canvas and the gke window
+      - name: Check the AppKit canvas and the editor with native fonts
         run: |
           klassic --deny-warnings build build/compiler/tests/gui/alone/canvas.kl -o build/canvas_test
           ./build/canvas_test
-          klassic --deny-warnings build tools/mono_test.kl -o build/mono_test
-          ./build/mono_test
+          klassic build.kl --test --require-mono --package
       - name: Launch the packaged editor with both panes and the plugins
         run: |
-          klassic build.kl --require-mono --package
           tar -xzf build/ke-macos-aarch64.tar.gz -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/ke"
           ./gke --config examples/ke.conf plugins/json/example.json --keys '<F3>:vs plugins/yaml/example.yaml<CR><F3>' &

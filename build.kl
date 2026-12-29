@@ -109,15 +109,17 @@ def build(): Unit = {
     if(Dir#isFile(sample)) include(sample)
   }
   if(tests) {
-    run(compiler, ["fmt", "--check", "build.kl", "src", "tools/gke_mono.kl", "plugins", "examples", "tests"])
+    run(compiler, ["fmt", "--check", "build.kl", "src", "tools", "plugins", "examples", "tests"])
     run(compiler, ["--deny-warnings", "test", "src"])
     val terminal = if(windows) "windows_smoke" else if(startsWith(local, "macos")) "macos_smoke" else "linux_smoke"
-    foreach(name in ["plugin_test", "cli_test", terminal, "desktop_test"]) {
+    val headless = startsWith(local, "linux") && getOrElse("DISPLAY", "") == "" && getOrElse("WAYLAND_DISPLAY", "") == ""
+    val guiTests = if(mono) ["desktop_test", "mono_test"] else ["desktop_test"]
+    foreach(name in ["plugin_test", "cli_test", terminal] + guiTests) {
       val test = "build/" + name + ext
-      run(compiler, flags + ["tests/" + name + ".kl", "-o", test])
+      val source = if(name == "mono_test") "tools/mono_test.kl" else "tests/" + name + ".kl"
+      run(compiler, flags + [source, "-o", test])
       if(name == "plugin_test") run(test, ["--run"])
-      else if(name == "desktop_test" && startsWith(local, "linux") && getOrElse("DISPLAY", "") == "" && getOrElse("WAYLAND_DISPLAY", "") == "")
-        run("xvfb-run", ["-a", test])
+      else if(headless && guiTests.contains(name)) run("xvfb-run", ["-a", test])
       else run(test, [])
     }
   }
