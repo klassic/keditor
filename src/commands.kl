@@ -4,6 +4,8 @@ import document
 import edit
 import motion
 import plugins
+import filetype.{typeCommands, toggled}
+import std.regex.{regex}
 import substitute
 import std.math.{max, min}
 import help
@@ -30,6 +32,56 @@ mutable readOnly = false
 private mutable directory = ""
 private mutable paths: Array<String> = Array#empty()
 private mutable showHidden = false
+private val outlineRows: Array<Int> = Array#empty()
+
+def filetypeCommands(): List<String> = {
+  val lang = languageFor(path)
+  ["Filetype"] + (if(lang == null) [] else typeCommands(lang.spec))
+}
+
+private def action(op: String): String = {
+  if(pluginHas(op)) return op
+  val lang = languageFor(path) ?? return op
+  val actions = lang.spec.actions ?? return op
+  actions.getOrElse(op, op)
+}
+
+private def showOutline(): Unit = {
+  val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
+  val pattern = lang.spec.outline ?? __fail("No outline for " + lang.name)
+  val re = regex(pattern)
+  val labels: Array<String> = Array#empty()
+  outlineRows.clear()
+  mutable i = 0
+  while(i < lines.size()) {
+    re.find(lines[i]) match {
+      case Some(hit) => {
+        labels.push("#{i + 1}  " + trim(hit.text()))
+        outlineRows.push(i)
+      }
+      case None => ()
+    }
+    i += 1
+  }
+  if(labels.isEmpty()) status = "No outline entries"
+  else showPanel("Outline", labels)
+}
+
+def chooseOutline(): Unit = {
+  row = outlineRows[panelRow]
+  firstNonblank()
+}
+
+private def commentRows(first: Int, last: Int): Unit = {
+  val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
+  val updated = toggled(lines, first, last, lang.spec)
+  foreach(i in range(first, last + 1)) if(updated[i] != lines[i]) {
+    if(inserting()) beginInsertEdit() else checkpoint()
+    lines = updated
+    position(here(), inserting())
+    return ()
+  }
+}
 
 def showPanel(title: String, content: Array<String>): Unit = {
   panel = content
@@ -299,7 +351,7 @@ def execute(text: String): Unit = {
     if(arg == "") __fail("A partial write needs a new file name")
     return writeRange(name, r.first, r.last, force)
   }
-  if(r.explicit && !["d", "delete", "y", "yank", ">", "<", "sort"].contains(op) && !pluginHas(op)) __fail("Command does not accept a range")
+  if(r.explicit && !["d", "delete", "y", "yank", ">", "<", "sort", "Comment"].contains(op) && !pluginHas(action(op))) __fail("Command does not accept a range")
   if(op == "w" || op == "write" || op == "saveas" || op == "wq" || op == "x") {
     if(op != "x" || dirty() || arg != "" || path == "") saveDocument(name, force, op == "saveas" || op == "wq")
     if(op == "wq" || op == "x") quit(false, false)
@@ -331,6 +383,12 @@ def execute(text: String): Unit = {
   else if(op == "reg" || op == "registers") showRegisters()
   else if(op == "f" || op == "file") status = "#{path}   #{row + 1}/#{lines.size()}  col #{col + 1}" + (if(crlf) " CRLF" else " LF") + (if(eol) "" else " [noeol]")
   else if(op == "help" || op == "h") showPanel("Help", helpLines())
+  else if(op == "Filetype" || op == "ft") {
+    val lang = languageFor(path)
+    status = if(lang == null) "No filetype plugin" else lang.name + "  " + join(typeCommands(lang.spec), " ")
+  }
+  else if(op == "Outline" && !pluginHas(op)) showOutline()
+  else if(op == "Comment" && !pluginHas(op)) commentRows(r.first, r.last)
   else if(op == "plugins") showPanel("Plugins", Array#fromList(split(pluginList(), " | ")))
   else if(op == "plugin") plugStatus(pluginLoad(filePath(arg)))
   else if(op == "plugindir") plugStatus(pluginDirectory(filePath(arg)))
@@ -341,10 +399,10 @@ def execute(text: String): Unit = {
     if(end < 1) __fail("Use :map key Command [args]")
     mappings = mappings.put(arg.take(end), trimLeft(arg.drop(end)))
   } else if(op == "unmap") mappings = Map#remove(mappings, arg)
-  else if(pluginHas(op)) {
+  else if(pluginHas(action(op))) {
     val c = context(path)
     val request = if(r.explicit && !startsWith(text, "'<,'>")) c.copy(mode = "V-LINE", row = r.last, anchorRow = r.first, anchorCol = 0, col = 0) else c
-    applyEffect(pluginRun(request, op, arg))
+    applyEffect(pluginRun(request, action(op), arg))
   }
   else __fail("Unknown command: " + op)
 }

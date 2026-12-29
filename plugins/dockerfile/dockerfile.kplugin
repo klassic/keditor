@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "dockerfile",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["dockerfile", "dockerfile.*", "*.dockerfile", "containerfile", "containerfile.*"],
+    "syntax": "hash",
+    "words": "FROM AS RUN COPY ADD WORKDIR USER ENV ARG ONBUILD CMD ENTRYPOINT EXPOSE HEALTHCHECK SHELL STOPSIGNAL VOLUME LABEL",
+    "comment": "#",
+    "outline": "^(FROM|EXPOSE|WORKDIR|COPY|CMD|ENTRYPOINT|RUN|from|expose|workdir|copy|cmd|entrypoint|run)\\s+.+"
+  }
+}

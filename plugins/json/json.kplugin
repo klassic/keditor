@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "json",
+  "program": "run",
+  "commands": ["JsonCheck", "JsonFormat", "JsonMinify", "JsonToYaml"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.json", "*.geojson", "*.ipynb", "*.webmanifest", "*.kplugin", ".eslintrc", ".prettierrc", "*.jsonld", "*.har"],
+    "syntax": "json",
+    "words": "true false null",
+    "comment": "",
+    "outline": "^\\s*\"[^\"]+\"\\s*:",
+    "actions": {"Check": "JsonCheck", "Format": "JsonFormat", "Minify": "JsonMinify", "ToYaml": "JsonToYaml"}
+  }
+}

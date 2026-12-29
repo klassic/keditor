@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "properties",
+  "program": "run",
+  "commands": ["PropertiesCheck", "PropertiesFormat"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.properties", ".properties"],
+    "syntax": "ini",
+    "words": "true false server port application logging level",
+    "comment": "#",
+    "outline": "^\\s*[^#!\\s=:]+",
+    "actions": {"Check": "PropertiesCheck", "Format": "PropertiesFormat"}
+  }
+}

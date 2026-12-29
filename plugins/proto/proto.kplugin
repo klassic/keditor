@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "proto",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.proto"],
+    "syntax": "slash",
+    "words": "syntax package import option service rpc returns message enum repeated optional required reserved string bytes bool int32 int64 uint32 uint64 map oneof",
+    "comment": "//",
+    "outline": "^\\s*(message|service|enum|rpc|package)\\s+[^{]+"
+  }
+}

@@ -1,0 +1,156 @@
+module format_markup
+
+import std.result.{fail, unwrap}
+import std.xml.{parseXml}
+
+private val voidNames = "area base br col embed hr img input link meta param source track wbr".words()
+private val optional = "html head body p li dt dd rt rp optgroup option colgroup thead tbody tfoot tr td th".words()
+private val blocks = "html head body title meta link base script style div header main section article aside footer address nav figure figcaption p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd details summary blockquote pre hr form fieldset table thead tbody tfoot tr th td template".words()
+private val rawNames = "script style textarea title".words()
+
+record Tag { first: Int; last: Int; depth: Int; parent: Int }
+record OpenTag { name: String; id: Int; index: Int }
+
+private def at(text: String, i: Int, part: String, ignoreCase: Boolean = false): Boolean = {
+  if(i + part.byteLength() > text.byteLength()) return false
+  mutable j = 0
+  while(j < part.byteLength()) {
+    val b = text.byteAt(i + j)
+    if((if(ignoreCase && b >= 65 && b <= 90) b + 32 else b) != part.byteAt(j)) return false
+    j += 1
+  }
+  true
+}
+
+private def until(text: String, start: Int, marker: String): Int = {
+  mutable i = start
+  while(i < text.byteLength()) {
+    if(at(text, i, marker)) return i + marker.byteLength()
+    i += 1
+  }
+  fail("Unterminated markup, expected " + marker)
+}
+
+// Find a tag boundary without breaking on a quoted > or a DOCTYPE subset.
+private def tagEnd(text: String, start: Int): Int = {
+  mutable quote = 0
+  mutable subset = 0
+  mutable i = start + 1
+  while(i < text.byteLength()) {
+    val b = text.byteAt(i)
+    if(quote != 0) {
+      if(b == quote) quote = 0
+    } else if(b == 34 || b == 39) quote = b
+    else if(b == 91) subset += 1
+    else if(b == 93 && subset > 0) subset -= 1
+    else if(b == 62 && subset == 0) return i + 1
+    i += 1
+  }
+  fail("Unterminated tag at byte #{start + 1}")
+}
+
+private def implicit(name: String, next: String): Boolean =
+  name == "p" && blocks.contains(next) ||
+  name == "li" && next == "li" || name == "head" && next == "body" ||
+  (name == "dt" || name == "dd") && (next == "dt" || next == "dd") ||
+  (name == "th" || name == "td") && (next == "th" || next == "td" || next == "tr") ||
+  name == "tr" && next == "tr" || name == "option" && next == "option"
+
+private def reflow(text: String, tags: Array<Tag>, mixed: Array<Boolean>): String = {
+  val out: Array<String> = Array#empty()
+  mutable pos = 0
+  foreach(tag in tags) {
+    val gap = text.byteSlice(pos, tag.first)
+    if(mixed[tag.parent] || trim(gap) != "") out.push(gap)
+    else if(pos > 0) out.push("\n" + "  ".repeat(tag.depth))
+    out.push(text.byteSlice(tag.first, tag.last))
+    pos = tag.last
+  }
+  val rest = text.byteSlice(pos, text.byteLength())
+  if(trim(rest) != "" || mixed[0]) out.push(rest)
+  out.join("")
+}
+
+// Preserve original tags, attributes, comments and character data. Only
+// whitespace between tags in element-only containers is indentation.
+def markup(cmd: String, text: String, html: Boolean): String = {
+  val closeTag = endsWith(cmd, "CloseTag")
+  val check = endsWith(cmd, "Check")
+  if(!html && !closeTag) {
+    val root = unwrap(parseXml(text))
+    if(startsWith(cmd, "Svg") && root.name != "svg" && !endsWith(root.name, ":svg")) fail("Expected an svg root")
+    if(check) return text
+    if(contains(text, "xml:space")) fail("Preserving explicit xml:space")
+  }
+  val tags: Array<Tag> = Array#empty()
+  val stack: Array<OpenTag> = Array#empty()
+  val mixed = Array#fromList([false])
+  val n = text.byteLength()
+  mutable i = 0
+  mutable pos = 0
+  while(i < n) {
+    if(text.byteAt(i) != 60) { i += 1; continue }
+    val top = stack.size() - 1
+    val parent = if(top < 0) 0 else stack[top].id
+    if(html && top >= 0 && rawNames.contains(stack[top].name)) {
+      val end = "</" + stack[top].name
+      val after = i + end.byteLength()
+      if(!at(text, i, end, true) || after >= n || ![9, 10, 12, 13, 32, 47, 62].contains(text.byteAt(after))) {
+        i += 1
+        continue
+      }
+    }
+    val start = i
+    if(trim(text.byteSlice(pos, i)) != "") mixed[parent] = true
+    mutable depth = stack.size()
+    if(at(text, i, "<!--")) i = until(text, i + 4, "-->")
+    else if(at(text, i, "<![CDATA[")) {
+      mixed[parent] = true
+      i = until(text, i + 9, "]]>")
+    } else if(at(text, i, "<?")) i = until(text, i + 2, "?>")
+    else if(at(text, i, "<!")) i = tagEnd(text, i)
+    else {
+      val closing = at(text, i, "</")
+      val a = i + (if(closing) 2 else 1)
+      mutable j = a
+      while(j < n && ![9, 10, 13, 32, 47, 62].contains(text.byteAt(j))) j += 1
+      if(j == a) {
+        if(html && !closing) { i += 1; continue }
+        fail("Missing tag name at byte #{start + 1}")
+      }
+      val tagName = text.byteSlice(a, j)
+      val name = if(html) toLowerCase(tagName) else tagName
+      i = tagEnd(text, start)
+      if(closing) {
+        while(html && !stack.isEmpty() && stack[stack.size() - 1].name != name &&
+            optional.contains(stack[stack.size() - 1].name)) { stack.pop(); () }
+        if(stack.isEmpty() || stack[stack.size() - 1].name != name) fail("Unexpected </#{name}> at byte #{start + 1}")
+        val closed = stack.pop()
+        depth = stack.size()
+        if(closed.index == tags.size() - 1) mixed[parent] = true
+      } else {
+        while(html && !stack.isEmpty() && implicit(stack[stack.size() - 1].name, name)) { stack.pop(); () }
+        depth = stack.size()
+        if(html && !blocks.contains(name)) mixed[parent] = true
+        if(text.byteAt(i - 2) != 47 && !(html && voidNames.contains(name))) {
+          if(depth >= 256) fail("Tag nesting exceeds 256")
+          val id = mixed.size()
+          mixed.push(html && (rawNames.contains(name) || name == "pre" || name == "code"))
+          stack.push(OpenTag { name; id; index = tags.size() })
+        }
+      }
+    }
+    tags.push(Tag { first = start; last = i; depth; parent })
+    pos = i
+  }
+  if(closeTag) {
+    if(stack.isEmpty()) fail("No open tag")
+    return text + "</" + stack[stack.size() - 1].name + ">"
+  }
+  while(html && !stack.isEmpty() && optional.contains(stack[stack.size() - 1].name)) { stack.pop(); () }
+  if(!stack.isEmpty()) fail("Unclosed <" + stack[stack.size() - 1].name + ">")
+  if(check) return text
+  val result = reflow(text, tags, mixed)
+  if(!html) unwrap(parseXml(result))
+  result
+}

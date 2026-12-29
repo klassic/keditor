@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "gitignore",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": [".gitignore", ".dockerignore", ".npmignore", ".ignore", ".gitattributes"],
+    "syntax": "hash",
+    "words": "node_modules dist build target coverage cache vendor logs packages out",
+    "comment": "#",
+    "outline": "^#\\s+.+"
+  }
+}

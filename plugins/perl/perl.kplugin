@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "perl",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.pl", "*.pm"],
+    "syntax": "hash",
+    "words": "my our use no sub package if unless else elsif for foreach while next last return die warn print require shift undef",
+    "comment": "#",
+    "outline": "^\\s*(sub|package)\\s+[\\w:]+"
+  }
+}

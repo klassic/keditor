@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "yaml",
+  "program": "run",
+  "commands": ["YamlCheck", "YamlFormat", "YamlToJson"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.yaml", "*.yml"],
+    "syntax": "yaml",
+    "words": "true false null yes no on off version name services image environment ports jobs steps uses runs with include needs",
+    "comment": "#",
+    "outline": "^\\s*(-\\s+)?[^#:\\s][^:]*:",
+    "actions": {"Check": "YamlCheck", "Format": "YamlFormat", "ToJson": "YamlToJson"}
+  }
+}

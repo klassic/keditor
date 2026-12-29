@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "csv",
+  "program": "run",
+  "commands": ["CsvCheck", "CsvFormat", "CsvToTsv", "CsvToJson"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.csv"],
+    "syntax": "csv",
+    "words": "",
+    "comment": "",
+    "outline": "^[^,]+",
+    "actions": {"Check": "CsvCheck", "Format": "CsvFormat", "ToTsv": "CsvToTsv", "ToJson": "CsvToJson"}
+  }
+}

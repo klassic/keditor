@@ -1,0 +1,22 @@
+import format_api.{serve}
+import std.yaml.{parseYamlDocuments, formatYaml}
+import std.json.{pretty, stringify}
+import std.result.{unwrap, fail}
+
+serve((cmd, text) => {
+  val docs = unwrap(parseYamlDocuments(text))
+  if(cmd == "YamlCheck") text
+  else if(cmd == "YamlToJson") pretty(if(docs.size() == 1) docs[0] else JArr(docs))
+  else {
+    // A value-only serializer cannot reproduce presentation details.
+    if(docs.size() != 1) fail("Format a single YAML document at a time")
+    foreach(marker in ["#", "&", "*", "!", "|", ">"]) if(contains(text, marker))
+      fail("Preserving YAML comments, anchors, tags and block scalars; not reformatted")
+    foreach(line in split(text, "\n")) if(["---", "..."].contains(trim(line)) || startsWith(line, "%"))
+      fail("Preserving YAML document markers")
+    val result = formatYaml(docs[0]).withoutSuffix("\n")
+    val check = unwrap(parseYamlDocuments(result))
+    if(check.size() != 1 || stringify(check[0]) != stringify(docs[0])) fail("YAML values would change")
+    result
+  }
+})

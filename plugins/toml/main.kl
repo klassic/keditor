@@ -1,0 +1,23 @@
+import format_api.{serve}
+import std.toml.{parseToml}
+import std.json.{pretty, stringify}
+import std.result.{unwrap, fail}
+
+serve((cmd, text) => {
+  val document = unwrap(parseToml(text))
+  if(cmd == "TomlCheck") text
+  else if(cmd == "TomlToJson") pretty(document)
+  else {
+    val result: Array<String> = Array#empty()
+    foreach(line in split(text, "\n")) {
+      val i = indexOf(line, "=")
+      val key = if(i < 0) "" else line.take(i)
+      if(i <= 0 || startsWith(trimLeft(key), "[") || contains(key, "#") ||
+          contains(key, "\"") || contains(key, "'")) result.push(line)
+      else result.push(trimRight(key) + " = " + trimLeft(line.drop(i + 1)))
+    }
+    val updated = result.join("\n")
+    if(stringify(unwrap(parseToml(updated))) != stringify(document)) fail("TOML values would change")
+    updated
+  }
+})

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "cpp",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.cc", "*.cpp", "*.cxx", "*.hpp", "*.hxx", "*.hh", "*.ino"],
+    "syntax": "slash",
+    "words": "auto break case char const continue default do double else enum extern float for if int long register return short signed sizeof static struct switch typedef union unsigned void volatile while include define ifdef endif nullptr bool catch class constexpr explicit false friend inline namespace new operator override private protected public template this throw true try typename using virtual string vector std",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

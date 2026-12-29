@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "java",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.java"],
+    "syntax": "slash",
+    "words": "abstract boolean break byte case catch char class continue default do double else enum extends false final finally float for if implements import instanceof int interface long new null package private protected public return short static super switch this throw throws true try void while String Object List Map record synchronized this transient volatile var",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

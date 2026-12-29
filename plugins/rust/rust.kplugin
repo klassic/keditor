@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "rust",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.rs"],
+    "syntax": "slash",
+    "words": "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while String Vec Option Some None Result Ok Err usize",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

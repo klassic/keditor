@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "diff",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.diff", "*.patch"],
+    "syntax": "diff",
+    "words": "",
+    "comment": "",
+    "outline": "^(diff |@@ |\\+\\+\\+ ).+"
+  }
+}

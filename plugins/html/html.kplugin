@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "html",
+  "program": "run",
+  "commands": ["HtmlCheck", "HtmlFormat", "HtmlCloseTag"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.html", "*.htm", "*.xhtml", "*.shtml"],
+    "syntax": "markup",
+    "words": "html head body main header footer title meta link script style section article aside nav div span strong label input button form select option table thead tbody tr th td ul ol li img source video audio canvas template dialog class id href src alt lang charset viewport content role name type value placeholder disabled required",
+    "comment": "<!--",
+    "closing": "-->",
+    "outline": "^\\s*<[A-Za-z_:][a-zA-Z0-9_:.-]*",
+    "actions": {"Check": "HtmlCheck", "Format": "HtmlFormat", "CloseTag": "HtmlCloseTag"}
+  }
+}

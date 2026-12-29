@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "elixir",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.ex", "*.exs"],
+    "syntax": "hash",
+    "words": "defmodule def defp defmacro do end when case if else import alias use require fn true false nil receive",
+    "comment": "#",
+    "outline": "^\\s*(defmodule|def|defp|defmacro)\\s+[^(]+"
+  }
+}

@@ -1,0 +1,107 @@
+module format_pairs
+
+import std.regex.{regex}
+import std.result.{fail}
+
+private val variable = regex("[A-Za-z_][A-Za-z_0-9]*")
+
+// Inspect syntax only. Never read the environment, expand variables or echo
+// the value in a diagnostic. Use single-line dotenv assignments.
+private def checkValue(value: String, line: Int): Unit = {
+  if(!startsWith(value, "\"") && !startsWith(value, "'") && !startsWith(value, "\u0060")) return ()
+  val quote = value[0]
+  mutable escaped = false
+  mutable index = 0
+  foreach(ch in value) {
+    index += 1
+    if(index == 1) continue
+    if(escaped) escaped = false
+    else if(ch == "\\" && quote != "'") escaped = true
+    else if(ch == quote) {
+      val rest = trimLeft(value.drop(index))
+      if(rest != "" && !startsWith(rest, "#")) fail("Unexpected text after quote on line #{line}")
+      return ()
+    }
+  }
+  fail("Unclosed quote on line #{line}")
+}
+
+private def delimiter(line: String, properties: Boolean): Int = {
+  mutable i = 0
+  while(i < line.byteLength()) {
+    val b = line.byteAt(i)
+    if(b == 61 || b == 58) return i
+    if(properties && (b == 32 || b == 9)) {
+      while(i < line.byteLength() && (line.byteAt(i) == 32 || line.byteAt(i) == 9)) i += 1
+      return if(i < line.byteLength() && [58, 61].contains(line.byteAt(i))) i else -1
+    }
+    if(b == 92) i += 1
+    i += 1
+  }
+  -1
+}
+
+def pairs(kind: String, cmd: String, text: String): String = {
+  val env = kind == "env"
+  val conf = kind == "conf"
+  val props = kind == "properties"
+  val example = cmd == "EnvExample"
+  val result: Array<String> = Array#empty()
+  mutable seen: Set<String> = %()
+  mutable section = ""
+  mutable n = 0
+  mutable level = 0
+  mutable continued = false
+  foreach(line in split(text, "\n")) {
+    n += 1
+    val raw = trimLeft(line)
+    val indent = line.take(length(line) - length(raw))
+    if(continued) {
+      result.push(line)
+      continued = endsWith(line, "\\") && !endsWith(line, "\\\\")
+      continue
+    }
+    if(raw == "" || startsWith(raw, "#") || (!env && startsWith(raw, ";")) ||
+        (props && startsWith(raw, "!")) || (conf && startsWith(raw, "//"))) {
+      if(!example) result.push(line)
+      continue
+    }
+    if(!env && !props && startsWith(raw, "[")) {
+      val end = indexOf(raw, "]")
+      if(end < 2) fail("Invalid section on line #{n}")
+      section = trim(substring(raw, 1, end))
+      result.push(line)
+      continue
+    }
+    if(conf && (endsWith(trimRight(raw), "{") || startsWith(raw, "}"))) {
+      level += if(startsWith(raw, "}")) -1 else 1
+      if(level < 0) fail("Unexpected closing brace on line #{n}")
+      result.push(line)
+      continue
+    }
+    val exported = env && (startsWith(raw, "export ") || startsWith(raw, "export\t"))
+    val pair = if(exported) trimLeft(raw.drop(6)) else raw
+    val at = if(env) pair.byteIndexOf("=") else delimiter(pair, props)
+    if(at < 0 && (props || conf && (pair.words().size() > 1 || endsWith(pair, ";")))) {
+      result.push(line)
+      continue
+    }
+    if(at < 1) fail("Expected a key/value pair on line #{n}")
+    val key = trimRight(pair.byteSlice(0, at))
+    val op = pair.byteSlice(at, at + 1)
+    val value = trimLeft(pair.byteSlice(at + 1, pair.byteLength()))
+    if(env && !variable.matchesAll(key)) fail("Invalid variable name on line #{n}")
+    if(env) checkValue(value, n)
+    val identity = section + "\n" + key
+    if(!conf && Set#contains(seen, identity)) fail("Duplicate key on line #{n}")
+    if(!conf) seen = Set#add(seen, identity)
+    if(!env) continued = endsWith(line, "\\") && !endsWith(line, "\\\\")
+    if(env) result.push(indent + (if(exported) "export " else "") + key + "=" + (if(example) "" else value))
+    else if(conf && key.words().size() > 1) result.push(line)
+    else if(props) result.push(indent + key + op + value)
+    else result.push(indent + key + (if(op == "=") " = " else ": ") + value)
+  }
+  if(level > 0) fail("Missing closing brace")
+  if(continued) fail("Incomplete continuation")
+  result.join("\n")
+}

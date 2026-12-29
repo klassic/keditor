@@ -3,5 +3,6 @@
 *.exe
 /plugins/transform
 /plugins/hygiene
+/plugins/*/run
 *.pdb
 __pycache__/

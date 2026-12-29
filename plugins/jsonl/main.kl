@@ -1,0 +1,15 @@
+import format_api.{serve}
+import format_json.{jsonLayout}
+import std.result.{attempt, fail}
+
+serve((cmd, text) => {
+  val records: Array<String> = Array#empty()
+  foreach(line in split(text, "\n")) {
+    attempt(() => jsonLayout(line, true)) match {
+      case Ok(recordText) => records.push(recordText)
+      case Err(err) => fail("Record #{records.size() + 1}: " + err)
+    }
+  }
+  if(cmd == "JsonlToJson") jsonLayout("[" + records.join(",") + "]", false)
+  else records.join("\n")
+})

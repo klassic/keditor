@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "xml",
+  "program": "run",
+  "commands": ["XmlCheck", "XmlFormat", "XmlCloseTag"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.xml", "*.xsd", "*.xsl", "*.xslt", "*.plist", "*.rss", "*.atom", "*.csproj", "*.fsproj", "*.pom", "*.xaml"],
+    "syntax": "markup",
+    "words": "xml version encoding standalone xmlns element attribute complexType sequence schema name type value entry item key id language",
+    "comment": "<!--",
+    "closing": "-->",
+    "outline": "^\\s*<[A-Za-z_:][a-zA-Z0-9_:.-]*",
+    "actions": {"Check": "XmlCheck", "Format": "XmlFormat", "CloseTag": "XmlCloseTag"}
+  }
+}

@@ -1,0 +1,4 @@
+import format_api.{serve}
+import format_json.{jsonLayout}
+
+serve((cmd, text) => jsonLayout(text, cmd == "JsoncCheck", true))

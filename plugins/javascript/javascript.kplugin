@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "javascript",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.js", "*.mjs", "*.cjs", "*.jsx"],
+    "syntax": "slash",
+    "words": "async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while yield console document window Promise Array Object String Number Boolean JSON Error Date Map Set Math RegExp",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

@@ -98,6 +98,14 @@ OPTIONS
   :set theme=light   Other choices are dark and mono
   :source file       Load settings, mappings and plugin paths
 
+FILETYPE PLUGINS
+  :Filetype  :ft     Show detected type and available actions
+  :Check  :Format    Validate or reformat where supported
+  :Comment           Toggle comments on current or selected lines
+  :Outline           List keys or symbols. Press Enter to jump
+  :ToJson  :ToYaml   Convert where supported. Use u to undo
+  :CloseTag          End the last open tag at the current line
+
 PLUGINS AND KEY MAPPINGS
   :plugins           List loaded plugins, commands and hooks
   :plugin file       Load a trusted .kplugin manifest

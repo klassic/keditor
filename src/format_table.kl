@@ -1,0 +1,78 @@
+module format_table
+
+import std.json.{Json, pretty}
+import std.result.{fail}
+
+// One pass over bytes. A newline inside a quoted field is part of that
+// field, including when the selected rows span several screen lines.
+private def records(text: String, sep: Int): Array<Array<String>> = {
+  val rows: Array<Array<String>> = Array#empty()
+  mutable row: Array<String> = Array#empty()
+  val n = text.byteLength()
+  mutable i = 0
+  while(i <= n) {
+    val start = i
+    if(i < n && text.byteAt(i) == 34) {
+      i += 1
+      mutable closed = false
+      while(i < n) {
+        val b = text.byteAt(i)
+        i += 1
+        if(b == 34) {
+          if(i < n && text.byteAt(i) == 34) i += 1
+          else { closed = true; break }
+        }
+      }
+      if(!closed) fail("Unclosed quote in record #{rows.size() + 1}")
+      if(i < n && text.byteAt(i) != sep && text.byteAt(i) != 10) fail("Unexpected text after quote in record #{rows.size() + 1}")
+      row.push(replaceAll(text.byteSlice(start + 1, i - 1), "\"\"", "\""))
+    } else {
+      while(i < n && text.byteAt(i) != sep && text.byteAt(i) != 10) {
+        if(text.byteAt(i) == 34) fail("Unexpected quote in record #{rows.size() + 1}")
+        i += 1
+      }
+      row.push(text.byteSlice(start, i))
+    }
+    if(i == n || text.byteAt(i) == 10) {
+      if(!rows.isEmpty() && row.size() != rows[0].size())
+        fail("Record #{rows.size() + 1}: expected #{rows[0].size()} columns, got #{row.size()}")
+      rows.push(row)
+      row = Array#empty()
+    }
+    i += 1
+  }
+  rows
+}
+
+private def objects(rows: Array<Array<String>>): String = {
+  val headers = rows[0]
+  mutable seen: Set<String> = %()
+  foreach(header in headers) {
+    if(trim(header) == "" || Set#contains(seen, header)) fail("Column names must be nonempty and unique")
+    seen = Set#add(seen, header)
+  }
+  val result: Array<Json> = Array#empty()
+  foreach(i in range(1, rows.size())) {
+    mutable obj: Map<String, Json> = %[]
+    foreach(j in range(0, headers.size())) obj = obj.put(headers[j], JStr(rows[i][j]))
+    result.push(JObj(obj))
+  }
+  pretty(JArr(result.toList()))
+}
+
+def table(cmd: String, text: String, csv: Boolean): String = {
+  val rows = records(text, if(csv) 44 else 9)
+  if(endsWith(cmd, "Check")) return text
+  if(endsWith(cmd, "ToJson")) return objects(rows)
+  val sep = if(endsWith(cmd, "ToCsv") || csv && endsWith(cmd, "Format")) "," else "\t"
+  val result: Array<String> = Array#empty()
+  foreach(row in rows) {
+    val out: Array<String> = Array#empty()
+    foreach(field in row) {
+      val quote = contains(field, sep) || contains(field, "\n") || contains(field, "\r") || contains(field, "\"")
+      out.push(if(quote) "\"" + replaceAll(field, "\"", "\"\"") + "\"" else field)
+    }
+    result.push(out.join(sep))
+  }
+  result.join("\n")
+}

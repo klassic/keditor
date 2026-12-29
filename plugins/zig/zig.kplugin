@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "zig",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.zig"],
+    "syntax": "slash",
+    "words": "const var fn pub return if else while for switch struct enum union try catch defer errdefer comptime test true false null undefined",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

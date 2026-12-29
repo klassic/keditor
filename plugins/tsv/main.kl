@@ -1,0 +1,4 @@
+import format_api.{serve}
+import format_table.{table}
+
+serve((cmd, text) => table(cmd, text, false))

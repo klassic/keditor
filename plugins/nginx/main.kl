@@ -1,0 +1,51 @@
+import format_api.{serve}
+import std.result.{fail}
+
+// Check block structure and directive terminators without resolving includes.
+// Reindent only complete lines, keeping arguments and inline comments intact.
+serve((cmd, text) => {
+  val result: Array<String> = Array#empty()
+  mutable depth = 0
+  mutable lineNo = 0
+  mutable pending = false
+  mutable variable = false
+  mutable quote = ""
+  foreach(line in split(text, "\n")) {
+    lineNo += 1
+    val s = trimLeft(line)
+    val indent = if(startsWith(s, "}")) depth - 1 else if(pending) depth + 1 else depth
+    val inside = quote != ""
+    mutable escaped = false
+    mutable previous = ""
+    foreach(ch in line) {
+      if(escaped) escaped = false
+      else if(ch == "\\") { escaped = true; pending = true }
+      else if(quote != "") {
+        if(ch == quote) quote = ""
+      } else if(ch == "#") break
+      else if(ch == "\"" || ch == "'") { quote = ch; pending = true }
+      else if(ch == "{" && previous == "$") variable = true
+      else if(variable && ch == "}") variable = false
+      else if(ch == "{") {
+        if(!pending) fail("Expected a block name on line #{lineNo}")
+        depth += 1
+        pending = false
+      } else if(ch == "}") {
+        if(pending) fail("Missing semicolon before closing brace on line #{lineNo}")
+        if(depth == 0) fail("Unexpected closing brace on line #{lineNo}")
+        depth -= 1
+      } else if(ch == ";") {
+        if(!pending) fail("Empty directive on line #{lineNo}")
+        pending = false
+      } else if(ch != " " && ch != "\t") pending = true
+      previous = ch
+    }
+    if(variable) fail("Unclosed variable on line #{lineNo}")
+    if(depth > 256) fail("Block nesting exceeds 256")
+    result.push(if(inside || s == "") line else "    ".repeat(max(0, indent)) + s)
+  }
+  if(quote != "") fail("Unclosed quote")
+  if(pending) fail("Missing semicolon")
+  if(depth != 0) fail("Missing closing brace")
+  result.join("\n")
+})

@@ -1,12 +1,14 @@
 module plugins
 
 import plugin_api
+import filetype.{FileType, Language, validateType, matchScore}
 import process_io.{requestProcess}
 import std.array
 import std.bytes.{textOf, readBytes}
 import std.json.{encode, decode}
 import std.list.{sort, distinct}
-import std.path.{dirname}
+import std.path.{dirname, basename}
+import std.file.{fileInfo}
 import std.result.{attempt, fail}
 
 record PluginContext {
@@ -37,6 +39,7 @@ record PluginManifest {
   keys: Map<String, String>
   hooks: List<String>
   timeoutMs: Int?
+  filetype: FileType?
 }
 
 record LoadedPlugin { meta: PluginManifest; path: String; executable: String; timeout: Int }
@@ -44,6 +47,31 @@ record LoadedPlugin { meta: PluginManifest; path: String; executable: String; ti
 // Registration order is hook order. There is one source of truth for commands,
 // mappings and hooks, so unloading a plugin cannot leave dangling mappings.
 private val registry: Array<LoadedPlugin> = Array#empty()
+
+def languageFor(path: String): Language? = {
+  if(path == "" || registry.isEmpty()) return null
+  val name = toLowerCase(basename(replaceAll(path, "\\", "/")))
+  mutable best: Language? = null
+  mutable rank = 0
+  foreach(p in registry) {
+    val spec = p.meta.filetype
+    if(spec != null) foreach(mask in spec.patterns) {
+      val score = matchScore(name, mask)
+      if(score > rank) {
+        rank = score
+        best = Language { name = p.meta.name; spec }
+      }
+    }
+  }
+  best
+}
+
+def sensitiveFile(path: String): Boolean = {
+  val name = toLowerCase(basename(replaceAll(path, "\\", "/")))
+  if(name == ".env" || startsWith(name, ".env.") || endsWith(name, ".env")) return true
+  val lang = languageFor(path)
+  lang != null && lang.spec.sensitive == true
+}
 
 private def pluginIndex(name: String): Int = {
   mutable i = 0
@@ -84,7 +112,9 @@ def pluginList(): String = {
   foreach(p in registry) {
     val commands = join(p.meta.commands, " ")
     val hooks = if(isEmpty(p.meta.hooks)) "" else " [" + join(p.meta.hooks, " ") + "]"
-    names.push(p.meta.name + ": " + commands + hooks)
+    val spec = p.meta.filetype
+    val masks = if(spec == null) "" else "  " + join(spec.patterns, ", ")
+    names.push(p.meta.name + ": " + commands + hooks + masks)
   }
   join(names.toList(), " | ")
 }
@@ -109,7 +139,10 @@ private def readPlugin(path: String): LoadedPlugin = {
   val meta: PluginManifest = decode(textOf(readBytes(path)))
   if(meta.version != 1) fail("unsupported plugin version")
   if(!validName(meta.name, false)) fail("invalid plugin name")
-  if(isEmpty(meta.commands) && isEmpty(meta.hooks)) fail("no commands or hooks")
+  val spec = meta.filetype
+  if(spec != null) validateType(spec, meta.commands)
+  val passive = isEmpty(meta.commands) && isEmpty(meta.hooks)
+  if(passive && spec == null) fail("no commands or hooks")
   if(size(distinct(meta.commands)) != size(meta.commands)) fail("duplicate command")
   foreach(cmd in meta.commands) if(!validName(cmd, true)) fail("expected command such as Upper: " + cmd)
   foreach(event in meta.hooks) {
@@ -127,6 +160,7 @@ private def readPlugin(path: String): LoadedPlugin = {
   // Always resolve the executable beside the trusted manifest. Never search
   // PATH or fall back to an executable of the same name in the editor's cwd.
   val program = meta.program
+  if(passive && program == "") return LoadedPlugin { meta; path; executable = ""; timeout }
   if(program == "" || program == "." || program == ".." || contains(program, "/") ||
       contains(program, "\\") || contains(program, ":") || contains(program, "\u0000")) {
     fail("expected an executable file name")
@@ -142,6 +176,10 @@ private def readPlugin(path: String): LoadedPlugin = {
 private def register(current: Array<LoadedPlugin>, p: LoadedPlugin): Unit = {
   foreach(loaded in current) {
     if(loaded.meta.name == p.meta.name) fail("already loaded: " + p.meta.name)
+    val existing = loaded.meta.filetype
+    val spec = p.meta.filetype
+    if(existing != null && spec != null) foreach(mask in spec.patterns)
+      if(existing.patterns.contains(mask)) fail("file pattern already registered: " + mask)
     foreach(cmd in p.meta.commands) if(contains(loaded.meta.commands, cmd)) fail("command already registered: " + cmd)
     foreach((key, cmd) in p.meta.keys) if(Map#containsKey(loaded.meta.keys, key)) fail("key already mapped: " + key)
   }
@@ -163,8 +201,18 @@ def pluginLoad(path: String): String = report(() => {
 def pluginDirectory(path: String): String = report(() => {
   if(!Dir#isDirectory(path)) fail("not a plugin directory: " + path)
   val next = registry.copy()
-  foreach(name in sort(Dir#list(path))) if(endsWith(name, ".kplugin")) {
-    register(next, readPlugin(path + "/" + name))
+  foreach(name in sort(Dir#list(path))) {
+    val entry = path + "/" + name
+    if(endsWith(name, ".kplugin")) register(next, readPlugin(entry))
+    else if(validName(name, false)) {
+      // Only a named package (json/json.kplugin), never a recursive scan.
+      val info = fileInfo(entry, false)
+      if(info != null && info.isDirectory && !info.isLink) {
+        val manifest = entry + "/" + name + ".kplugin"
+        val meta = fileInfo(manifest, false)
+        if(meta != null && meta.isFile && !meta.isLink) register(next, readPlugin(manifest))
+      }
+    }
   }
   val count = next.size() - registry.size()
   if(count == 0) fail("no .kplugin files in " + path)

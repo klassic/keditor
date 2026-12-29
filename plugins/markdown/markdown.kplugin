@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "markdown",
+  "program": "run",
+  "commands": ["MarkdownCheck", "MarkdownTask"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.md", "*.markdown", "*.mdx", "*.mdown", "readme", "changelog"],
+    "syntax": "markdown",
+    "words": "TODO NOTE WARNING IMPORTANT TIP CAUTION",
+    "comment": "<!--",
+    "closing": "-->",
+    "outline": "^#{1,6}\\s+.+",
+    "actions": {"Check": "MarkdownCheck", "Task": "MarkdownTask"}
+  }
+}

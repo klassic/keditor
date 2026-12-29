@@ -1,0 +1,4 @@
+import format_api.{serve}
+import format_pairs.{pairs}
+
+serve((cmd, text) => pairs("properties", cmd, text))

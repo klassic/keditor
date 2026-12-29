@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "sql",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.sql", "*.ddl", "*.dml", "*.psql", "*.mysql"],
+    "syntax": "sql",
+    "words": "SELECT FROM WHERE GROUP BY ORDER ASC DESC LIMIT OFFSET HAVING UNION ALL DISTINCT JOIN LEFT RIGHT INNER OUTER CROSS ON INSERT INTO VALUES UPDATE DELETE SET WITH AS EXISTS NOT NULL IS AND OR LIKE IN BETWEEN CASE WHEN THEN ELSE END CREATE ALTER DROP INDEX TABLE VIEW PRIMARY KEY FOREIGN REFERENCES DEFAULT UNIQUE VARCHAR INTEGER BOOLEAN TRUE FALSE COUNT SUM AVG MIN MAX BEGIN COMMIT ROLLBACK",
+    "comment": "--",
+    "outline": "^\\s*(CREATE|ALTER|SELECT|WITH|INSERT|UPDATE|DELETE|create|alter|select|with|insert|update|delete)\\s+.+"
+  }
+}

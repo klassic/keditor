@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "ruby",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.rb", "*.rake", "gemfile", "rakefile"],
+    "syntax": "hash",
+    "words": "class module def do end unless until begin rescue ensure case when if then else elsif for in while yield return super self nil true false require include puts attr_reader attr_accessor",
+    "comment": "#",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

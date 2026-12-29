@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "dart",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.dart"],
+    "syntax": "slash",
+    "words": "abstract as assert async await break case catch class const continue default do else enum export extends false final finally for if implements import in is late mixin new null override required return static super switch this throw true try var void while",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

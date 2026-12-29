@@ -1,0 +1,40 @@
+module format_api
+
+import plugin_api.{PluginRequest, PluginReply}
+import std.json.{encode, decode}
+import std.result.{attempt, fail}
+
+// Format commands work on complete lines. Compute the full result before
+// returning a single change. A failed parser never sends partial edits.
+private def run(request: PluginRequest, operation: (String, String) => String): PluginReply = {
+  if(request.version != 1 || request.event != "command") fail("Expected a command request")
+  if(request.arguments != "") fail("This command takes no arguments")
+  val selected = startsWith(request.mode, "V")
+  val task = endsWith(request.command, "Task")
+  val first = if(selected) min(request.row, request.anchorRow) else if(task) request.row else 0
+  val last = if(selected) max(request.row, request.anchorRow)
+    else if(task || endsWith(request.command, "CloseTag")) request.row else request.lines.size() - 1
+  val lines = request.lines
+  val input: Array<String> = Array#empty()
+  foreach(i in range(first, last + 1)) input.push(lines[i])
+  val text = input.join("\n")
+  val output = operation(request.command, text)
+  if(endsWith(request.command, "Check")) return PluginReply { message = request.command + " OK" }
+  if(output == text) return PluginReply { message = "No changes" }
+  val result: Array<String> = Array#empty()
+  foreach(i in range(0, first)) result.push(lines[i])
+  foreach(s in split(output, "\n")) result.push(s)
+  if(result.size() == first) result.push("")
+  val row = min(request.row, result.size() - 1)
+  foreach(i in range(last + 1, lines.size())) result.push(lines[i])
+  PluginReply { lines = result; row; message = request.command + " applied" }
+}
+
+def serve(operation: (String, String) => String): Unit = {
+  val request: PluginRequest = decode(stdin())
+  val reply = attempt(() => run(request, operation)) match {
+    case Ok(result) => result
+    case Err(message) => PluginReply { error = message }
+  }
+  println(encode(reply))
+}

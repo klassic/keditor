@@ -1,6 +1,8 @@
 module screen
 
 import completion.{Completion}
+import plugins.{languageFor}
+import filetype.{Language}
 
 import std.math.{min, max, clamp}
 import std.path.{basename, fileExtension}
@@ -123,10 +125,11 @@ private def cellOf(line: String, col: Int, tab: Int): Int = {
   x
 }
 
-private def language(view: View): String = {
+private def language(view: View, plugin: Language?): String = {
   if(view.theme == "mono") return ""
   if(view.mode == "PANEL" && view.path == "Help") return "help"
   if(!view.syntax) return ""
+  if(plugin != null) return plugin.spec.syntax
   val ext = toLowerCase(fileExtension(view.path))
   if([".md", ".markdown"].contains(ext)) return "markdown"
   if([".py", ".sh", ".rb", ".yaml", ".yml", ".toml", ".ps1"].contains(ext)) return "hash"
@@ -145,7 +148,7 @@ record Token { end: Int; color: String }
 
 // Single-line lexer. All delimiters are ASCII, so even the offsets of
 // strings with non-ASCII contents can be found without rescanning UTF-8.
-private def token(line: String, start: Int, lang: String, p: Palette): Token = {
+private def token(line: String, start: Int, lang: String, words: String, p: Palette): Token = {
   val n = line.byteLength()
   val b = line.byteAt(start)
   mutable i = start + 1
@@ -156,13 +159,38 @@ private def token(line: String, start: Int, lang: String, p: Palette): Token = {
     if(start == 0 && n > 2 && line.byteAt(2) != 32) return Token { end = 21; color = p.accent }
     return Token { end = n; color = "" }
   }
-  if(lang == "markdown") {
-    val style = if(b == 35) p.title else if(b == 62 || b == 96) p.comment else ""
+  if(lang == "plain") return Token { end = n; color = "" }
+  if(lang == "diff") {
+    val style = if(b == 43) p.literal else if(b == 45) p.number else if(b == 64 || startsWith(line, "diff ")) p.title else ""
     return Token { end = n; color = style }
   }
-  if((lang == "slash" && b == 47 && i < n && line.byteAt(i) == 47) || (lang == "hash" && b == 35)) {
+  if(lang == "markdown") {
+    val style = if(b == 35) p.title else if(b == 62 || b == 96) p.comment else if(b == 45 || b == 42) p.accent else ""
+    return Token { end = n; color = style }
+  }
+  val next = if(i < n) line.byteAt(i) else -1
+  val config = lang == "conf" || lang == "ini" || lang == "env" || lang == "toml" || lang == "yaml"
+  val structured = config || lang == "json" || lang == "jsonc"
+  if(((lang == "slash" || lang == "jsonc") && b == 47 && next == 47) ||
+      ((lang == "hash" || config) && b == 35) || (lang == "ini" && b == 59) ||
+      ((lang == "sql" || lang == "lua") && b == 45 && next == 45)) {
     return Token { end = n; color = p.comment }
   }
+  if(b == 91 && (lang == "ini" || lang == "toml" || lang == "conf")) {
+    while(i < n && line.byteAt(i) != 93) i += 1
+    return Token { end = min(n, i + 1); color = p.title }
+  }
+  if(lang == "markup" && b == 60) {
+    if(next == 33 && start + 4 <= n && line.byteSlice(start, start + 4) == "<!--") {
+      while(i + 3 <= n && !(line.byteAt(i) == 45 && line.byteAt(i + 1) == 45 && line.byteAt(i + 2) == 62)) i += 1
+      return Token { end = min(n, i + 3); color = p.comment }
+    }
+    if(next == 47 || next == 33 || next == 63) i += 1
+    while(i < n && ![9, 32, 47, 62].contains(line.byteAt(i))) i += 1
+    return Token { end = i; color = p.keyword }
+  }
+  if((lang == "csv" && b == 44) || (lang == "tsv" && b == 9) || (lang == "markup" && b == 62))
+    return Token { end = i; color = p.accent }
   if(b == 34 || b == 39 || b == 96) {
     while(i < n) {
       val c = line.byteAt(i)
@@ -170,16 +198,24 @@ private def token(line: String, start: Int, lang: String, p: Palette): Token = {
       if(c == b) break
       if(c == 92) i += 1
     }
-    return Token { end = i; color = p.literal }
+    mutable j = i
+    while(j < n && (line.byteAt(j) == 32 || line.byteAt(j) == 9)) j += 1
+    val key = structured && j < n && (line.byteAt(j) == 58 || line.byteAt(j) == 61)
+    return Token { end = i; color = if(key) p.title else p.literal }
   }
   if(digit(b)) {
     while(i < n && (digit(line.byteAt(i)) || line.byteAt(i) == 46)) i += 1
     return Token { end = i; color = p.number }
   }
   if(letter(b)) {
-    while(i < n && (letter(line.byteAt(i)) || digit(line.byteAt(i)))) i += 1
+    while(i < n && (letter(line.byteAt(i)) || digit(line.byteAt(i)) ||
+      ((config || lang == "markup" || lang == "css") && line.byteAt(i) == 45))) i += 1
+    mutable j = i
+    while(j < n && (line.byteAt(j) == 32 || line.byteAt(j) == 9)) j += 1
+    val word = if(i - start > 64) "" else line.byteSlice(start, i)
     val style =
-      if(i - start <= 12 && contains(keywords, " " + line.byteSlice(start, i) + " ")) p.keyword
+      if((structured || lang == "markup" || lang == "css") && j < n && (line.byteAt(j) == 58 || line.byteAt(j) == 61)) p.title
+      else if(word != "" && contains(words, " " + (if(lang == "sql") toUpperCase(word) else word) + " ")) p.keyword
       else if((65 <= b && b <= 90) || (i < n && line.byteAt(i) == 40)) p.title
       else ""
     return Token { end = i; color = style }
@@ -220,7 +256,7 @@ private def prefix(line: String, right: Int): String = {
   line
 }
 
-private def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, p: Palette, base: String): String = {
+private def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String): String = {
   val right = left + width
   val line = prefix(v.lines[row], right)
   if(line == "") return (if(selected(v, row, 0)) p.selection + " " else "")
@@ -243,12 +279,12 @@ private def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, p: 
   mutable col = start
   mutable hitEnd = -1
   mutable span = Token { end = 0; color = "" }
-  if(lang != "") while(span.end < start) span = token(line, span.end, lang, p)
+  if(lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
   mutable last = ""
   foreach(ch in pieces) {
     if(x >= right) break
     val cells = cellWidth(ch, x, tab)
-    if(lang != "" && start >= span.end) span = token(line, start, lang, p)
+    if(lang != "" && start >= span.end) span = token(line, start, lang, words, p)
     if(needle != "" && start >= hitEnd && matchesAt(haystack, start, needle)) {
       hitEnd = start + needle.byteLength()
     }
@@ -283,13 +319,14 @@ private def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
   shade + "#{number}".padStart(width - 2, " ") + "  "
 }
 
-private def statusBar(v: View, width: Int, p: Palette): String = {
+private def statusBar(v: View, width: Int, p: Palette, plugin: Language?): String = {
   val badge = if(width >= 24) " #{v.mode} " else substring(v.mode, 0, 1)
   val mark = if(v.dirty) " [+]" else ""
   val position = " #{v.row + 1}:#{v.col + 1} "
   val buffers = if(v.total > 1 && width >= 40) " #{v.buffer}/#{v.total} " else ""
   val percent = if(width >= 52) " #{(v.row + 1) * 100 / max(1, v.lines.size())}% " else ""
-  val right = buffers + position + percent
+  val kind = if(plugin != null && width >= 48) " " + plugin.name.take(16) + " " else ""
+  val right = kind + buffers + position + percent
   val avail = width - length(badge)
   if(avail < length(mark + right)) return p.badge + badge + p.bar + cutToWidth(mark + right, avail, "")
   val room = avail - length(mark + right)
@@ -346,7 +383,9 @@ private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out:
     if(cell < view.left) max(0, cell - room / 4)
     else if(cell + visibleCells > view.left + room) max(0, cell - room + min(2, room))
     else view.left
-  val lang = language(view)
+  val plugin = if(view.mode == "PANEL") null else languageFor(view.path)
+  val lang = language(view, plugin)
+  val words = if(plugin == null) keywords else " " + plugin.spec.words + " "
   // Erasing a whole terminal line would destroy the neighboring pane.
   // Explicit blanks also work on terminals without the ECH command.
   val blank = if(bounded) " ".repeat(cols) else ""
@@ -359,7 +398,7 @@ private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out:
     if(row >= view.lines.size()) out.push(p.muted + "~")
     else {
       if(gutter > 0) out.push(gutterText(view, row, gutter, p) + base)
-      out.push(drawLine(view, row, left, room, lang, p, base))
+      out.push(drawLine(view, row, left, room, lang, words, p, base))
     }
     i += 1
   }
@@ -368,7 +407,7 @@ private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out:
     val x = gutter + cellOf(line, menu.start, max(1, view.tabstop)) - left
     popup(menu, pane, x, view.row - top, p, out)
   }
-  if(pane.height > 0) out.push(moveTo(pane.y + bodyRows, pane.x) + statusBar(view, cols, p))
+  if(pane.height > 0) out.push(moveTo(pane.y + bodyRows, pane.x) + statusBar(view, cols, p, plugin))
   Viewport {
     top; left
     cursorRow = pane.y + view.row - top

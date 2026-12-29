@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "php",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.php", "*.phtml"],
+    "syntax": "slash",
+    "words": "abstract array as break case catch class const continue default do echo else enum extends false final foreach for function if implements include interface namespace new null private protected public require return static switch throw trait true try use var while",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

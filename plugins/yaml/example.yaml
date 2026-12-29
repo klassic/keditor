@@ -1,0 +1,4 @@
+route:
+  name: 東北
+  stops: [東京, 上野, 大宮]
+  active: true

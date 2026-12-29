@@ -1,0 +1,4 @@
+import format_api.{serve}
+import format_markup.{markup}
+
+serve((cmd, text) => markup(cmd, text, true))

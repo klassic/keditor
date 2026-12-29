@@ -3,6 +3,39 @@ import std.dir.{deleteTree}
 import std.file.{write, temporaryDirectory}
 import std.test.{assertEquals}
 
+@test
+def filetypeValidationAndReload(): Unit = {
+  val folder = temporaryDirectory("ke types ")
+  val path = folder + "/sample.kplugin"
+  val other = folder + "/other.kplugin"
+  val spec = """{"version":1,"name":"sample","program":"","commands":[],"keys":{},"hooks":[],"filetype":{"patterns":["*.sample"],"syntax":"plain","words":"","comment":"#","outline":"^heading"}}"""
+  {
+    write(path, spec)
+    assertEquals(pluginLoad(path), "Loaded sample")
+    foreach(invalid in [
+      replaceAll(spec, "*.sample", "*.*.sample"), replaceAll(spec, "*.sample", "*.Sample"),
+      replaceAll(spec, "plain", "unknown"), replaceAll(spec, "^heading", "["),
+      replaceAll(spec, "\"words\"", "\"actions\":{\"Check\":\"Run\"},\"words\"")
+    ]) {
+      write(path, invalid)
+      assert(startsWith(pluginReload("sample"), "Plugin error: "))
+      assert(languageFor("C:\\src\\EXAMPLE.SAMPLE") != null)
+    }
+    val alternate = replaceAll(spec, "\"sample\"", "\"other\"")
+    write(other, alternate)
+    assert(contains(pluginLoad(other), "file pattern already registered"))
+    write(other, replaceAll(alternate, "*.sample", "test.sample"))
+    assertEquals(pluginLoad(other), "Loaded other")
+    val exact = languageFor("a/b/Test.sample")
+    assert(exact != null && exact.name == "other")
+    assertEquals(pluginUnload("other"), "Unloaded other")
+    val fallback = languageFor("test.sample")
+    assert(fallback != null && fallback.name == "sample")
+    assertEquals(pluginUnload("sample"), "Unloaded sample")
+    assert(languageFor("test.sample") == null)
+  } cleanup deleteTree(folder)
+}
+
 // Inspect only metadata. Loading a directory must not execute anything.
 @test
 def pluginDirectoryIsAtomic(): Unit = {

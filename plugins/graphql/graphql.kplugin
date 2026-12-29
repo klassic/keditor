@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "graphql",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.graphql", "*.gql", "*.graphqls"],
+    "syntax": "hash",
+    "words": "type query mutation subscription interface enum fragment on scalar schema extend implements input union directive Boolean String ID Int Float true false null",
+    "comment": "#",
+    "outline": "^\\s*(type|query|mutation|subscription|interface|enum|fragment|input|scalar)\\s+[^{]+"
+  }
+}

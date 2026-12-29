@@ -118,7 +118,7 @@ private def promptKey(key: String): Unit = {
     prompt = prompt[0] + prompt.drop(caret)
     caret = 1
   } else if(key == "tab" && prompt[0] == ":") {
-    val names = ["write", "wq", "quit", "edit", "enew", "help", "set", "sort", "saveas", "buffers", "plugins", "plugin", "plugindir", "unload", "reload", "registers"] + pluginCommands()
+    val names = ["write", "wq", "quit", "edit", "enew", "help", "set", "sort", "saveas", "buffers", "plugins", "plugin", "plugindir", "unload", "reload", "registers"] + filetypeCommands() + pluginCommands()
     val prefix = prompt.drop(1)
     val found = names.filter((s) => startsWith(s, prefix))
     if(found.size() == 1) {
@@ -136,6 +136,7 @@ private def panelKey(key: String): Unit = {
   if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
+    if(key == "enter" && panelTitle == "Outline") chooseOutline()
     panel = Array#empty()
     clearPending()
   } else if(key == "g" && awaiting != "g") awaiting = "g"

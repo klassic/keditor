@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "hcl",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.hcl", "*.tf", "*.tfvars"],
+    "syntax": "hash",
+    "words": "true false yes no on off enabled disabled terraform variable output resource provider module data locals source version default type description",
+    "comment": "#",
+    "outline": "^\\s*(variable|module|resource|data|provider|output)\\s+[^{]+"
+  }
+}

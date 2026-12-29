@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "css",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.css", "*.scss", "*.sass", "*.less"],
+    "syntax": "css",
+    "words": "display position color background width height margin border padding size font weight flex grid justify align items content transform animation transition opacity overflow absolute relative fixed sticky auto none block inline inherit important",
+    "comment": "/*",
+    "closing": "*/",
+    "outline": "^\\s*[^/{\\s][^{]*\\{"
+  }
+}

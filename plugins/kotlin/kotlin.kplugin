@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "kotlin",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.kt", "*.kts"],
+    "syntax": "slash",
+    "words": "as break class continue do else false for fun if in interface is null object package return super this throw true try typealias val var when while private protected public override inline data sealed suspend import String Int Boolean Unit",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

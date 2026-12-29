@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "tsv",
+  "program": "run",
+  "commands": ["TsvCheck", "TsvFormat", "TsvToCsv", "TsvToJson"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.tsv", "*.tab"],
+    "syntax": "tsv",
+    "words": "",
+    "comment": "",
+    "outline": "^[^\\t]+",
+    "actions": {"Check": "TsvCheck", "Format": "TsvFormat", "ToCsv": "TsvToCsv", "ToJson": "TsvToJson"}
+  }
+}

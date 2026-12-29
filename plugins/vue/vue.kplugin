@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "vue",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.vue", "*.svelte", "*.astro"],
+    "syntax": "markup",
+    "words": "template script style slot div span class button setup props scoped import export const function computed reactive defineProps defineEmits onMounted",
+    "comment": "<!--",
+    "closing": "-->",
+    "outline": "^\\s*<(template|script|style|slot|section|main)"
+  }
+}

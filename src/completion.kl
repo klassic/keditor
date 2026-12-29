@@ -1,6 +1,7 @@
 module completion
 
-import document.{line, lines, row, col, path, active, bufferCount, bufferLines}
+import document.{line, lines, row, col, path, active, bufferCount, bufferLines, bufferPath}
+import plugins.{languageFor, sensitiveFile}
 import motion.{wordCode}
 import std.path.{fileExtension}
 import std.unicode.{codePoints, textOfCodePoints}
@@ -77,6 +78,11 @@ def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
     }
   }
   // Visit the current line, then alternate above and below the cursor.
+  val lang = languageFor(path)
+  if(sensitiveFile(path)) {
+    if(lang != null) foreach(word in lang.spec.words.words()) offer(word, lang.name)
+    return if(items.isEmpty()) null else Completion { start; items }
+  }
   scan(line(), true, "buffer")
   mutable distance = 1
   while((row >= distance || row + distance < lines.size()) && (manual || distance < 128) && budget > 0 && items.size() < limit) {
@@ -84,6 +90,7 @@ def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
     if(row + distance < lines.size()) scan(lines[row + distance], false, "buffer")
     distance += 1
   }
+  if(lang != null) foreach(word in lang.spec.words.words()) offer(word, lang.name)
   if(path == "" || toLowerCase(fileExtension(path)) == ".kl") {
     foreach(word in builtins) offer(word, "builtin")
     foreach(word in keywords) offer(word, "keyword")
@@ -92,7 +99,7 @@ def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
   mutable index = 0
   mutable remaining = 256
   while(index < bufferCount() && items.size() < limit && budget > 0 && (manual || remaining > 0)) {
-    if(index != active) {
+    if(index != active && !sensitiveFile(bufferPath(index))) {
       val other = bufferLines(index)
       mutable i = 0
       while(i < other.size() && (manual || i < 128 && remaining > 0) && budget > 0 && items.size() < limit) {

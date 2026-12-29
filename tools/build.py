@@ -1,5 +1,6 @@
 """Build keditor (ke) and its example plugins. Python is only needed for this helper."""
 import argparse
+import json
 import os
 from pathlib import Path
 import platform
@@ -11,6 +12,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 KLASSIC = os.getenv("KLASSIC", "klassic")
 BUILD = ROOT / "build"
+PACKAGES = sorted(p for p in (ROOT / "plugins").glob("*/*.kplugin") if p.stem == p.parent.name)
+SUPPORT = sorted((ROOT / "src").glob("format_*.kl"))
 
 
 def run(*args):
@@ -29,8 +32,14 @@ def package(target, programs):
         "plugins/hygiene.kplugin", "plugins/transform.kplugin", "plugins/README.md",
         "plugins/hygiene.kl", "plugins/transform.kl", "src/plugin_api.kl",
         "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",
-        "docs/completion.png", "docs/symbols.png",
+        "docs/completion.png", "docs/symbols.png", "docs/formats.png", "plugins/FORMATS.md",
     )] + programs
+    for manifest in PACKAGES:
+        ext = "md" if manifest.stem == "markdown" else manifest.stem
+        for item in (manifest, manifest.with_name("main.kl"), manifest.with_name(f"example.{ext}")):
+            if item.is_file():
+                files.append((item, item.relative_to(ROOT).as_posix()))
+    files.extend((item, item.relative_to(ROOT).as_posix()) for item in SUPPORT)
     if target.startswith("windows"):
         output = BUILD / f"ke-{target}.zip"
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as bundle:
@@ -70,6 +79,17 @@ def main():
         plugin = dest / "plugins" / (name + ext)
         run(*compiler, "build", f"plugins/{name}.kl", "-o", plugin)
         programs.append((plugin, "plugins/" + plugin.name))
+    for manifest in PACKAGES:
+        folder = manifest.parent.relative_to(ROOT)
+        program = json.loads(manifest.read_text(encoding="utf-8"))["program"]
+        if not program:
+            continue
+        if program != "run":
+            raise ValueError(f"Expected a local run binary in {manifest}")
+        plugin = dest / folder / (program + ext)
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        run(*compiler, "build", folder / "main.kl", "-o", plugin)
+        programs.append((plugin, plugin.relative_to(dest).as_posix()))
     if args.test:
         run(KLASSIC, "fmt", "--check", "src", "plugins", "examples", "tests")
         run(KLASSIC, "--deny-warnings", "test", "src")
@@ -77,6 +97,7 @@ def main():
         run(*compiler, "build", "tests/plugin_test.kl", "-o", suite)
         run(suite, "--run")
         run(sys.executable, "tests/editor_cli.py", binary)
+        run(sys.executable, "tests/formats_cli.py", binary)
         run(sys.executable, "tests/windows_smoke.py" if os.name == "nt" else "tests/pty_smoke.py", binary)
     if args.package:
         package(target, programs)

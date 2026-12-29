@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "log",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.log"],
+    "syntax": "log",
+    "words": "DEBUG TRACE INFO WARN WARNING ERROR FATAL",
+    "comment": "",
+    "outline": "^.*(ERROR|FATAL|WARN|Exception).*"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "cmake",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["cmakelists.txt", "*.cmake"],
+    "syntax": "hash",
+    "words": "project cmake_minimum_required add_library add_executable target_link_libraries include find_package option set if endif function endfunction install",
+    "comment": "#",
+    "outline": "^\\s*(project|add_executable|add_library|function|macro)\\s*\\(.+"
+  }
+}

@@ -1,0 +1,3 @@
+[server]
+host="localhost" # Local only
+port=8080

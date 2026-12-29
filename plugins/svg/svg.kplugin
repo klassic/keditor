@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "svg",
+  "program": "run",
+  "commands": ["SvgCheck", "SvgFormat", "SvgCloseTag"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.svg"],
+    "syntax": "markup",
+    "words": "svg g path viewBox rect circle ellipse line polyline polygon text defs use clipPath linearGradient stop fill stroke transform width height xmlns",
+    "comment": "<!--",
+    "closing": "-->",
+    "outline": "^\\s*<[A-Za-z_:][a-zA-Z0-9_:.-]*",
+    "actions": {"Check": "SvgCheck", "Format": "SvgFormat", "CloseTag": "SvgCloseTag"}
+  }
+}

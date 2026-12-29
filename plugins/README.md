@@ -6,12 +6,14 @@ keditor はコマンドやイベントごとにプラグインの実行ファイ
 
 ## サンプルを試す
 
-リポジトリのルートで、次のように実行します。Windows では出力ファイル名に `.exe` を付けます。
+[形式別プラグインの一覧と使い方](FORMATS.md) を用意しました。`python tools/build.py` で本体と全プラグインをビルドしたら、リポジトリのルートから `klassic run -- --config examples/ke.conf sample.txt` で起動できます。
+
+基本の2本だけ試す場合は次のように実行します。Windows では出力ファイル名に `.exe` を付けます。
 
 ```sh
 klassic build plugins/transform.kl -o plugins/transform
 klassic build plugins/hygiene.kl -o plugins/hygiene
-klassic run -- --plugin-dir plugins sample.txt
+klassic run -- --plugin plugins/transform.kplugin --plugin plugins/hygiene.kplugin sample.txt
 ```
 
 `iHello world` と入力して Esc を押し、`0v4l` で先頭の 5 文字を選択して F6 を押すと、`HELLO world` になります。`u` で取り消せます。
@@ -33,7 +35,21 @@ klassic run -- --plugin-dir plugins sample.txt
 | 定義を再読み込みする | | `:reload transform` または `:reload` で全件 |
 | 解除する | | `:unload transform` |
 
-ディレクトリ直下の `*.kplugin` をファイル名順に読み込みます。イベント処理は読み込み順です。名前、コマンド、同じモードのキーの重複はエラーになります。ディレクトリの読み込みや再読み込みに失敗した場合、元の登録内容を保持します。プラグインの実行ファイルだけを再ビルドしたときは、次の呼び出しから反映されます。
+ディレクトリ直下の `*.kplugin` と、1階層下の `名前/名前.kplugin` を名前順に読み込みます。たとえば `plugins/json/json.kplugin` が対象になります。イベントは登録順に処理します。名前、コマンド、同じモードのキー、同じファイル名パターンが重複すると登録は失敗します。ディレクトリの読み込みや再読み込みに失敗した場合、元の登録内容を保持します。実行ファイルだけを再ビルドしたときは、次の呼び出しから反映されます。
+
+### ファイル形式を追加する
+
+[Python 用の定義](python/python.kplugin) のように、`filetype` を定義すればマニフェストだけでプラグインを作れます。このときは `program` に空文字、`commands` と `hooks` に空配列、`keys` に空オブジェクトを指定します。
+
+| フィールド | 用途 |
+| --- | --- |
+| `patterns` | ディレクトリを除いたファイル名と照合します。英字は小文字で指定し、ワイルドカード `*` は各パターンに1個まで使えます。完全一致の次に、固定部分の長いパターンを優先します。 |
+| `syntax` | [構文強調の種類](../src/filetype.kl) を選びます。たとえば `hash` は `#`、`slash` は `//` を行コメントとして扱います。 |
+| `words` | 補完で提案する単語を半角スペース区切りで指定します。 |
+| `comment`、任意の `closing` | `:Comment` で使う行頭と末尾の記号です。コメントがない形式では `comment` を空文字にします。 |
+| `outline` | 省略可能な正規表現です。`:Outline` は各行で最初に一致した部分だけを一覧にします。 |
+| `sensitive` | `true` のとき、このバッファの本文を単語補完に使いません。 |
+| `actions` | [JSON の例](json/json.kplugin) のように、形式ごとの短いコマンド名から `commands` に登録した名前へ対応付けます。省略できます。 |
 
 ## 小さなプラグインを書く
 
@@ -68,7 +84,7 @@ println(encode(PluginReply { lines = req.lines; row = req.row + 1; message = "Du
 - `version` は `1` です。`program` はマニフェストと同じディレクトリに置いた実行ファイルの名前です。パス区切り文字は使えません。指定したファイルが見つからない場合は末尾に `.exe` を付けて探します。
 - `name` は英字、`commands` の各要素は大文字の英字から始めます。続けて英数字、`-`、`_` が使え、合計 64 文字までです。
 - `keys` は「モード名、半角スペース、キー名」の文字列を、同じファイルで宣言したコマンド名に対応させます。モード名は `NORMAL`、`INSERT`、`REPLACE`、`VISUAL`、`V-LINE`、`V-BLOCK` です。キー名は Klassic の `std.terminal` に従い、`f8` や `ctrl-k` などを使います。
-- コマンドやキー、イベントが不要なときは `[]` または `{}` と書きます。コマンドかイベントのどちらかを 1 件以上登録してください。
+- コマンドやキー、イベントが不要なときは `[]` または `{}` と書きます。`filetype` を省略した場合は、コマンドかイベントを 1 件以上登録してください。
 - 省略可能な `timeoutMs` は 10 ～ 60000 ミリ秒で、既定は 3000 です。応答や終了を待つ時間を超えた場合、呼び出したプロセスを終了させます。プラグインが起動した子孫プロセスは管理しません。
 
 ## JSON の受け渡し

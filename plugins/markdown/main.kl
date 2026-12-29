@@ -1,0 +1,37 @@
+import format_api.{serve}
+import std.result.{fail}
+
+def task(line: String): String = {
+  val s = trimLeft(line)
+  if(s == "") return line
+  val indent = line.take(length(line) - length(s))
+  val bullet = if(["- ", "* ", "+ "].contains(s.take(2))) s.take(2) else ""
+  val rest = s.drop(length(bullet))
+  val start = indent + (if(bullet == "") "- " else bullet)
+  if(startsWith(rest, "[ ] ")) return start + "[x] " + rest.drop(4)
+  if(startsWith(toLowerCase(rest), "[x] ")) return start + "[ ] " + rest.drop(4)
+  start + "[ ] " + rest
+}
+
+serve((cmd, text) => {
+  val lines = split(text, "\n")
+  if(cmd == "MarkdownTask") join(lines.map((line) => task(line)), "\n")
+  else {
+    mutable fence = ""
+    mutable start = 0
+    mutable row = 0
+    foreach(line in lines) {
+      row += 1
+      val s = trim(line)
+      if(length(line) - length(trimLeft(line)) >= 4 || length(s) < 3) continue
+      if(s[0] != "~" && s[0] != "\u0060") continue
+      mutable i = 1
+      while(i < length(s) && s[i] == s[0]) i += 1
+      if(i < 3) continue
+      if(fence == "") { fence = s.take(i); start = row }
+      else if(startsWith(s, fence) && i == length(s)) fence = ""
+    }
+    if(fence != "") fail("Unclosed code fence at line #{start}")
+    text
+  }
+})

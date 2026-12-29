@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "toml",
+  "program": "run",
+  "commands": ["TomlCheck", "TomlFormat", "TomlToJson"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.toml"],
+    "syntax": "toml",
+    "words": "true false inf nan package name version dependencies directory main",
+    "comment": "#",
+    "outline": "^\\s*(\\[[^\\]]+\\]|[A-Za-z_][A-Za-z0-9_.-]*\\s*[=:])",
+    "actions": {"Check": "TomlCheck", "Format": "TomlFormat", "ToJson": "TomlToJson"}
+  }
+}

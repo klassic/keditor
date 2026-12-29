@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "conf",
+  "program": "run",
+  "commands": ["ConfCheck", "ConfFormat"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.conf", "*.config", "*.cfg", "*.cnf", "*.rc", ".conf", ".config", ".gitconfig", ".npmrc", ".curlrc", ".wgetrc", ".htaccess"],
+    "syntax": "conf",
+    "words": "true false yes no on off allow deny listen location include server port host root user worker_processes",
+    "comment": "#",
+    "outline": "^\\s*(\\[[^\\]]+\\]|[A-Za-z_][A-Za-z0-9_.-]*)",
+    "actions": {"Check": "ConfCheck", "Format": "ConfFormat"}
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "ini",
+  "program": "run",
+  "commands": ["IniCheck", "IniFormat"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.ini", ".ini", ".editorconfig", ".gitmodules", "*.service", "*.socket", "*.timer", "*.desktop"],
+    "syntax": "ini",
+    "words": "true false yes no on off Unit Service Install Description ExecStart Type After WantedBy",
+    "comment": ";",
+    "outline": "^\\s*(\\[[^\\]]+\\]|[A-Za-z_][A-Za-z0-9_.-]*\\s*[=:])",
+    "actions": {"Check": "IniCheck", "Format": "IniFormat"}
+  }
+}

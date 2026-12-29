@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "rst",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.rst"],
+    "syntax": "plain",
+    "words": "",
+    "comment": "..",
+    "outline": "^([=-]{3,}|[~]{3,}|\\.\\.\\s+\\w+::.*)"
+  }
+}

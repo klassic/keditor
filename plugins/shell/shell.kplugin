@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "shell",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.sh", "*.bash", "*.zsh", "*.fish", ".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".zshenv", ".envrc"],
+    "syntax": "hash",
+    "words": "if then elif else fi for in do done while case esac function return local export readonly source alias set shift break continue echo printf test exit read cd pwd mkdir touch exec trap",
+    "comment": "#",
+    "outline": "^\\s*(function\\s+)?[a-zA-Z_][a-zA-Z0-9_]*\\s*\\(\\s*\\)"
+  }
+}

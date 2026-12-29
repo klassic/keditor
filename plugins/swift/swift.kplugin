@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "swift",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.swift"],
+    "syntax": "slash",
+    "words": "actor associatedtype async await case catch class defer do else enum extension false fileprivate for func guard if import in init let nil open private protocol public return self static struct switch throw throws true try var where while",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

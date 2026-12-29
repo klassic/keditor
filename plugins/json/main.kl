@@ -1,0 +1,11 @@
+import format_api.{serve}
+import format_json.{jsonLayout}
+import std.json.{parse}
+import std.yaml.{formatYaml}
+import std.result.{unwrap}
+
+serve((cmd, text) => {
+  if(cmd == "JsonToYaml") formatYaml(unwrap(parse(text))).withoutSuffix("\n")
+  else if(cmd == "JsonCheck") { unwrap(parse(text)); text }
+  else jsonLayout(text, cmd == "JsonMinify")
+})

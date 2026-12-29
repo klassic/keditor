@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "lua",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.lua"],
+    "syntax": "lua",
+    "words": "and break do else elseif end false for function goto if in local nil not or repeat return then true until while pairs ipairs require print string table",
+    "comment": "--",
+    "outline": "^\\s*(local\\s+)?function\\s+[^(]+"
+  }
+}

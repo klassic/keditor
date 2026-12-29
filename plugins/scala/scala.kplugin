@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "scala",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.scala", "*.sc", "*.sbt"],
+    "syntax": "slash",
+    "words": "abstract case catch class def do else enum extends false final finally for given if implicit import inline match new null object override package private protected return sealed super then this throw trait true try type val var while with yield String Int Boolean Unit",
+    "comment": "//",
+    "outline": "^\\s*((pub|export|public|final|protected|private|static|async|abstract|const|internal|open|default|sealed|override)\\s+)*(class|struct|record|enum|def|func|fun|fn|function|trait|interface|object|impl|namespace|type|module)\\s+[^{(;]+"
+  }
+}

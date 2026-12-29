@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "nginx",
+  "program": "run",
+  "commands": ["NginxCheck", "NginxFormat"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["nginx.conf", "*.nginx"],
+    "syntax": "conf",
+    "words": "http events server location listen server_name upstream proxy_pass root index try_files access_log error_log return rewrite include worker_processes on off",
+    "comment": "#",
+    "outline": "^\\s*(server|location|upstream|http|events|server_name)\\b.*",
+    "actions": {"Check": "NginxCheck", "Format": "NginxFormat"}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "text",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.txt", "*.text", "license"],
+    "syntax": "plain",
+    "words": "",
+    "comment": "",
+    "outline": "^([0-9]+\\.\\s+|#{1,6}\\s+).+"
+  }
+}

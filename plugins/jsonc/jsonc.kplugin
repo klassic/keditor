@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "jsonc",
+  "program": "run",
+  "commands": ["JsoncCheck", "JsoncToJson"],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.jsonc", "*.code-workspace", "tsconfig.json", "jsconfig.json"],
+    "syntax": "jsonc",
+    "words": "true false null",
+    "comment": "//",
+    "outline": "^\\s*\"[^\"]+\"\\s*:",
+    "actions": {"Check": "JsoncCheck", "ToJson": "JsoncToJson"}
+  }
+}

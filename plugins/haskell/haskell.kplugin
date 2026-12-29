@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "haskell",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.hs", "*.lhs"],
+    "syntax": "lua",
+    "words": "class data deriving do else if import in instance let module newtype of then type where case default qualified infix return",
+    "comment": "--",
+    "outline": "^(data|type|newtype|class|instance|module)\\s+.+|^[a-zA-Z_][a-zA-Z_0-9]*\\s*::"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "r",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.r", "*.rmd"],
+    "syntax": "hash",
+    "words": "if else for in while repeat break next function return TRUE FALSE NULL Inf NaN library require install print vector list data frame matrix",
+    "comment": "#",
+    "outline": "^\\s*[A-Za-z_.][A-Za-z_.0-9]*\\s*(<-|=)\\s*function"
+  }
+}

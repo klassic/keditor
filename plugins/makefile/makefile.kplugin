@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "makefile",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["makefile", "gnumakefile", "*.mk", "*.mak"],
+    "syntax": "hash",
+    "words": "include ifdef ifndef ifeq ifneq else endif define endef export override shell wildcard foreach patsubst filter call PHONY all build clean test install",
+    "comment": "#",
+    "outline": "^[A-Za-z0-9_.%/-]+[^=]*:"
+  }
+}

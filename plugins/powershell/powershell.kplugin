@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "powershell",
+  "program": "",
+  "commands": [],
+  "keys": {},
+  "hooks": [],
+  "filetype": {
+    "patterns": ["*.ps1", "*.psm1", "*.psd1"],
+    "syntax": "hash",
+    "words": "param function filter class enum if elseif else switch foreach while return throw try catch finally begin process end Write Output Host Get Set Item Path ErrorAction Stop true false null",
+    "comment": "#",
+    "outline": "^\\s*(function|class|enum|filter)\\s+[^{]+"
+  }
+}

@@ -6,7 +6,7 @@
 
 ## すぐに使う
 
-[最新版のリリース](https://github.com/klassic/keditor/releases/latest) から、お使いの環境に合うファイルをダウンロードしてください。エディタ本体、プラグイン2本、設定例、サンプルコードが入っています。
+[最新版のリリース](https://github.com/klassic/keditor/releases/latest) から、お使いの環境に合うファイルをダウンロードしてください。v0.1.0 にはエディタ本体、transform と hygiene、設定例、サンプルコードが入っています。新しい形式別プラグインは [main のビルド](#ソースからビルド) で使えます。
 
 | 環境 | ダウンロード |
 | --- | --- |
@@ -91,6 +91,9 @@
 ```text
 set theme=dark nu rnu ai et ts=4 hls syntax
 plugindir plugins
+map f2 Check
+map f3 Format
+map f4 Outline
 map f5 Stats
 map f8 Prefix //
 ```
@@ -105,6 +108,23 @@ map f8 Prefix //
 - コマンド、モード別キー、ファイルを開いた時、保存の前後に処理を登録できます。[プラグイン開発ガイド](plugins/README.md) に JSON の仕様と最小例があります。
 
 ![選択した3行をコメント化し、Stats で集計した結果](docs/plugin.png)
+
+### 形式別プラグイン
+
+[plugins/](plugins/FORMATS.md) に形式ごとのフォルダがあります。リポジトリのルートで本体とプラグインを一括ビルドし、JSON のサンプルを開いてみましょう。Windows では `./build/ke` を `.\build\ke.exe` に読み替えてください。
+
+```sh
+python tools/build.py
+./build/ke --config examples/ke.conf plugins/json/example.json
+```
+
+1. F2 で検査、F3 で整形します。F4 でキーの一覧を開き、移動先を選んで Enter を押します。
+2. `:vs plugins/yaml/example.yaml` で右側に YAML を開きます。`:ft` で、今のファイルで使えるコマンドを確認できます。
+3. `:ToJson` で YAML を JSON に変換します。`u` で元に戻せます。別名で残すには変換後に `:saveas route.json` を実行します。
+
+![keditor で JSON と YAML を開き、両方を F3 で整形した画面](docs/formats.png)
+
+ファイル名に応じて構文強調、補完候補、コメント記号、見出しの抽出規則が切り替わります。53形式のうち16形式では検査や変換などの専用コマンドも使えます。形式別プラグインが保存時に自動で整形することはありません。
 
 ## ソースからビルド
 
@@ -141,6 +161,7 @@ klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 | [commands.kl](src/commands.kl) と [substitute.kl](src/substitute.kl) | Ex コマンド、行範囲、正規表現置換 |
 | [screen.kl](src/screen.kl) と [explorer.kl](src/explorer.kl) | ANSI 描画、表示幅、構文強調、ファイル一覧 |
 | [plugins.kl](src/plugins.kl) と [plugin_api.kl](src/plugin_api.kl) | プラグイン登録、プロセス、タイムアウト、応答の検証 |
+| [filetype.kl](src/filetype.kl) と [format_api.kl](src/format_api.kl) | ファイル名の判定、形式ごとの設定、選択範囲の処理 |
 
 ### 対応範囲
 
