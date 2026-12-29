@@ -1,0 +1,25 @@
+// Exercise the native font path in the editor window, including bold text.
+import std.gui.{drawMonoText, monoTextWidth, pressKey, step, close}
+import desktop_grid.{CodeFont}
+import desktop.{createDesktop}
+import document.{openBuffer, fileText}
+import std.test.{assertEquals}
+
+openBuffer("")
+val app = createDesktop(CodeFont {
+  measure = (s, size, bold) => monoTextWidth(s, size, bold)
+  draw = (widget, x, y, s, size, color, bold) => drawMonoText(widget, x, y, s, size, color, bold)
+})
+{
+  step(false)
+  foreach(bold in [true, false]) {
+    assert(monoTextWidth("iiiiiiii", 12, bold) > 0)
+    assertEquals(monoTextWidth("iiiiiiii", 12, bold), monoTextWidth("WWWWWWWW", 12, bold))
+  }
+  foreach(key in ["I", "I", "Shift+W", "Escape", "Ctrl++", "Ctrl+0"]) {
+    pressKey(app.paper, key)
+    step(false)
+  }
+  assertEquals(fileText(), "iW\n")
+} cleanup close(app.win)
+println("Monospaced editor window passed")

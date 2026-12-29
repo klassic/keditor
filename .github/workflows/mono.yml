@@ -1,0 +1,32 @@
+name: Native macOS font test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mono.yml'
+      - 'tools/*mono*.kl'
+      - 'src/desktop*.kl'
+permissions:
+  contents: read
+jobs:
+  appkit:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the compiler used for the release
+        uses: actions/checkout@v4
+        with:
+          repository: klassic/klassic
+          ref: aaad6fc896297f5bb0236abf2fb0ea41315affbb
+          path: build/compiler
+      - name: Build the compiler with the new std.gui API
+        run: |
+          cargo build --release --manifest-path build/compiler/Cargo.toml
+          echo "$PWD/build/compiler/target/release" >> "$GITHUB_PATH"
+      - name: Check the AppKit canvas and the gke window
+        run: |
+          klassic --deny-warnings build build/compiler/tests/gui/alone/canvas.kl -o build/canvas_test
+          ./build/canvas_test
+          klassic --deny-warnings build tools/mono_test.kl -o build/mono_test
+          ./build/mono_test
