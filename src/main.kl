@@ -1,72 +1,26 @@
 import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, eachKey, withRawTerminal}
-import std.math.{max, clamp}
 import std.result.{attempt}
-import screen.{render, renderPair, View}
-import document
-import edit
-import commands
-import keys
+import session.{startEditor, editorFrame}
+import edit.{mode}
+import commands.{running, mappings}
+import keys.{feed}
 import plugins.{pluginKey}
 
 val csi = "\u001b["
-
-def draw(): Unit = {
-  val width = terminalColumns()
-  val height = terminalRows()
-  val overlay = panel.size() > 0
-  val w = other
-  pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
-    else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
-  val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
-  val hint = if(panelTitle == "Buffers") "Enter  switch    q  close"
-    else if(panelTitle == "Outline") "Enter  jump    q  close"
-    else if(exploring()) "Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
-  val view = View {
-    lines = if(overlay) panel else lines
-    row = if(overlay) panelRow else row
-    col = if(overlay) 0 else col
-    top = if(overlay) panelTop else top
-    left = if(overlay) 0 else left
-    mode = showing
-    path = if(overlay) panelTitle else path
-    dirty = !overlay && dirty()
-    status = if(overlay && !failed) hint else status
-    prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
-    query = if(!overlay && highlight && !hideMatches) query else ""
-    numbering = !overlay && numbering
-    relative = !overlay && relative
-    tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase; menu
-  }
-  val frame = if(overlay || w == null) render(view, width, height) else {
-    val b = windowBuffer(w)
-    val content = b.state.lines
-    val r = clamp(w.cursor.row, 0, content.size() - 1)
-    val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
-    val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
-      mode = "NORMAL", path = b.path, dirty = bufferDirty(w.index), buffer = w.index + 1,
-      status = "", prompt = "", caret = 0, pending = "", menu = null)
-    renderPair(view, passive, width, height, vertical, activeFirst)
-  }
-  if(overlay) panelTop = frame.top else {
-    top = frame.top
-    left = frame.left
-  }
-  print(frame.text)
-}
 
 def interactive(): Unit = {
   if(!isInputTerminal() || !isTerminal()) __fail("Interactive mode needs a terminal. Use --headless --keys for scripts.")
   withRawTerminal(() => {
     {
       print(csi + "?1049h" + csi + "?2004h" + csi + "?7l")
-      draw()
+      print(editorFrame(terminalColumns(), terminalRows()).text)
       eachKey((key) => {
         // Unix terminals combine a fast Esc followed by a letter into Alt.
         if(startsWith(key, "alt-") && pluginKey(mode, key) == "" && !mappings.containsKey(key)) {
           feed("escape")
           feed(key.drop(4))
         } else feed(key)
-        if(running) draw()
+        if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
         running
       })
     } cleanup {
@@ -75,85 +29,7 @@ def interactive(): Unit = {
   })
 }
 
-def sendKeys(text: String): Unit = {
-  val chars = Array#fromList(text.chars())
-  mutable i = 0
-  while(i < chars.size() && running) {
-    mutable key = chars[i]
-    i += 1
-    if(key == "<") {
-      mutable end = i
-      while(end < chars.size() && chars[end] != ">" && end - i < 20) end += 1
-      if(end < chars.size() && chars[end] == ">") {
-        val name = toLowerCase(substring(text, i, end))
-        val named = ["esc", "escape", "cr", "enter", "bs", "backspace", "lt", "space", "tab", "shift-tab", "left", "right", "up", "down", "home", "end", "page up", "page down", "insert", "delete"]
-        if(named.contains(name) || startsWith(name, "c-") && length(name) == 3 ||
-            startsWith(name, "ctrl-") || startsWith(name, "alt-") ||
-            startsWith(name, "f") && name.drop(1).isInteger()) {
-          key = if(name == "esc") "escape" else if(name == "cr") "enter" else if(name == "bs") "backspace" else if(name == "lt") "<" else if(name == "space") " " else if(startsWith(name, "c-")) "ctrl-" + name.drop(2) else name
-          i = end + 1
-        }
-      }
-    }
-    feed(key)
-    if(failed) __fail(status)
-  }
-}
-
-def run(): Unit = {
-  val argv = Array#fromList(args())
-  val files: Array<String> = Array#empty()
-  val startup: Array<String> = Array#empty()
-  mutable batch = false
-  mutable config = if(hasEnv("KE_CONFIG")) getEnv("KE_CONFIG") else ""
-  mutable options = true
-  mutable i = 0
-  while(i < argv.size()) {
-    val arg = argv[i]
-    i += 1
-    if(!options || !startsWith(arg, "-")) files.push(filePath(arg))
-    else if(arg == "--") options = false
-    else if(arg == "--help" || arg == "-h") {
-      println("keditor — a terminal text editor with Vim keybindings")
-      println("ke [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
-      println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
-      return ()
-    } else if(arg == "--version") {
-      println("keditor 0.1.0")
-      return ()
-    } else if(arg == "--headless") batch = true
-    else if(arg == "-R") readOnly = true
-    else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config") {
-      if(i == argv.size()) __fail("Expected a value after " + arg)
-      val value = argv[i]
-      i += 1
-      if(arg == "--config") config = value
-      else if(arg == "--plugin") execute("plugin " + value)
-      else if(arg == "--plugin-dir") execute("plugindir " + value)
-      else startup.push((if(arg == "-c") ":" else "k") + value)
-    } else __fail("Unknown option " + arg + ". See ke --help")
-  }
-  if(config != "") configure(filePath(config))
-  if(files.size() == 0) files.push("")
-  foreach(file in files) {
-    if(file != "" && Dir#isDirectory(file)) {
-      if(bufferCount() == 0) openDocument("")
-      explore(file)
-    } else openDocument(file)
-  }
-  switchBuffer(0)
-  status = "F1  Help    i  Insert    :w  Save    :q  Quit"
-  foreach(action in startup) if(running) {
-    if(action[0] == ":") {
-      resetInput()
-      execute(action.drop(1))
-    } else sendKeys(action.drop(1))
-  }
-  if(batch) print(fileText())
-  else if(running) interactive()
-}
-
-attempt(() => run()) match {
+attempt(() => startEditor("ke", () => interactive())) match {
   case Ok(_) => ()
   case Err(error) => {
     printlnError("ke: " + error)

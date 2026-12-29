@@ -1,0 +1,139 @@
+module session
+
+import std.math.{max, clamp}
+import screen.{render, renderPair, View, Frame}
+import document
+import edit
+import commands
+import keys
+
+def editorFrame(width: Int, height: Int): Frame = {
+  val overlay = panel.size() > 0
+  val w = other
+  pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
+    else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
+  val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
+  val hint = if(panelTitle == "Buffers") "Enter  switch    q  close"
+    else if(panelTitle == "Outline") "Enter  jump    q  close"
+    else if(exploring()) "Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
+  val view = View {
+    lines = if(overlay) panel else lines
+    row = if(overlay) panelRow else row
+    col = if(overlay) 0 else col
+    top = if(overlay) panelTop else top
+    left = if(overlay) 0 else left
+    mode = showing
+    path = if(overlay) panelTitle else path
+    dirty = !overlay && dirty()
+    status = if(overlay && !failed) hint else status
+    prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
+    query = if(!overlay && highlight && !hideMatches) query else ""
+    numbering = !overlay && numbering
+    relative = !overlay && relative
+    tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase; menu
+  }
+  val frame = if(overlay || w == null) render(view, width, height) else {
+    val b = windowBuffer(w)
+    val content = b.state.lines
+    val r = clamp(w.cursor.row, 0, content.size() - 1)
+    val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
+    val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
+      mode = "NORMAL", path = b.path, dirty = bufferDirty(w.index), buffer = w.index + 1,
+      status = "", prompt = "", caret = 0, pending = "", menu = null)
+    renderPair(view, passive, width, height, vertical, activeFirst)
+  }
+  if(overlay) panelTop = frame.top else {
+    top = frame.top
+    left = frame.left
+  }
+  frame
+}
+
+def sendKeys(text: String): Unit = {
+  val chars = Array#fromList(text.chars())
+  mutable i = 0
+  while(i < chars.size() && running) {
+    mutable key = chars[i]
+    i += 1
+    if(key == "<") {
+      mutable end = i
+      while(end < chars.size() && chars[end] != ">" && end - i < 20) end += 1
+      if(end < chars.size() && chars[end] == ">") {
+        val name = toLowerCase(substring(text, i, end))
+        val named = ["esc", "escape", "cr", "enter", "bs", "backspace", "lt", "space", "tab", "shift-tab", "left", "right", "up", "down", "home", "end", "page up", "page down", "insert", "delete"]
+        if(named.contains(name) || startsWith(name, "c-") && length(name) == 3 ||
+            startsWith(name, "ctrl-") || startsWith(name, "alt-") ||
+            startsWith(name, "f") && name.drop(1).isInteger()) {
+          key = if(name == "esc") "escape" else if(name == "cr") "enter" else if(name == "bs") "backspace" else if(name == "lt") "<" else if(name == "space") " " else if(startsWith(name, "c-")) "ctrl-" + name.drop(2) else name
+          i = end + 1
+        }
+      }
+    }
+    feed(key)
+    if(failed) __fail(status)
+  }
+}
+
+def startEditor(command: String, interactive: () => Unit): Unit = {
+  val argv = Array#fromList(args())
+  val files: Array<String> = Array#empty()
+  val startup: Array<String> = Array#empty()
+  mutable batch = false
+  mutable config = if(hasEnv("KE_CONFIG")) getEnv("KE_CONFIG") else ""
+  mutable bundled = hasEnv("KEDITOR_HOME") && !hasEnv("KE_CONFIG")
+  mutable options = true
+  mutable i = 0
+  while(i < argv.size()) {
+    val arg = argv[i]
+    i += 1
+    if(!options || !startsWith(arg, "-")) files.push(filePath(arg))
+    else if(arg == "--") options = false
+    else if(arg == "--help" || arg == "-h") {
+      println("keditor — a text editor with Vim keybindings")
+      println("#{command} [--clean] [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
+      println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
+      return ()
+    } else if(arg == "--version") {
+      println("keditor 0.2.0")
+      return ()
+    } else if(arg == "--headless") batch = true
+    else if(arg == "--clean") { config = ""; bundled = false }
+    else if(arg == "-R") readOnly = true
+    else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config") {
+      if(i == argv.size()) __fail("Expected a value after " + arg)
+      val value = argv[i]
+      i += 1
+      if(arg == "--config" || arg == "--plugin" || arg == "--plugin-dir") bundled = false
+      if(arg == "--config") config = value
+      else if(arg == "--plugin") execute("plugin " + value)
+      else if(arg == "--plugin-dir") execute("plugindir " + value)
+      else startup.push((if(arg == "-c") ":" else "k") + value)
+    } else __fail("Unknown option " + arg + ". See #{command} --help")
+  }
+  if(bundled) {
+    val home = filePath(getEnv("KEDITOR_HOME"))
+    if(!startsWith(home, "/") && !(length(home) >= 3 && home[1] == ":" && home[2] == "/"))
+      __fail("KEDITOR_HOME must be an absolute path")
+    execute("plugindir " + home + "/plugins")
+    foreach(mapping in ["f2 Check", "f3 Format", "f4 Outline", "f5 Stats", "f8 Prefix //", "f9 Unprefix //"])
+      execute("map " + mapping)
+  }
+  if(config != "") configure(filePath(config))
+  if(files.size() == 0) files.push("")
+  foreach(file in files) {
+    if(file != "" && Dir#isDirectory(file)) {
+      if(bufferCount() == 0) openDocument("")
+      explore(file)
+    } else openDocument(file)
+  }
+  switchBuffer(0)
+  status = "F1  Help    i  Insert    :w  Save    :q  Quit"
+  foreach(action in startup) if(running) {
+    if(action[0] == ":") {
+      resetInput()
+      execute(action.drop(1))
+    } else sendKeys(action.drop(1))
+  }
+  if(batch) print(fileText())
+  else if(running) interactive()
+}

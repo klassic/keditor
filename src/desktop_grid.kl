@@ -1,0 +1,174 @@
+module desktop_grid
+
+import std.gui.{Widget, KeyEvent, drawText, textWidth, drawRect, fillRect}
+import std.unicode.{graphemes, displayWidth}
+import std.math.{max}
+import screen.{Frame, cellWidth}
+
+record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
+val originX = 8
+val originY = 42
+
+// The v0.15.0 compiler has a single UI typeface. Newer std.gui builds
+// supply the native monospace drawing and measuring functions together.
+record CodeFont {
+  measure: (String, Int, Boolean) => Int
+  draw: (Widget, Int, Int, String, Int, String, Boolean) => Unit
+}
+private mutable widths: Map<String, Int> = %[]
+
+private def advance(size: Int, face: CodeFont?): Int = {
+  if(face == null) return max(1, size - 2)
+  val measure = face.measure
+  max(1, (measure("0000000000000000", size, false) + 8) / 16)
+}
+
+def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid = {
+  val stepX = advance(font, face)
+  val stepY = font * 2 + 1
+  Grid { width; height; font; stepX; stepY; cols = max(1, (width - 2 * originX) / stepX); rows = max(2, (height - originY) / stepY) }
+}
+
+// Map a mouse hit back to a code point. Either cell of a wide character,
+// or any cell of an expanded tab, selects the start of that grapheme.
+def columnAt(line: String, cell: Int, tab: Int): Int = {
+  if(cell <= 0) return 0
+  mutable x = 0
+  mutable col = 0
+  foreach(ch in graphemes(line)) {
+    x += cellWidth(ch, x, max(1, tab))
+    if(x > cell) return col
+    col += length(ch)
+  }
+  col
+}
+
+def keyName(event: KeyEvent): String = {
+  val key = toLowerCase(event.key)
+  if(event.ctrl && !event.alt) return "ctrl-" + key
+  if(event.text != "" && codePoint(event.text[0]) >= 32 && event.text != "\u007f") return event.text
+  if(key == "space") " "
+  else if(key == "pageup") "page up"
+  else if(key == "pagedown") "page down"
+  else if(key == "tab" && event.shift) "shift-tab"
+  else if(event.alt) "alt-" + key
+  else if(length(key) == 1 && event.shift) event.key
+  else key
+}
+
+def surface(light: Boolean): String = if(light) "#FAFBFE" else "#171B24"
+def accent(light: Boolean): String = if(light) "#007D73" else "#56D8BD"
+
+private def shade(n: String): String = n match {
+  case "234" => surface(false)
+  case "236" => "#222A37"
+  case "238" => "#303D50"
+  case "243" => "#738196"
+  case "245" => "#8695A9"
+  case "252" => "#D9E0EB"
+  case "253" => "#E4EBF5"
+  case "80" => accent(false)
+  case "117" => "#84C7FF"
+  case "150" => "#B4DE8F"
+  case "177" => "#D8A5FF"
+  case "216" => "#FFB17B"
+  case "222" => "#FED58C"
+  case "114" => "#9DDA85"
+  case "183" => "#C6ADFF"
+  case "210" => "#FF8583"
+  case "60" => "#3D527F"
+  case "231" => "#FFFFFF"
+  case "232" => "#131D28"
+  case "235" => "#20293B"
+  case "255" => surface(true)
+  case "254" => "#EAF1F8"
+  case "250" => "#DCE5F1"
+  case "153" => "#AFD8FF"
+  case "30" => accent(true)
+  case "91" => "#863BB7"
+  case "28" => "#347128"
+  case "130" => "#A44C14"
+  case "242" => "#616D7D"
+  case "25" => "#1859A4"
+  case _ => "#D9E0EB"
+}
+
+// A Frame is produced by screen.kl after escaping all user text. Interpret
+// only its own move, erase, color and cursor operations. No terminal or
+// subprocess is involved. Draw glyphs on the editor's display-cell grid.
+def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, face: CodeFont?): Unit = {
+  val body = surface(light)
+  val ink = if(light) shade("235") else shade("252")
+  mutable bg = body
+  mutable fg = ink
+  mutable bold = false
+  mutable x = 0
+  mutable y = 0
+  val dx = grid.stepX
+  val dy = grid.stepY
+  foreach(part in split(frame.text, "\u001b[")) {
+    if(part == "") continue
+    mutable stop = 0
+    while(stop < part.byteLength() && part.byteAt(stop) < 64) stop += 1
+    if(stop >= part.byteLength()) continue
+    val op = part.byteAt(stop)
+    val arg = part.byteSlice(0, stop)
+    if(op == 72) {
+      val pos = split(arg, ";")
+      y = originY + (pos[0].toInt() - 1) * dy
+      x = originX + (pos[1].toInt() - 1) * dx
+    } else if(op == 109) {
+      if(startsWith(arg, "0;38;5;")) {
+        val values = split(arg, ";")
+        fg = shade(values[3])
+        bg = shade(values[6])
+        bold = false
+      } else if(startsWith(arg, "38;5;")) fg = shade(arg.drop(5))
+      else if(arg == "0") { bg = body; fg = ink; bold = false }
+      else if(arg == "1") bold = true
+      else if(arg == "2") fg = shade("243")
+      else if(arg == "4") { bg = shade("222"); fg = shade("234") }
+      else if(endsWith(arg, "7")) { bg = ink; fg = body; bold = startsWith(arg, "1") }
+    } else if(op == 75) {
+      if(bg != body) fillRect(canvas, 0, y, grid.width, dy, bg)
+    } else if(op == 113) {
+      val color = accent(light)
+      if(arg == "6 ") fillRect(canvas, x, y + 2, 2, dy - 4, color)
+      else if(arg == "4 ") fillRect(canvas, x, y + dy - 3, dx, 2, color)
+      else drawRect(canvas, x, y + 1, dx, dy - 2, 2, color)
+    }
+    if(stop + 1 == part.byteLength()) continue
+    val run = part.byteSlice(stop + 1, part.byteLength())
+    val ascii = length(run) == run.byteLength()
+    val cells = if(ascii) run.byteLength() else displayWidth(run)
+    if(bg != body && cells > 0) fillRect(canvas, x, y, cells * dx, dy, bg)
+    if(trim(run) == "") { x += cells * dx; continue }
+    if(face != null && ascii) {
+      val measure = face.measure
+      if(measure(run, grid.font, bold) == cells * dx) {
+        val draw = face.draw
+        draw(canvas, x, y + 2, run, grid.font, fg, bold)
+        x += cells * dx
+        continue
+      }
+    }
+    foreach(ch in (if(ascii) split(run, "") else graphemes(run))) {
+      val width = if(ascii) 1 else displayWidth(ch)
+      if(ch == "│") fillRect(canvas, x + dx / 2, y, 1, dy, shade("243"))
+      else if(ch != " ") {
+        if(face != null) {
+          val draw = face.draw
+          draw(canvas, x, y + 2, ch, grid.font, fg, bold)
+        }
+        else {
+          val id = "#{grid.font}/#{bold}/" + ch
+          if(widths.size() > 1024) widths = %[]
+          if(!widths.containsKey(id)) widths = widths.put(id, textWidth(ch, grid.font, bold))
+          val offset = (width * dx - widths[id]) / 2
+          drawText(canvas, x + offset, y + 1, ch, grid.font, fg, bold)
+        }
+      }
+      x += width * dx
+    }
+  }
+}

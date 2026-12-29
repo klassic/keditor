@@ -1,0 +1,8 @@
+import desktop_app.{launch}
+import desktop_grid.{CodeFont}
+import std.gui.{drawMonoText, monoTextWidth}
+
+launch(CodeFont {
+  measure = (s, size, bold) => monoTextWidth(s, size, bold)
+  draw = (widget, x, y, s, size, color, bold) => drawMonoText(widget, x, y, s, size, color, bold)
+})

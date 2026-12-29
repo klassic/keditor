@@ -6,7 +6,7 @@ keditor はコマンドやイベントごとにプラグインの実行ファイ
 
 ## サンプルを試す
 
-[形式別プラグインの一覧と使い方](FORMATS.md) を用意しました。`python tools/build.py` で本体と全プラグインをビルドしたら、リポジトリのルートから `klassic run -- --config examples/ke.conf sample.txt` で起動できます。
+[形式別プラグインの一覧と使い方](FORMATS.md) を用意しました。`klassic build.kl` で本体と全プラグインをビルドしたら、リポジトリのルートから `klassic run -- --config examples/ke.conf sample.txt` で起動できます。
 
 基本の2本だけ試す場合は次のように実行します。Windows では出力ファイル名に `.exe` を付けます。
 

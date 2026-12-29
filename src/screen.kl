@@ -93,7 +93,7 @@ private def plain(text: String): String = {
   join(parts.toList(), "")
 }
 
-private def cellWidth(ch: String, cell: Int, tab: Int): Int = {
+def cellWidth(ch: String, cell: Int, tab: Int): Int = {
   if(ch == "\t") return tab - cell % tab
   if(ch.byteLength() == 1 || control(codePoint(ch))) return 1
   displayWidth(ch)
@@ -369,12 +369,16 @@ private def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out:
   }
 }
 
+def gutterWidth(count: Int, cols: Int, enabled: Boolean): Int = {
+  val digits = max(2, length("#{count}"))
+  if(enabled && cols >= digits + 8) digits + 3 else 0
+}
+
 private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<String>): Viewport = {
   val cols = pane.width
   val bodyRows = max(0, pane.height - 1)
   val top = clamp(view.top, max(0, view.row - max(1, bodyRows) + 1), view.row)
-  val digits = max(2, length("#{view.lines.size()}"))
-  val gutter = if((view.numbering || view.relative) && cols >= digits + 8) digits + 3 else 0
+  val gutter = gutterWidth(view.lines.size(), cols, view.numbering || view.relative)
   val room = cols - gutter
   val line = if(view.row < view.lines.size()) view.lines[view.row] else ""
   val cell = cellOf(line, view.col, max(1, view.tabstop))
@@ -466,10 +470,10 @@ def render(view: View, width: Int, height: Int): Frame = {
   finishFrame(view, placement, p, pane.width, pane.height + 1, out)
 }
 
-def renderPair(active: View, passive: View, width: Int, height: Int, vertical: Boolean, activeFirst: Boolean): Frame = {
-  if((vertical && width < 50) || (!vertical && height < 10)) return render(active, width, height)
-  val cols = max(1, width)
-  val rows = max(1, height)
+def fitsPair(width: Int, height: Int, vertical: Boolean): Boolean =
+  if(vertical) width >= 50 else height >= 10
+
+def panePair(cols: Int, rows: Int, vertical: Boolean): (Pane, Pane) = {
   // One separator cell between columns. In a stack the upper status bar
   // separates the two views; odd spare rows go to the lower pane.
   val first = Pane {
@@ -483,6 +487,14 @@ def renderPair(active: View, passive: View, width: Int, height: Int, vertical: B
     width = if(vertical) cols - first.width - 1 else cols
     height = if(vertical) rows - 1 else rows - 1 - first.height
   }
+  (first, second)
+}
+
+def renderPair(active: View, passive: View, width: Int, height: Int, vertical: Boolean, activeFirst: Boolean): Frame = {
+  if(!fitsPair(width, height, vertical)) return render(active, width, height)
+  val cols = max(1, width)
+  val rows = max(1, height)
+  val (first, second) = panePair(cols, rows, vertical)
   val out = Array#fromList([csi + "?25l"])
   val p = palette(active.theme, active.mode)
   val q = palette(passive.theme, passive.mode)

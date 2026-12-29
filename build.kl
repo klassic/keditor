@@ -1,0 +1,137 @@
+// From a checkout: klassic build.kl [--test] [--package] [--target NAME]
+import std.archive.{ArchiveEntry, archiveFile, packZip, packTar}
+import std.bytes.{writeBytes}
+import std.compress.{gzip}
+import std.env.{getOrElse}
+import std.json.{decode}
+import std.list.{sort}
+import std.result.{attempt, fail}
+
+val compiler = getOrElse("KLASSIC", "klassic")
+val targets = ["windows-x86_64", "linux-x86_64", "linux-aarch64", "macos-aarch64"]
+record Package { program: String }
+record Output { path: String; name: String; executable: Boolean }
+
+def capture(program: String, arguments: List<String>): String = {
+  val result = Process#run(program, arguments)
+  if(result.exitCode != 0) fail("#{program} exited with #{result.exitCode}\n" + result.stdout + result.stderr)
+  result.stdout
+}
+
+def run(program: String, arguments: List<String>): Unit = {
+  println("+ " + program + " " + join(arguments, " "))
+  print(capture(program, arguments))
+}
+
+def host(): String = {
+  if(getOrElse("OS", "") == "Windows_NT") return "windows-x86_64"
+  val os = trim(capture("uname", ["-s"]))
+  val arch = trim(capture("uname", ["-m"]))
+  if(os == "Darwin" && arch == "arm64") return "macos-aarch64"
+  if(os == "Linux" && ["arm64", "aarch64"].contains(arch)) return "linux-aarch64"
+  if(os == "Linux" && arch == "x86_64") return "linux-x86_64"
+  fail("Unsupported host: #{os} #{arch}")
+}
+
+def bundle(files: Array<Output>, target: String): Unit = {
+  val entries: Array<ArchiveEntry> = Array#empty()
+  foreach(f in files) {
+    val mode = if(f.executable) "rwxr-xr-x" else "rw-r--r--"
+    entries.push(archiveFile("ke/" + f.name, FileInput#all(f.path), permissions = mode))
+  }
+  val zip = startsWith(target, "windows")
+  val name = "build/ke-" + target + (if(zip) ".zip" else ".tar.gz")
+  println("Packing #{entries.size()} files into " + name)
+  writeBytes(name, if(zip) packZip(entries.toList()) else gzip(packTar(entries.toList())))
+}
+
+def build(): Unit = {
+  val argv = Array#fromList(args())
+  val local = host()
+  mutable target = local
+  mutable tests = false
+  mutable archive = false
+  mutable requireMono = false
+  mutable i = 0
+  while(i < argv.size()) {
+    val arg = argv[i]
+    i += 1
+    if(arg == "--test") tests = true
+    else if(arg == "--package") archive = true
+    else if(arg == "--require-mono") requireMono = true
+    else if(arg == "--target" && i < argv.size()) { target = argv[i]; i += 1 }
+    else if(arg == "--help") {
+      println("klassic build.kl [--test] [--package] [--require-mono] [--target NAME]")
+      println("Targets: " + join(targets, ", "))
+      return ()
+    } else fail("Unknown or incomplete option: " + arg)
+  }
+  if(!targets.contains(target)) fail("Unknown target: " + target)
+  if(tests && target != local) fail("Tests must run on the host")
+  val prefix = if(target == local) "" else "build/" + target + "/"
+  val windows = startsWith(target, "windows")
+  val ext = if(windows) ".exe" else ""
+  val flags = ["--deny-warnings", "--target", target, "build"]
+  val files: Array<Output> = Array#empty()
+  def include(name: String): Unit = { files.push(Output { path = name; name; executable = false }) }
+  def compile(source: String, dir: String, name: String, gui: Boolean): Unit = {
+    val path = prefix + dir + name + ext
+    run(compiler, flags + (if(gui && windows) ["--windowed"] else []) + [source, "-o", path])
+    files.push(Output { path; name = (if(dir == "build/") "" else dir) + name + ext; executable = true })
+  }
+
+  val api = capture(compiler, ["doc", "--brief", "std.gui"])
+  val mono = contains(api, "def drawMonoText(") && contains(api, "def monoTextWidth(")
+  if(requireMono && !mono) fail("Release builds need std.gui with drawMonoText and monoTextWidth")
+  Dir#mkdirs(prefix + "build")
+  Dir#mkdirs(prefix + "plugins")
+  compile("src/main.kl", "build/", "ke", false)
+  compile(if(mono) "tools/gke_mono.kl" else "src/gke.kl", "build/", "gke", true)
+
+  foreach(name in ["transform", "hygiene"]) {
+    val base = "plugins/" + name
+    compile(base + ".kl", "plugins/", name, false)
+    include(base + ".kplugin")
+    include(base + ".kl")
+  }
+  foreach(name in sort(Dir#list("plugins"))) {
+    val folder = "plugins/" + name + "/"
+    val manifest = folder + name + ".kplugin"
+    if(!Dir#isDirectory(folder) || !Dir#isFile(manifest)) continue
+    include(manifest)
+    val meta: Package = decode(FileInput#all(manifest))
+    if(meta.program == "") continue
+    if(meta.program != "run") fail("Expected a local run binary in " + manifest)
+    Dir#mkdirs(prefix + folder)
+    compile(folder + "main.kl", folder, "run", false)
+    include(folder + "main.kl")
+    val sample = folder + "example." + (if(name == "markdown") "md" else name)
+    if(Dir#isFile(sample)) include(sample)
+  }
+  if(tests) {
+    run(compiler, ["fmt", "--check", "build.kl", "src", "tools/gke_mono.kl", "plugins", "examples", "tests"])
+    run(compiler, ["--deny-warnings", "test", "src"])
+    foreach(name in ["plugin_test", "desktop_test"]) {
+      val test = "build/" + name + ext
+      run(compiler, flags + ["tests/" + name + ".kl", "-o", test])
+      if(name == "plugin_test") run(test, ["--run"])
+      else if(startsWith(local, "linux") && getOrElse("DISPLAY", "") == "" && getOrElse("WAYLAND_DISPLAY", "") == "")
+        run("xvfb-run", ["-a", test])
+      else run(test, [])
+    }
+  }
+  if(archive) {
+    foreach(f in ["README.md", "NOTICE", "examples/ke.conf", "examples/timetable.kl",
+      "plugins/README.md", "plugins/FORMATS.md", "src/plugin_api.kl",
+      "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",
+      "docs/completion.png", "docs/symbols.png", "docs/formats.png", "docs/gke.png"]) include(f)
+    foreach(f in sort(Dir#list("src"))) if(startsWith(f, "format_") && endsWith(f, ".kl")) include("src/" + f)
+    bundle(files, target)
+  }
+  println("Built ke and gke for " + target)
+}
+
+attempt(() => build()) match {
+  case Ok(_) => ()
+  case Err(err) => { printlnError(err); Process#exit(1) }
+}

@@ -1,0 +1,77 @@
+// Run with a real std.gui window on Windows/macOS, or GTK under Xvfb.
+import std.gui.{step, pressAt, dragAt, pressKey, dropFiles, setWindowSize, close, scriptDialogs, isOpen}
+import std.file.{write, readAll, temporaryDirectory}
+import std.gui.{isEnabled, click}
+import std.dir.{deleteTree}
+import std.test.{assertEquals}
+import desktop.{createDesktop}
+import desktop_grid.{columnAt, originX, originY}
+import document
+import commands
+import edit.{visual, mode}
+import keys.{failed}
+
+val folder = temporaryDirectory("keditor gui ")
+val file = folder + "/テスト.json"
+val otherFile = folder + "/words.kl"
+{
+  write(file, "{\"a\":1}\n")
+  write(otherFile, "println(1)\n")
+  configure("examples/ke.conf")
+  openDocument(file)
+  val app = createDesktop()
+  {
+    def send(key: String): Unit = {
+      pressKey(app.paper, key)
+      step(false)
+      if(failed) __fail(status)
+    }
+    step(false)
+    foreach((cmd, item) in app.actions) if(cmd == "Minify") {
+      assert(isEnabled(item))
+      click(item)
+      step(false)
+      assertEquals(status, "No changes")
+    }
+    send("F3")
+    assertEquals(fileText(), "{\n  \"a\": 1\n}\n")
+    assertEquals(readAll(file), "{\"a\":1}\n")
+    send("Ctrl+S")
+    assertEquals(readAll(file), fileText())
+    assert(!dirty())
+    send("F4")
+    assertEquals(panelTitle, "Outline")
+    send("Enter")
+    assertEquals(row, 1)
+    dropFiles(app.win, [otherFile])
+    step(false)
+    assertEquals(active, 1)
+    foreach((cmd, item) in app.actions) if(cmd == "Format") assert(!isEnabled(item))
+    send("Shift+O")
+    foreach(key in ["P", "R", "I", "Tab", "Escape"]) send(key)
+    assertEquals(lines[0], "println")
+    send("U")
+    assertEquals(fileText(), "println(1)\n")
+    scriptDialogs(Some("東京"))
+    send("Ctrl+Shift+I")
+    assert(startsWith(fileText(), "東京"))
+    send("U")
+    assertEquals(columnAt("\t駅a", 5, 4), 1)
+    assertEquals(columnAt("\t駅a", 6, 4), 2)
+    setWindowSize(app.win, 810, 490)
+    step(false)
+    dragAt(app.paper, originX + 52, originY + 4, originX + 92, originY + 4)
+    step(false)
+    assert(visual())
+    send("Escape")
+    pressAt(app.paper, 42, 16)
+    step(false)
+    assertEquals(active, 0)
+    assertEquals(mode, "NORMAL")
+    send("Ctrl+Tab")
+    assertEquals(active, 1)
+    send("Ctrl+Shift+W")
+    assertEquals(bufferCount(), 1)
+  } cleanup if(isOpen(app.win)) close(app.win)
+} cleanup deleteTree(folder)
+println("GUI input, formatting, saving, outline, completion, IME dialog, drag and tabs passed")

@@ -1,0 +1,316 @@
+module desktop
+
+import std.gui.{Widget, MouseEvent, KeyEvent, window, menu, menuItem, menuSeparator, toolbar, button, separator, canvas, canvasSize, clear, drawText, drawIcon, fillRect, fillOval, setText, setTheme, setAccent, setAccessibleName, openFiles, saveFile, confirmDanger, setClipboard, clipboard, onMouse, onKey, onClose, onResize, onFilesDropped, shortcut, focus, show, close, isOpen}
+import std.math.{clamp, min, max}
+import std.gui.{setEnabled}
+import std.path.{basename}
+import std.unicode.{cutToWidth}
+import std.result.{attempt}
+import desktop_grid
+import session.{editorFrame}
+import screen.{gutterWidth, Pane, fitsPair, panePair}
+import motion.{Pos}
+import document
+import commands
+import keys.{feed, resetInput, failed, prompt}
+import desktop_input.{inputString}
+import edit.{mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
+
+record Desktop { win: Widget; paper: Widget; face: CodeFont?; actions: Array<(String, Widget)> }
+
+private mutable zoom = 12
+private mutable grid = gridSize(1000, 600, 11)
+private mutable tabsFrom = 0
+private mutable tabCount = 0
+private mutable tabWidth = 178
+private mutable dragging = false
+private mutable title = ""
+private mutable currentTheme = ""
+
+private def labelFor(i: Int): String = {
+  val name = bufferPath(i)
+  if(name == "") "Untitled #{i + 1}" else basename(replaceAll(name, "\\", "/"))
+}
+
+private def tabs(paper: Widget, light: Boolean): Unit = {
+  val strip = if(light) "#E3E9F1" else "#10141C"
+  val muted = if(light) "#58687F" else "#96A7BF"
+  val text = if(light) "#14213B" else "#E6ECF4"
+  fillRect(paper, 0, 0, grid.width, originY - 4, strip)
+  tabCount = min(bufferCount(), max(1, (grid.width - 40) / 178))
+  tabWidth = min(178, max(1, (grid.width - 40) / tabCount))
+  tabsFrom = clamp(tabsFrom, max(0, active - tabCount + 1), min(active, bufferCount() - tabCount))
+  foreach(n in range(0, tabCount)) {
+    val i = tabsFrom + n
+    val x = n * tabWidth
+    val selected = active == i
+    if(selected) {
+      fillRect(paper, x, 0, tabWidth, originY, surface(light))
+      fillRect(paper, x, 0, tabWidth, 2, accent(light))
+    }
+    drawIcon(paper, "file", x + 10, 11, 16, if(selected) accent(light) else muted)
+    drawText(paper, x + 32, 9, cutToWidth(labelFor(i), max(1, (tabWidth - 59) / 9), "…"), 10, if(selected) text else muted, selected)
+    if(bufferDirty(i)) fillOval(paper, x + tabWidth - 19, 15, 8, 8, accent(light))
+    else drawIcon(paper, "close", x + tabWidth - 23, 11, 16, muted)
+  }
+  drawIcon(paper, "add", tabWidth * tabCount + 10, 10, 18, muted)
+}
+
+private def redraw(app: Desktop): Unit = {
+  if(!isOpen(app.win)) return ()
+  if(!running) return close(app.win)
+  val light = theme == "light"
+  if(theme != currentTheme) {
+    currentTheme = theme
+    setTheme(if(light) "light" else "dark")
+    setAccent(accent(light))
+  }
+  val next = (if(dirty()) "* " else "") + labelFor(active) + "  —  keditor"
+  if(title != next) { title = next; setText(app.win, title) }
+  val available = filetypeCommands()
+  foreach((name, item) in app.actions) setEnabled(item, available.contains(name))
+  val (width, height) = canvasSize(app.paper)
+  if(width < 10 || height < 10) return ()
+  grid = gridSize(width, height, zoom, app.face)
+  clear(app.paper, surface(light))
+  tabs(app.paper, light)
+  paintFrame(app.paper, grid, editorFrame(grid.cols, grid.rows), light, app.face)
+}
+
+private def interact(app: Desktop, work: () => Unit): Unit = {
+  failed = false
+  status = ""
+  attempt(work) match {
+    case Ok(_) => ()
+    case Err(message) => { failed = true; status = message }
+  }
+  if(isOpen(app.win) && running) focus(app.paper)
+  redraw(app)
+}
+
+private def command(app: Desktop, cmd: String): Unit = interact(app, () => {
+  val range = visual() && filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype"
+  if(!range) resetInput()
+  execute(if(range) "'<,'>" + cmd else cmd)
+  if(range) resetInput()
+})
+
+private def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
+  resetInput()
+  foreach(item in files) {
+    val name = filePath(item)
+    if(Dir#isDirectory(name)) explore(name) else openDocument(name)
+  }
+})
+
+private def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
+  resetInput()
+  if(!saveAs && path != "") saveDocument(path, false, false)
+  else saveFile(app.win, [], if(path == "") "" else labelFor(active)) match {
+    case None => ()
+    case Some(name) => {
+      val target = filePath(name)
+      val replace = Dir#isFile(target) && findBuffer(target) != active
+      if(readOnly) __fail("Read-only mode")
+      if(!replace || confirmDanger(app.win, "Replace this file?", target, "Replace"))
+        saveDocument(target, replace, true)
+    }
+  }
+})
+
+private def closeTab(app: Desktop): Unit = {
+  if(!dirty() || confirmDanger(app.win, "Discard the changes to " + labelFor(active) + "?", "The changes have not been saved.", "Discard"))
+    command(app, "bd!")
+}
+
+private def requestClose(app: Desktop): Unit = {
+  val unsaved = range(0, bufferCount()).filter((i) => bufferDirty(i)).map((i) => labelFor(i))
+  if(unsaved.isEmpty() || confirmDanger(app.win, "Discard all unsaved changes?", join(unsaved, "\n"), "Discard and close"))
+    close(app.win)
+  else focus(app.paper)
+}
+
+private def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
+  if(!visual()) resetInput()
+  val span = if(visual()) selection() else rowSpan(row, row)
+  operate("y", span)
+  val clip = registers[""]
+  setClipboard(clip.text + (if(clip.kind == "line") "\n" else ""))
+  if(cut) {
+    if(clip.kind == "block") mode = "V-BLOCK"
+    operate("d", span)
+  }
+  resetInput()
+})
+
+private def pasteText(app: Desktop): Unit = interact(app, () => {
+  val text = clipboard()
+  if(contains(text, "\u0000")) __fail("Cannot paste NUL")
+  if(text != "") feed("paste:" + text)
+})
+
+private def keyPressed(app: Desktop, event: KeyEvent): Unit = {
+  val key = keyName(event)
+  if(key == "ctrl-v" && (inserting() || prompt != "")) return pasteText(app)
+  if(key == "ctrl-c" && visual()) return copyText(app, false)
+  if(key == "ctrl-o" && mode == "NORMAL" && prompt == "") return loadFiles(app, openFiles(app.win))
+  if(key == "ctrl-s" && path == "" && prompt == "") return saveCurrent(app, true)
+  if(length(event.text) > 1 && !event.ctrl) foreach(ch in event.text) feed(ch)
+  else if(key != "") feed(key)
+  redraw(app)
+}
+
+private def resizeText(app: Desktop, delta: Int): Unit = {
+  zoom = if(delta == 0) 12 else clamp(zoom + delta, 9, 22)
+  redraw(app)
+}
+
+private def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
+  if(other == null || !fitsPair(grid.cols, grid.rows, vertical))
+    return Pane { x = 0; y = 0; width = grid.cols; height = grid.rows - 1 }
+  val (first, second) = panePair(grid.cols, grid.rows, vertical)
+  val inFirst = if(vertical) cx < second.x else cy < second.y
+  if(press && inFirst != activeFirst) { resetInput(); focusOther() }
+  if(activeFirst) first else second
+}
+
+private def pointAt(app: Desktop, event: MouseEvent): Unit = {
+  if(event.action == "release") { dragging = false; return () }
+  if(event.action == "wheel") {
+    if(event.ctrl) return resizeText(app, event.wheel)
+    if(!panel.isEmpty()) panelRow = clamp(panelRow - 3 * event.wheel, 0, panel.size() - 1)
+    else {
+      val height = max(1, hitPane(0, 0, false).height - 1)
+      top = clamp(top - 3 * event.wheel, 0, max(0, lines.size() - height))
+      position(Pos { row = clamp(row, top, min(lines.size() - 1, top + height - 1)); col }, inserting())
+    }
+    return redraw(app)
+  }
+  val press = event.action == "press" && event.button == "left"
+  if(!press && !(event.action == "drag" && dragging)) return ()
+  if(press) {
+    dragging = false
+    focus(app.paper)
+    if(event.y < originY) {
+      val tab = max(0, event.x) / tabWidth
+      if(tab < tabCount) {
+        command(app, "b #{tabsFrom + tab + 1}")
+        if(event.x % tabWidth >= tabWidth - 28) closeTab(app)
+      } else if(event.x < tabWidth * tabCount + 40) command(app, "enew")
+      return ()
+    }
+  }
+  val cx = (event.x - originX) / grid.stepX
+  val cy = (event.y - originY) / grid.stepY
+  if(!panel.isEmpty()) {
+    panelRow = clamp(panelTop + cy, 0, panel.size() - 1)
+    if(event.clicks >= 2) feed("enter")
+    return redraw(app)
+  }
+  if(press && cy >= grid.rows - 1) return ()
+  val pane = hitPane(cx, cy, press)
+  if(press && cy >= pane.y + pane.height - 1) return redraw(app)
+  val gutter = gutterWidth(lines.size(), pane.width, numbering || relative)
+  val target = clamp(top + cy - pane.y, 0, lines.size() - 1)
+  val dest = Pos { row = target; col = columnAt(lines[target], left + cx - pane.x - gutter, tabstop) }
+  if(press) {
+    val keepInsert = inserting()
+    resetInput()
+    if(event.shift) visualMode("VISUAL")
+    position(dest, keepInsert)
+    if(cx - pane.x < gutter) visualMode("V-LINE")
+    else if(event.clicks >= 2) { feed("v"); feed("i"); feed("w") }
+    else if(keepInsert && !event.shift) feed("i")
+    dragging = true
+  } else {
+    if(!visual()) {
+      val from = here()
+      resetInput()
+      position(from)
+      visualMode("VISUAL")
+    }
+    position(dest)
+  }
+  redraw(app)
+}
+
+def createDesktop(face: CodeFont? = null): Desktop = {
+  setTheme(if(theme == "light") "light" else "dark")
+  val win = window("keditor", 1060, 710).padding(0).spacing(0)
+  val file = menu(win, "File")
+  val editing = menu(win, "Edit")
+  val view = menu(win, "View")
+  val plugins = menu(win, "Plugins")
+  val help = menu(win, "Help")
+  val bar = toolbar(win)
+  val paper = canvas(win, 300, 180).grow()
+  val app = Desktop { win; paper; face; actions = Array#empty() }
+  setAccessibleName(paper, "keditor text editor")
+  menuItem(file, "New buffer", () => command(app, "enew"), "Ctrl+Shift+N").icon("new")
+  menuItem(file, "Open…", () => loadFiles(app, openFiles(win)), "Ctrl+Shift+O").icon("open")
+  menuItem(file, "Open folder browser", () => command(app, "Ex")).icon("folder")
+  menuSeparator(file)
+  menuItem(file, "Save", () => saveCurrent(app, false), "Ctrl+S").icon("save")
+  menuItem(file, "Save as…", () => saveCurrent(app, true), "Ctrl+Shift+S")
+  menuItem(file, "Save all", () => command(app, "wa"))
+  menuItem(file, "Close buffer", () => closeTab(app), "Ctrl+Shift+W")
+  menuSeparator(file)
+  menuItem(file, "Quit", () => requestClose(app))
+  menuItem(editing, "Undo", () => command(app, "undo"), "Ctrl+Z").icon("undo")
+  menuItem(editing, "Redo", () => command(app, "redo"), "Ctrl+Shift+Z").icon("redo")
+  menuSeparator(editing)
+  menuItem(editing, "Cut", () => copyText(app, true), "Ctrl+Shift+X").icon("cut")
+  menuItem(editing, "Copy", () => copyText(app, false), "Ctrl+Shift+C").icon("copy")
+  menuItem(editing, "Paste", () => pasteText(app), "Ctrl+Shift+V").icon("paste")
+  menuItem(editing, "Insert text with IME…", () => interact(app, () => {
+    val value = inputString(win)
+    if(value != "") feed("paste:" + value)
+  }), "Ctrl+Shift+I")
+  menuItem(editing, "Select all", () => interact(app, () => { resetInput(); foreach(k in "ggVG") feed(k) }))
+  menuItem(editing, "Find", () => interact(app, () => { resetInput(); feed("/") }), "Ctrl+Shift+F").icon("search")
+  menuItem(view, "Buffers", () => command(app, "ls"))
+  menuItem(view, "Split right", () => command(app, "vs"))
+  menuItem(view, "Split below", () => command(app, "sp"))
+  menuItem(view, "Other pane", () => command(app, "wincmd"))
+  menuItem(view, "Single pane", () => command(app, "only"))
+  menuSeparator(view)
+  menuItem(view, "Zoom in", () => resizeText(app, 1), "Ctrl++")
+  menuItem(view, "Zoom out", () => resizeText(app, -1), "Ctrl+-")
+  menuItem(view, "Reset zoom", () => resizeText(app, 0), "Ctrl+0")
+  menuItem(view, "Light theme", () => command(app, "set theme=light"))
+  menuItem(view, "Dark theme", () => command(app, "set theme=dark"))
+  foreach(cmd in ["Filetype", "Check", "Format", "Comment", "Outline", "Minify", "ToJson", "ToYaml", "ToCsv", "ToTsv", "CloseTag", "Task", "Example"]) {
+    app.actions.push((cmd, menuItem(plugins, cmd, () => command(app, cmd))))
+  }
+  menuSeparator(plugins)
+  menuItem(plugins, "Loaded plugins", () => command(app, "plugins"))
+  menuItem(plugins, "Reload", () => command(app, "reload"))
+  menuItem(help, "Keyboard guide", () => command(app, "help"), "F1")
+  button(bar, "", () => command(app, "enew")).icon("new").tooltip("New buffer")
+  button(bar, "", () => loadFiles(app, openFiles(win))).icon("open").tooltip("Open files")
+  button(bar, "", () => saveCurrent(app, false)).icon("save").tooltip("Save   Ctrl+S")
+  separator(bar)
+  button(bar, "", () => command(app, "undo")).icon("undo").tooltip("Undo   u")
+  button(bar, "", () => command(app, "redo")).icon("redo").tooltip("Redo   Ctrl+R")
+  button(bar, "", () => interact(app, () => { resetInput(); feed("/") })).icon("search").tooltip("Find   /")
+  separator(bar)
+  app.actions.push(("Check", button(bar, "Check", () => command(app, "Check")).icon("check")))
+  app.actions.push(("Format", button(bar, "Format", () => command(app, "Format")).icon("align-left")))
+  app.actions.push(("Outline", button(bar, "Outline", () => command(app, "Outline")).icon("list")))
+  separator(bar)
+  button(bar, "Split", () => command(app, if(other == null) "vs" else "only")).tooltip("Toggle split view")
+  button(bar, "Help", () => command(app, "help")).tooltip("F1")
+  shortcut(win, "Tab", () => { feed("tab"); redraw(app) })
+  shortcut(win, "Shift+Tab", () => { feed("shift-tab"); redraw(app) })
+  shortcut(win, "Ctrl+Tab", () => command(app, "bn"))
+  shortcut(win, "Ctrl+Shift+Tab", () => command(app, "bp"))
+  onKey(paper, (e) => keyPressed(app, e))
+  onMouse(paper, (e) => pointAt(app, e))
+  onResize(paper, (w, h) => redraw(app))
+  onFilesDropped(win, (paths) => loadFiles(app, paths))
+  onClose(win, () => requestClose(app))
+  show(win)
+  focus(paper)
+  redraw(app)
+  app
+}

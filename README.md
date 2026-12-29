@@ -1,12 +1,50 @@
 # keditor
 
-**keditor** は Vim キーバインドで使える Klassic 製の端末テキストエディタです。起動コマンドは `ke` です。編集、キーの解釈、画面描画、ファイル管理、プラグインのホストとサンプルをすべて Klassic で実装しています。ビルドした実行ファイルは単体で動きます。
+**keditor** は Vim キーバインドで使える Klassic 製のテキストエディタです。端末版は `ke`、GUI 版は `gke` で起動します。編集、補完、画面分割、ファイル管理、プラグインを両方で共有しています。一括ビルドと配布アーカイブの作成も Klassic で実装しています。
 
 ![Windows Terminal で日本語を含む Klassic のコードを行選択している画面](docs/visual.png)
 
-## すぐに使う
+## インストール
 
-[最新版のリリース](https://github.com/klassic/keditor/releases/latest) から、お使いの環境に合うファイルをダウンロードしてください。v0.1.0 にはエディタ本体、transform と hygiene、設定例、サンプルコードが入っています。新しい形式別プラグインは [main のビルド](#ソースからビルド) で使えます。
+**Linux x64 / ARM64・macOS Apple Silicon**
+
+```sh
+curl -fsSL https://github.com/klassic/keditor/releases/latest/download/install.sh | sh
+```
+
+**Windows x64 の PowerShell**
+
+```powershell
+irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | iex
+```
+
+[シェルスクリプト](install.sh) と [PowerShell スクリプト](install.ps1) はリリースの SHA-256 を照合し、ログイン中のユーザーに `ke` と `gke`、53本の形式別プラグインと2本の汎用プラグインをインストールします。コンパイラや管理者権限は不要です。Linux で GUI を使う場合は GTK 3 とディスプレイが必要です。
+
+- Linux と macOS では `~/.local/share/keditor` に本体を置き、`~/.local/bin` に起動スクリプトを作ります。必要に応じて bash・zsh・sh の設定に PATH を追記します。現在の端末では `~/.local/bin/ke` でも起動できます。
+- Windows では `%LOCALAPPDATA%\Programs\keditor` 以下に展開し、ユーザーの PATH と `KEDITOR_HOME` を設定します。
+- インストール前に `KEDITOR_PREFIX` で配置先の親ディレクトリを指定できます。`KEDITOR_NO_PATH=1` はシェル設定やユーザー環境変数の永続的な変更を止めます。
+
+インストール後は `ke notes.txt` または `gke notes.txt` で起動します。同梱プラグインが有効になり、`.kl` の保存時には hygiene が行末の空白を取り除きます。`--clean` で既定の読み込みを止められます。`KE_CONFIG`、`--config`、`--plugin`、`--plugin-dir` を指定した場合は自分で指定した設定が優先されます。
+
+## GUI 版
+
+![gke で Klassic のコードを開き、入力した pri に対する候補を表示](docs/gke.png)
+
+同じファイルと設定を `ke` と `gke` で使えます。GUI でも `i` で挿入、Esc で通常モード、`:w` で保存します。開きたいファイルをウィンドウにドロップすることもできます。
+
+| 操作 | GUI での使い方 |
+| --- | --- |
+| 開く、保存 | Ctrl-Shift-O、Ctrl-S、別名保存は Ctrl-Shift-S |
+| バッファの切り替え | タブをクリック、Ctrl-Tab / Ctrl-Shift-Tab |
+| 選択 | マウスでドラッグ、ダブルクリックで単語、行番号をクリックして行選択 |
+| クリップボード | Ctrl-Shift-C / X / V。通常モードの Ctrl-V は Vim の矩形選択です |
+| 日本語の入力 | Ctrl-Shift-I で OS の入力欄を開き、IME で変換を確定して挿入できます。キャンバスへの直接入力は OS と入力方式に依存します |
+| 文字サイズ | Ctrl とマウスホイール、または View メニュー。Ctrl-0 で初期値 |
+| プラグイン | Plugins メニューとツールバーから、現在のファイルに対応する操作を選べます |
+
+## 手動で展開して使う
+
+[最新版のリリース](https://github.com/klassic/keditor/releases/latest) から環境に合うファイルをダウンロードしてください。手動で展開した場合は例のようにプラグインのパスを設定します。
 
 | 環境 | ダウンロード |
 | --- | --- |
@@ -114,7 +152,7 @@ map f8 Prefix //
 [plugins/](plugins/FORMATS.md) に形式ごとのフォルダがあります。リポジトリのルートで本体とプラグインを一括ビルドし、JSON のサンプルを開いてみましょう。Windows では `./build/ke` を `.\build\ke.exe` に読み替えてください。
 
 ```sh
-python tools/build.py
+klassic build.kl
 ./build/ke --config examples/ke.conf plugins/json/example.json
 ```
 
@@ -139,10 +177,22 @@ klassic build
 
 実行ファイルは Windows では `build/ke.exe`、Linux / macOS では `build/ke` に作られます。サンプルをすぐに試すなら、`klassic run -- examples/timetable.kl` でビルドと起動をまとめて行えます。
 
-[付属のプラグイン](plugins/README.md#サンプルを試す) も `klassic build` で個別にビルドできます。本体とプラグインを一括でビルドする場合は、Python 3.10 以降で `python tools/build.py` を実行します。スクリプトで使うコンパイラは環境変数 `KLASSIC` で指定できます。
+**GUI と全プラグインもまとめてビルド**するには、リポジトリのルートで `klassic build.kl` を実行します。[build.kl](build.kl) が `plugins/名前/名前.kplugin` を読み、実行ファイルを持つプラグインを同じフォルダにビルドします。[個別ビルドの例](plugins/README.md#サンプルを試す) もあります。コンパイラを PATH に置かない場合は環境変数 `KLASSIC` に絶対パスを指定してください。
 
 ```sh
-python tools/build.py --test --package
+klassic build.kl
+./build/gke --config examples/ke.conf plugins/json/example.json
+```
+
+v0.15.0 では GUI の標準フォントを文字ごとに計測して配置します。配布版は [Klassic の等幅フォント対応](https://github.com/klassic/klassic/pull/975) を含むコンパイラでビルドしています。`build.kl` は `std.gui.drawMonoText` と `monoTextWidth` が使えるとき、自動で等幅フォントを選びます。`--require-mono` を指定すると、両方が揃っていない環境ではビルドを中止します。
+
+### テストと配布ファイルの作成
+
+`--test` は Klassic の単体テスト、プラグインの結合テスト、GUI 操作テストを実行します。Linux のヘッドレス環境では GTK 3 と `xvfb-run` が必要です。`--package` は `std.archive` と `std.compress` を使って ZIP または tar.gz を作ります。CI で端末や CLI を外から操作する追加テストにだけ Python を使っています。
+
+```sh
+klassic build.kl --test --package
+klassic build.kl --target linux-aarch64 --package
 klassic test src
 klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 ```
@@ -153,7 +203,8 @@ klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 
 | ファイル | 役割 |
 | --- | --- |
-| [main.kl](src/main.kl) | 引数、端末モードの復元、イベントループ、ペイン |
+| [main.kl](src/main.kl) と [session.kl](src/session.kl) | 端末モードの復元、引数、エディタの起動、ペイン |
+| [desktop.kl](src/desktop.kl) と [desktop_grid.kl](src/desktop_grid.kl) | GUI のメニュー、タブ、マウス操作、文字の描画 |
 | [keys.kl](src/keys.kl) | モード、回数指定、演算子、マクロ、ドットリピート |
 | [completion.kl](src/completion.kl) と [omni.kl](src/omni.kl) | 単語候補、Klassic の言語サーバーとの通信、型を使った補完 |
 | [edit.kl](src/edit.kl) と [motion.kl](src/motion.kl) | 文字・行・矩形の編集、移動とテキストオブジェクト |
