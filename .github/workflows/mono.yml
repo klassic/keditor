@@ -30,3 +30,22 @@ jobs:
           ./build/canvas_test
           klassic --deny-warnings build tools/mono_test.kl -o build/mono_test
           ./build/mono_test
+      - name: Launch the packaged editor with both panes and the plugins
+        run: |
+          klassic build.kl --require-mono --package
+          tar -xzf build/ke-macos-aarch64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ke"
+          ./gke --config examples/ke.conf plugins/json/example.json --keys '<F3>:vs plugins/yaml/example.yaml<CR><F3>' &
+          editor=$!
+          sleep 5
+          if ! kill -0 "$editor" 2>/dev/null; then
+            wait "$editor"
+            exit 1
+          fi
+          kill "$editor"
+          wait "$editor" || test "$?" = 143
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ke-macos-aarch64-mono
+          path: build/ke-macos-aarch64.tar.gz
+          if-no-files-found: error
