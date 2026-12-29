@@ -108,17 +108,18 @@ map f8 Prefix //
 
 ## ソースからビルド
 
-Klassic 本体に追加した [withRawTerminal と一括貼り付け](https://github.com/klassic/klassic/pull/958) が必要です。CI と同じコンパイラを Rust の Cargo でインストールする例です。
+ビルドに必要なのは **Klassic v0.15.0 以降**です。[公式リリース](https://github.com/klassic/klassic/releases/latest) の `klassic` を PATH に通してください。端末入力に使う `withRawTerminal` は [v0.15.0](https://github.com/klassic/klassic/releases/tag/v0.15.0) で追加されました。
 
 ```sh
-cargo install --locked --git https://github.com/klassic/klassic --rev a24bf71a779d8c3277988a4e79a565bc762ffb09 klassic
+klassic --version
 git clone https://github.com/klassic/keditor.git
 cd keditor
 klassic build
-klassic run -- examples/timetable.kl
 ```
 
-プラグインも含めてビルドするには Python 3.10 以降で `python tools/build.py` を実行します。実行ファイルは Windows では `build/ke.exe`、Unix では `build/ke` にできます。コンパイラを直接指定する場合は環境変数 `KLASSIC` を設定します。
+実行ファイルは Windows では `build/ke.exe`、Linux / macOS では `build/ke` に作られます。サンプルをすぐに試すなら、`klassic run -- examples/timetable.kl` でビルドと起動をまとめて行えます。
+
+[付属のプラグイン](plugins/README.md#サンプルを試す) も `klassic build` で個別にビルドできます。本体とプラグインを一括でビルドする場合は、Python 3.10 以降で `python tools/build.py` を実行します。スクリプトで使うコンパイラは環境変数 `KLASSIC` で指定できます。
 
 ```sh
 python tools/build.py --test --package
