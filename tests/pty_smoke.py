@@ -1,4 +1,4 @@
-"""Run with python3 tests/pty_smoke.py build/ke on Linux (including WSL)."""
+"""Run with python3 tests/pty_smoke.py build/ke on Linux, WSL or macOS."""
 
 import fcntl
 import os
@@ -14,6 +14,22 @@ import time
 
 
 CSI = b"\x1b["
+
+
+def check_restored(master, slave, before):
+    after = termios.tcgetattr(slave)
+    # XNU sets PENDIN when ICANON is re-enabled. It clears on the next
+    # input. Check that transition and then compare the entire termios.
+    if sys.platform == "darwin" and after != before:
+        pending = before.copy()
+        pending[3] |= termios.PENDIN
+        assert after == pending, ("unexpected terminal settings", before, after)
+        probe = b"ready\n"
+        os.write(master, probe)
+        assert select.select([slave], [], [], 2)[0], "restored terminal did not deliver a line"
+        assert os.read(slave, 128) == probe
+        after = termios.tcgetattr(slave)
+    assert after == before, ("terminal settings were not restored", before, after)
 
 
 def exercise(binary, path, save):
@@ -83,7 +99,7 @@ def exercise(binary, path, save):
         wait_for("exit", lambda: child.poll() is not None)
         assert child.returncode == 0, child.returncode
         assert CSI + b"?2004l" in output
-        assert termios.tcgetattr(slave) == before, "terminal settings were not restored"
+        check_restored(master, slave, before)
         assert path.read_bytes() == expected, path.read_bytes()
     except Exception:
         print(f"Last output from ke: {output[-640:]!r}", file=sys.stderr)
