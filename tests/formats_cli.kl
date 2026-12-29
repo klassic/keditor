@@ -1,0 +1,160 @@
+module formats_cli
+
+import cli_support.{checkCase, ke, plugins}
+import std.file.{write, readAll}
+import std.json.{decode, Json}
+import std.list.{distinct, sort}
+import std.test.{assertEquals}
+
+record Spec { patterns: List<String>; actions: Map<String, String>? }
+record Package { name: String; commands: List<String>; filetype: Spec }
+
+private def edit(name: String, text: String, commands: List<String>, error: String = ""): String = {
+  write(name, text)
+  mutable argv = ["--plugin-dir", plugins, name]
+  foreach(cmd in commands) argv += if(startsWith(cmd, "@")) ["--keys", cmd.drop(1)] else ["-c", cmd]
+  val result = ke(argv, error)
+  // No command in this suite asks to save the input.
+  assertEquals(readAll(name), text)
+  result
+}
+
+private def json(text: String): Json = decode(text)
+
+private def packages(): Unit = {
+  val found: Array<String> = Array#empty()
+  foreach(dir in Dir#list(plugins)) {
+    val path = plugins + "/" + dir
+    if(!Dir#isDirectory(path)) continue
+    foreach(file in Dir#list(path)) {
+      if(!endsWith(file, ".kplugin")) continue
+      val manifest = path + "/" + file
+      val pkg: Package = decode(readAll(manifest))
+      assertEquals(dir, pkg.name)
+      assertEquals(file, dir + ".kplugin")
+      found.push(dir)
+      if(!pkg.commands.isEmpty()) {
+        val samples = Dir#list(path).filter((f) => startsWith(f, "example."))
+        assertEquals(samples.size(), 1)
+        val sample = path + "/" + samples.head()
+        val actions = pkg.filetype.actions ?? %[]
+        assertEquals(sort(distinct(actions.values())), sort(pkg.commands))
+        assertEquals(ke(["--plugin", manifest, sample, "-c", "Check"]), readAll(sample))
+      } else {
+        // Outline needs a matching filetype, even for a file with no symbols.
+        val name = replaceAll(pkg.filetype.patterns.head(), "*", "example")
+        ke(["--plugin-dir", path, name, "-c", "Outline"])
+        ()
+      }
+    }
+  }
+  foreach(dir in ["json", "yaml", "html", "xml", "conf", "env", "toml", "csv", "markdown"]) assert(found.toList().contains(dir))
+}
+
+private def jsonTokens(): Unit = {
+  val data = """{"b":1.2300,"a":9e+03,"a":"a \" b", "nested":[{},true,null]}"""
+  val expected = replaceAll(data, ", \"nested\"", ",\"nested\"")
+  assertEquals(edit("a.JSON", data, ["Format", "Minify"]), expected)
+  assertEquals(edit("a.json", data, ["Format", "undo"]), data)
+  assertEquals(edit("a.txt", "a\r\n" + data + "\r\nb", ["2JsonMinify"]), "a\r\n" + expected + "\r\nb")
+  assertEquals(edit("a.json", "{}", ["Check", "q"]), "{}")
+  edit("a.json", "{\"x\":}", ["Format"], "Plugin error: json")
+  edit("a.json", "{\"x\":1}", ["unload json", "Format"], "Unknown command")
+  assertEquals(edit("a.json", "[ 1 ]", ["reload json", "Minify"]), "[1]")
+}
+
+private def jsonLines(): Unit = {
+  val data = "{/* comment */ \"url\":\"https://example.org/a//b\", // note\n \"a\":[1,],}"
+  assertEquals(json(edit("tsconfig.json", data, ["ToJson"])), json("""{"url":"https://example.org/a//b","a":[1]}"""))
+  edit("a.jsonc", "{\"x\":1/*", ["Check"], "Unclosed block")
+  assertEquals(json(edit("a.ndjson", "{\"x\":1}\n{\"x\":2}", ["ToJson"])), json("""[{"x":1},{"x":2}]"""))
+  edit("a.jsonl", "1\n{\"bad\"", ["Check"], "Record 2")
+  ()
+}
+
+private def conversions(): Unit = {
+  assertEquals(json(edit("a.yml", "route: [東京, 上野]\nok: true", ["Format", "ToJson"])), json("""{"route":["東京","上野"],"ok":true}"""))
+  assertEquals(json(edit("a.yaml", "a: 1\n---\na: 2", ["ToJson"])), json("""[{"a":1},{"a":2}]"""))
+  assert(contains(edit("a.json", "{\"place\":\"東京\"}", ["ToYaml"]), "東京"))
+  edit("a.yaml", "a: 1 # keep", ["Format"], "Preserving YAML")
+  edit("a.yaml", "x: [a, b", ["Check"], "Plugin error: yaml")
+  val toml = "[pkg]\nname=\"a=b\" # keep"
+  assertEquals(edit("a.toml", toml, ["Format"]), "[pkg]\nname = \"a=b\" # keep")
+  assertEquals(json(edit("a.toml", toml, ["ToJson"])), json("""{"pkg":{"name":"a=b"}}"""))
+}
+
+private def configuration(): Unit = {
+  val text = "# comment\nexport KEY = \"not_a_secret=#\"\nEMPTY="
+  assertEquals(edit(".env.local", text, ["Format"]), replaceAll(text, " = ", "="))
+  assertEquals(edit(".env", text, ["Example"]), "export KEY=\nEMPTY=")
+  val err = edit(".env", "KEY=secret_value\nKEY=2", ["Check"], "line 2")
+  assert(!contains(err, "secret_value"))
+  edit("prod.env", "KEY=\"unclosed", ["Check"], "Unclosed quote")
+  edit(".env", "bad-name=1", ["Check"], "Invalid variable")
+  val keys = "iTOKEN=hiddenMarker<Esc>:bn<CR>ihidden<C-n><C-y><Esc>"
+  assertEquals(ke(["--plugin-dir", plugins, ".env.production", "a.txt", "--keys", keys]), "hidden\n")
+  assertEquals(edit(".conf", "[s]\nport=80 # note", ["Format"]), "[s]\nport = 80 # note")
+  assertEquals(edit("a.conf", "server {\n listen 80;\n}", ["Format"]), "server {\n listen 80;\n}")
+  edit("a.conf", "server {", ["Check"], "Missing closing brace")
+  val server = "server { # example\nlisten [::]:80;\nreturn 200 \"#}\";\nroot ${prefix}/www;\n}"
+  assertEquals(edit("nginx.conf", server, ["Format"]), replaceAll(replaceAll(server, "\n", "\n    "), "\n    }", "\n}"))
+  edit("nginx.conf", "server {\nlisten 80\n}", ["Check"], "Missing semicolon")
+  assertEquals(edit("a.ini", "[a]\nx=1\n[b]\nx=2", ["Format"]), "[a]\nx = 1\n[b]\nx = 2")
+  edit("a.ini", "a=1\na=2", ["Check"], "Duplicate")
+  assertEquals(edit("a.properties", "key\\:a = a=b", ["Format"]), "key\\:a=a=b")
+}
+
+private def markup(): Unit = {
+  val xml = """<?xml version="1.0"?><r><!-- 日本 --><x a="a>b">Tom &amp; Sue</x><y><![CDATA[a < b]]></y></r>"""
+  val result = edit("a.xml", xml, ["Format"])
+  assert(contains(result, "\n  <!-- 日本 -->\n"))
+  assertEquals(join(split(result, "\n").map((s) => trim(s)), ""), xml)
+  assertEquals(edit("a.xml", result, ["Format"]), result)
+  edit("a.xml", "<x></y>", ["Check"], "Plugin error: xml")
+  edit("a.svg", "<doc/>", ["Check"], "svg root")
+  val html = "<DIV><p>A <b>x</b> word</p><script>if (a < b) x++;</script></DIV>"
+  val formatted = edit("a.htm", html, ["Format"])
+  assert(contains(formatted, "<p>A <b>x</b> word</p>"))
+  assert(contains(formatted, "<script>if (a < b) x++;</script>"))
+  val mixed = """<p>İstanbul</p><SCRIPT>const x = "</scriptable>";</SCRIPT>"""
+  assertEquals(edit("mixed.html", mixed, ["Check"]), mixed)
+  assertEquals(edit("a.html", "<br><img src='a>b'>", ["Check"]), "<br><img src='a>b'>")
+  edit("a.html", "<main><div></main>", ["Check"], "Unexpected")
+  assertEquals(edit("a.html", "<main><span>東京\n</main>", ["CloseTag"]), "<main><span>東京</span>\n</main>")
+}
+
+private def tables(): Unit = {
+  val data = "a,b,c\n1,\"two, 2\",\"He said \"\"yes\"\"\"\n2,\"line\nbreak\","
+  assertEquals(edit("a.csv", data, ["ToTsv", "TsvToCsv"]), data)
+  val rows: List<Json> = decode(edit("a.csv", data, ["ToJson"]))
+  assertEquals(rows.tail().head(), json("""{"a":"2","b":"line\nbreak","c":""}"""))
+  assertEquals(edit("a.tsv", "name\tx\n日本\t\"a,b\"", ["ToCsv"]), "name,x\n日本,\"a,b\"")
+  edit("a.csv", "a,b\n1", ["Check"], "Record 2")
+  edit("a.csv", "a,b\n1,\"two", ["Check"], "Unclosed quote")
+  edit("a.csv", "a,a\n1,2", ["ToJson"], "unique")
+  ()
+}
+
+private def context(): Unit = {
+  val keys = "ialpha<Esc>:Comment<CR>:bn<CR>ibeta<Esc>:Comment<CR>"
+  assertEquals(ke(["--plugin-dir", plugins, "x.py", "y.js", "--keys", keys]), "// beta\n")
+  assertEquals(edit("x.html", "  body\naside", ["@ggVj:Comment<CR>"]), "  <!-- body -->\n<!-- aside -->")
+  assertEquals(edit("x.css", "  color: blue;", ["Comment", "Comment"]), "  color: blue;")
+  assertEquals(edit("x.py", "def a():\n  pass\ndef b():", ["@:Outline<CR>j<CR>A!<Esc>"]), "def a():\n  pass\ndef b():!")
+  assertEquals(edit("x.html", "", ["@iarti<Tab><Esc>"]), "article")
+  assertEquals(edit("x.md", "- [ ] one\n- [ ] two", ["@j:Task<CR>"]), "- [ ] one\n- [x] two")
+  edit("x.md", "~~~sh\nls", ["Check"], "line 1")
+  edit("x.unknown", "", ["Format"], "Unknown command")
+  ()
+}
+
+def checkFormats(): Unit = {
+  checkCase("load every format separately", packages)
+  checkCase("JSON number spelling, selection, undo and EOL", jsonTokens)
+  checkCase("JSONC and JSON lines", jsonLines)
+  checkCase("YAML and TOML", conversions)
+  checkCase("dotenv privacy and configuration syntax", configuration)
+  checkCase("lossless markup and nesting", markup)
+  checkCase("table quoting and shape", tables)
+  checkCase("filetype and selection changes", context)
+}

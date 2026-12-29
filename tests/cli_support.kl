@@ -1,0 +1,46 @@
+module cli_support
+
+import std.dir.{deleteTree}
+import std.env.{getOrElse}
+import std.file.{temporaryDirectory}
+import std.process.{startProcess}
+import std.result.{fail}
+
+// A worker gets its own empty working directory. This also lets us exercise
+// relative paths and an unavailable compiler without changing the parent.
+val root = getOrElse("KEDITOR_TEST_ROOT", Dir#current())
+val plugins = root + "/plugins"
+val suffix = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+val binary = root + "/build/ke" + suffix
+mutable passedCases = 0
+
+def checkCase(name: String, test: () => Unit, offline: Boolean = false): Unit = {
+  if(args().isEmpty()) {
+    val dir = temporaryDirectory("ke cli ")
+    {
+      mutable vars = %["KEDITOR_TEST_ROOT": root]
+      if(offline) vars = Map#put(vars, "KLASSIC", dir + "/missing")
+      val worker = startProcess(root + "/build/cli_test" + suffix, ["--case", name], directory = dir, environment = vars)
+      worker.closeInput()
+      // Tests are silent on success. Errors go to the parent's stderr.
+      val status = worker.waitWithin(60000L)
+      if(status.isNone()) { worker.kill(); worker.wait() }
+      val output = worker.readAll()
+      if(status.isNone()) fail("Timed out: " + name)
+      if(status.getOrElse(-1) != 0) fail("Failed: " + name + "\n" + output)
+      passedCases += 1
+    } cleanup deleteTree(dir)
+  } else if(args() == ["--case", name]) {
+    assert(hasEnv("KEDITOR_TEST_ROOT") && Dir#current() != root)
+    test()
+    passedCases += 1
+  }
+}
+
+def ke(arguments: List<String>, error: String = ""): String = {
+  val result = Process#run(binary, ["--clean", "--headless"] + arguments)
+  if(error == "") {
+    if(result.exitCode == 0 && result.stderr == "") return result.stdout
+  } else if(result.exitCode == 1 && result.stdout == "" && contains(result.stderr, error)) return result.stderr
+  fail("ke #{arguments} exited #{result.exitCode}, expected error '#{error}'\nstdout: #{result.stdout}\nstderr: #{result.stderr}")
+}

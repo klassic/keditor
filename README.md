@@ -188,7 +188,10 @@ v0.15.0 では GUI の標準フォントを文字ごとに計測して配置し�
 
 ### テストと配布ファイルの作成
 
-`--test` は Klassic の単体テスト、プラグインの結合テスト、GUI 操作テストを実行します。Linux のヘッドレス環境では GTK 3 と `xvfb-run` が必要です。`--package` は `std.archive` と `std.compress` を使って ZIP または tar.gz を作ります。CI で端末や CLI を外から操作する追加テストにだけ Python を使っています。
+ビルド、テスト、配布ファイルの作成はすべて Klassic で実行できます。Python は不要です。
+
+- `--test` は単体テストに続いて、全形式のプラグイン、CLI、端末、GUI を実際に動かします。端末のテストには Windows の非表示コンソール、Linux / macOS の擬似端末を使います。Linux でのテストには glibc と GTK 3 が必要です。画面のない環境では `xvfb-run` も用意してください。
+- `--package` は `std.archive` と `std.compress` を使って ZIP または tar.gz を作ります。
 
 ```sh
 klassic build.kl --test --package

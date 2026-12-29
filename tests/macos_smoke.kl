@@ -1,0 +1,32 @@
+import pty_smoke.{Pty, runPty}
+
+extern "/usr/lib/libSystem.B.dylib" def openpty(master: Long, slave: Long, name: Long, mode: Long, size: Long): Int
+extern "/usr/lib/libSystem.B.dylib" def ttyname(fd: Int): String
+extern "/usr/lib/libSystem.B.dylib" def symlink(target: String, link: String): Int
+extern "/usr/lib/libSystem.B.dylib" def open(path: String, flags: Int): Int
+extern "/usr/lib/libSystem.B.dylib" def dup2(fd: Int, target: Int): Int
+extern "/usr/lib/libSystem.B.dylib" def close(fd: Int): Int
+extern "/usr/lib/libSystem.B.dylib" def execl(path: String, arg0: String, ..., clean: String, file: String, end: Long): Int
+extern "/usr/lib/libSystem.B.dylib" def ioctl(fd: Int, request: Long, ..., data: Long): Int
+extern "/usr/lib/libSystem.B.dylib" def poll(fds: Long, count: Int, timeout: Int): Int
+extern "/usr/lib/libSystem.B.dylib" def read(fd: Int, bytes: Long, size: Long): Long
+extern "/usr/lib/libSystem.B.dylib" def sendBytes(fd: Int, text: String, size: Long): Long = "write"
+extern "/usr/lib/libSystem.B.dylib" def calloc(count: Long, size: Long): Long
+extern "/usr/lib/libSystem.B.dylib" def free(bytes: Long): Unit
+
+runPty(Pty {
+  mac = true
+  pair = (master, slave, size) => openpty(master, slave, 0L, 0L, size)
+  ttyname
+  symlink
+  open = (path) => open(path, 2)
+  dup2
+  close
+  exec = (editor, file) => execl(editor, editor, "--clean", file, 0L)
+  ioctl = (fd, request, data) => ioctl(fd, request, data)
+  poll = (fds) => poll(fds, 1, 50)
+  read
+  send = (fd, text) => sendBytes(fd, text, long(String#byteLength(text)))
+  allocate = (bytes) => calloc(1L, bytes)
+  free
+})

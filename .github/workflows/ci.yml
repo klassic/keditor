@@ -19,21 +19,6 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y libgtk-3-0 xvfb xauth
       - run: klassic build.kl --test --package
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Drive the CLI and native terminal
-        shell: bash
-        run: |
-          exe=build/ke
-          smoke=pty_smoke
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            exe=build/ke.exe
-            smoke=windows_smoke
-          fi
-          python tests/editor_cli.py "$exe"
-          python tests/formats_cli.py "$exe"
-          python tests/"$smoke".py "$exe"
       - uses: actions/upload-artifact@v4
         with:
           name: ke-${{ runner.os }}-${{ runner.arch }}

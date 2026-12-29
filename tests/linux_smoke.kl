@@ -1,0 +1,32 @@
+import pty_smoke.{Pty, runPty}
+
+extern "libutil.so.1" def openpty(master: Long, slave: Long, name: Long, mode: Long, size: Long): Int
+extern "libc.so.6" def ttyname(fd: Int): String
+extern "libc.so.6" def symlink(target: String, link: String): Int
+extern "libc.so.6" def open(path: String, flags: Int): Int
+extern "libc.so.6" def dup2(fd: Int, target: Int): Int
+extern "libc.so.6" def close(fd: Int): Int
+extern "libc.so.6" def execl(path: String, arg0: String, ..., clean: String, file: String, end: Long): Int
+extern "libc.so.6" def ioctl(fd: Int, request: Long, ..., data: Long): Int
+extern "libc.so.6" def poll(fds: Long, count: Int, timeout: Int): Int
+extern "libc.so.6" def read(fd: Int, bytes: Long, size: Long): Long
+extern "libc.so.6" def sendBytes(fd: Int, text: String, size: Long): Long = "write"
+extern "libc.so.6" def calloc(count: Long, size: Long): Long
+extern "libc.so.6" def free(bytes: Long): Unit
+
+runPty(Pty {
+  mac = false
+  pair = (master, slave, size) => openpty(master, slave, 0L, 0L, size)
+  ttyname
+  symlink
+  open = (path) => open(path, 2)
+  dup2
+  close
+  exec = (editor, file) => execl(editor, editor, "--clean", file, 0L)
+  ioctl = (fd, request, data) => ioctl(fd, request, data)
+  poll = (fds) => poll(fds, 1, 50)
+  read
+  send = (fd, text) => sendBytes(fd, text, long(String#byteLength(text)))
+  allocate = (bytes) => calloc(1L, bytes)
+  free
+})

@@ -1,0 +1,173 @@
+module pty_smoke
+
+import std.dir.{deleteTree}
+import std.file.{temporaryDirectory, readAll, write}
+import std.process.{startProcess}
+import std.result.{fail}
+import std.test.{assertEquals}
+import terminal_support.{checkLink}
+
+// Only the shared library names and the variadic calls are host specific.
+// Keep all scenarios and the terminal state checks in one place.
+record Pty {
+  mac: Boolean
+  pair: (Long, Long, Long) => Int
+  ttyname: (Int) => String
+  symlink: (String, String) => Int
+  open: (String) => Int
+  dup2: (Int, Int) => Int
+  close: (Int) => Int
+  exec: (String, String) => Int
+  ioctl: (Int, Long, Long) => Int
+  poll: (Long) => Int
+  read: (Int, Long, Long) => Long
+  send: (Int, String) => Long
+  allocate: (Long) => Long
+  free: (Long) => Unit
+}
+
+private val csi = "\u001b["
+private val path = "notes with spaces.txt"
+
+// A separate process connects its three streams to the slave, then replaces
+// itself with ke. The test runner never changes its own terminal settings.
+private def attach(api: Pty, device: String, editor: String): Unit = {
+  val fd = api.open(device)
+  assert(fd > 2)
+  foreach(i in [0, 1, 2]) assertEquals(api.dup2(fd, i), i)
+  api.close(fd)
+  api.exec(editor, path)
+  fail("Cannot start " + editor)
+}
+
+private def exercise(api: Pty, driver: String, editor: String, folder: String, save: Boolean): Unit = {
+  val file = folder + "/" + path
+  write(file, "seed\n")
+  // Two fds, winsize, one pollfd, termios, then a 64 KiB read buffer.
+  val memory = api.allocate(256L + 65536L + 1L)
+  assert(memory != 0L)
+  val window = memory + 16L
+  val events = memory + 24L
+  val settings = memory + 32L
+  val data = memory + 256L
+  __pokeWord(window, 16L | (72L << 16))
+  assertEquals(api.pair(memory, memory + 8L, window), 0)
+  val master = int(__peekWord(memory))
+  val slave = int(__peekWord(memory + 8L))
+  def modes(): List<Long> = {
+    // TIOCGETA on Darwin, TCGETS on Linux. Include every control character.
+    assertEquals(api.ioctl(slave, if(api.mac) 1078490131L else 21505L, settings), 0)
+    val words: Array<Long> = Array#empty()
+    mutable i = 0L
+    while(i < 128L) { words.push(__peekWord(settings + i)); i += 8L }
+    words.toList()
+  }
+  def ready(fd: Int): Boolean = {
+    __pokeWord(events, long(fd) | (1L << 32))
+    return api.poll(events) > 0 && (__peekByte(events + 6L) & 1) != 0
+  }
+  def readChunk(fd: Int): String = {
+    val count = api.read(fd, data, 65536L)
+    if(count <= 0L) fail("PTY closed unexpectedly")
+    __pokeByte(data + count, 0)
+    __stringAt(data)
+  }
+  def send(text: String): Unit = assertEquals(api.send(master, text), long(String#byteLength(text)))
+  {
+    val before = modes()
+    val env = %["TERM": "xterm-256color", "HOME": folder, "LANG": "C.UTF-8"]
+    val child = startProcess(driver, ["--slave", api.ttyname(slave), editor], directory = folder, environment = env, inheritEnvironment = false)
+    mutable output = ""
+    def waitFor(label: String, done: () => Boolean): Unit = {
+      val deadline = Time#nowMillis() + 8000L
+      while(!done()) {
+        if(ready(master)) output += readChunk(master)
+        else if(!child.isRunning() && !done()) fail("ke exited before " + label)
+        if(Time#nowMillis() > deadline) fail("Timed out waiting for " + label + "\n" + output)
+      }
+    }
+    def keys(text: String, marker: String): Unit = {
+      output = ""
+      send(text)
+      waitFor(marker, () => contains(output, marker))
+    }
+    {
+      waitFor("first frame", () => contains(output, "NORMAL") && contains(output, csi + "?25h"))
+      foreach(token in ["?1049h", "?2004h", "16;1H"]) assert(contains(output, csi + token))
+      modes()
+      // IXON, ICRNL, ICANON, ECHO, ISIG and IEXTEN must all be clear.
+      val inputFlags = __peekWord(settings)
+      val localFlags = if(api.mac) __peekWord(settings + 24L) else __peekWord(settings + 8L) >> 32
+      assert((inputFlags & (if(api.mac) 768L else 1280L)) == 0L)
+      assert((localFlags & (if(api.mac) 1416L else 32779L)) == 0L)
+      keys(csi + "11~", "QUICK HELP")
+      keys("q", "NORMAL")
+      keys("A se", "Ctrl-N/P")
+      keys("\u000e", "> seed")
+      keys("\u0019", "seed seed")
+      keys("\u001b", "NORMAL")
+      keys("u", "Undone")
+      keys("0", "1:1")
+      keys("i", "INSERT")
+      if(save) {
+        keys(csi + "200~日本😀\n  code" + csi + "201~", "codeseed")
+        keys(csi + "C!", "codes!eed")
+        keys("\u0003", "NORMAL")
+        send("\u0013")
+        waitFor("Ctrl-S save", () => readAll(file) == "日本😀\n  codes!eed\n")
+        __pokeWord(window, 20L | (48L << 16))
+        assertEquals(api.ioctl(slave, if(api.mac) 2148037735L else 21524L, window), 0)
+        keys("\u0016", "V-BLOCK")
+        waitFor("resized command row", () => contains(output, csi + "20;1H"))
+        keys("\u001b", "NORMAL")
+        keys("A?", "eed?")
+        keys("\u001b", "NORMAL")
+        keys(":wq\r", csi + "?1049l")
+      } else {
+        keys("unsaved", "unsavedseed")
+        keys("\u001b:q!\r", csi + "?1049l")
+      }
+      waitFor("exit", () => !child.isRunning())
+      assertEquals(child.wait(), 0)
+      assert(contains(output, csi + "?2004l"))
+      if(api.mac && modes() != before) {
+        // XNU may set PENDIN while restoring ICANON. Verify this is the
+        // only change, then supply a line and check all settings again.
+        val expected = Array#fromList(before)
+        expected[3] = expected[3] | 536870912L
+        assertEquals(modes(), expected.toList())
+        send("ready\n")
+        val deadline = Time#nowMillis() + 2000L
+        while(!ready(slave)) if(Time#nowMillis() >= deadline) fail("Canonical input was not restored")
+        assertEquals(readChunk(slave), "ready\n")
+      }
+      assertEquals(modes(), before)
+      assertEquals(readAll(file), if(save) "日本😀\n  codes!eed?\n" else "seed\n")
+    } cleanup {
+      if(child.isRunning()) { child.kill(); child.wait() }
+      child.close()
+    }
+  } cleanup {
+    api.close(slave)
+    api.close(master)
+    api.free(memory)
+  }
+}
+
+def runPty(api: Pty): Unit = {
+  if(!args().isEmpty()) {
+    val argv = Array#fromList(args())
+    assert(argv.size() == 3 && argv[0] == "--slave")
+    attach(api, argv[1], argv[2])
+    return ()
+  }
+  val folder = temporaryDirectory("ke pty ")
+  val editor = Dir#current() + "/build/ke"
+  val driver = Dir#current() + (if(api.mac) "/build/macos_smoke" else "/build/linux_smoke")
+  {
+    checkLink(editor, folder, (link, file) => { assertEquals(api.symlink(file, link), 0); true })
+    exercise(api, driver, editor, folder, true)
+    exercise(api, driver, editor, folder, false)
+  } cleanup deleteTree(folder)
+  println("PTY save, discard and terminal restoration passed")
+}

@@ -1,0 +1,23 @@
+module terminal_support
+
+import std.file.{fileInfo, readAll, write}
+import std.test.{assertEquals}
+
+// The terminal tests already bind the host OS, including its way of making
+// a symbolic link. Exercise the same write guard on all three systems.
+def checkLink(editor: String, folder: String, create: (String, String) => Boolean): Unit = {
+  val file = folder + "/real"
+  val link = folder + "/link"
+  write(file, "untouched")
+  if(!create(link, file)) {
+    println("Skipped symbolic link test: this account cannot create links")
+    return ()
+  }
+  val result = Process#run(editor, ["--clean", "--headless", link, "--keys", "iX<Esc>:w!<CR>"])
+  assertEquals(result.exitCode, 1)
+  assertEquals(result.stdout, "")
+  assert(contains(result.stderr, "link"))
+  val info = fileInfo(link, false)
+  assert(info != null && info.isLink)
+  assertEquals(readAll(file), "untouched")
+}

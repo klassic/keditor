@@ -1,0 +1,171 @@
+// Run from the checkout as build/cli_test after building both programs and the plugins.
+import cli_support
+import formats_cli.{checkFormats}
+import std.bytes.{writeBytes, readBytes}
+import std.file.{readAll, write, exists}
+import std.regex.{matchesAll}
+import std.test.{assertEquals}
+
+checkCase("product name", () => {
+  assert(matchesAll(ke(["--version"]), "keditor [0-9]+\\.[0-9]+\\.[0-9]+\\r?\\n"))
+  val help = split(ke(["--help"]), "\n")
+  assert(startsWith(help.head(), "keditor ") && startsWith(help.tail().head(), "ke ["))
+})
+
+checkCase("unicode filename and option terminator", () => {
+  val name = "-メモ 😀.txt"
+  val data = "日本😀\nabc\n"
+  assertEquals(ke(["--keys", "i日本😀<CR>abc<Esc><F1>Gq:wq<CR>iignored", "--", name]), data)
+  assertEquals(readAll(name), data)
+})
+
+checkCase("lossless round trips", () => {
+  foreach(data in ["", "\n", "x\n\n", "no newline", "a\r\nb\r\n", "a\r\nb", "a\nb\r\n", "\ufeff文\r\n字"]) {
+    write("plain.txt", data)
+    assertEquals(ke(["plain.txt", "-c", "w"]), data)
+    assertEquals(readAll("plain.txt"), data)
+  }
+})
+
+checkCase("word completion without a compiler", () => {
+  def complete(keys: String): String = ke(["new.kl", "--keys", keys])
+  assertEquals(complete("ipri<Tab><Esc>"), "println\n")
+  assertEquals(complete("ipri<C-n>(1)<Esc>"), "println(1)\n")
+  assertEquals(ke(["new.txt", "--keys", "ipri<C-n><C-y><Esc>"]), "pri\n")
+  assertEquals(complete("ipri<C-x><C-o>ze<Esc>"), "prize\n")
+  assertEquals(complete("ipri<C-n><C-e><Esc>"), "pri\n")
+  assertEquals(complete("ipri<CR>foo<Esc>"), "pri\nfoo\n")
+  assertEquals(ke(["new.kl", "-c", "set noac", "--keys", "ipri<C-p><Esc>"]), "private\n")
+  assertEquals(ke(["new.kl", "-c", "set noac", "--keys", "ip<C-n>ri<Tab><Esc>"]), "println\n")
+}, offline = true)
+
+checkCase("LSP completion of unsaved text and UTF-16 positions", () => {
+  val file = "駅 #1.kl"
+  val code = "record Stop { name: String; minutes: Int }\nval p = Stop { name = \"東京\"; minutes = 3 }\np."
+  def complete(source: String, keys: String, result: String): Unit = {
+    val insert = "i" + replaceAll(source, "\n", "<CR>") + "<C-x><C-o>" + keys + "<Esc>"
+    assertEquals(ke([file, "--keys", insert]), source + result + "\n")
+    assert(!exists(file))
+  }
+  complete(code, "na<Tab>", "name")
+  complete(code, "<C-n><CR>", "name")
+  complete("val s = \"東京😀\".toU", "<C-y>", "pperCase")
+  complete("val n = \"42\".", "toInt()", "toInt()")
+  complete("import std.un", "<Tab>", "icode")
+  complete("Map#ge", "<Tab>", "t")
+})
+
+checkCase("file format and undo", () => {
+  val edit = ["--keys", "ione<CR>two<Esc>", "-c", "set ff=dos noeol"]
+  assertEquals(ke(edit), "one\r\ntwo")
+  assertEquals(ke(edit + ["--keys", "uu"]), "one\ntwo\n")
+})
+
+checkCase("save all with independent history", () => {
+  write("first.txt", "one\n")
+  write("second.txt", "two\r\n")
+  val keys = "A!<Esc>:bn<CR>A?<Esc>:bp<CR>u<C-r>:b 2<CR>:wa<CR>:qa<CR>"
+  assertEquals(ke(["first.txt", "second.txt", "--keys", keys]), "two?\r\n")
+  assertEquals(readAll("first.txt"), "one!\n")
+  assertEquals(readAll("second.txt"), "two?\r\n")
+})
+
+checkCase("hidden changes", () => {
+  ke(["first", "second", "--keys", "iheld<Esc>:bn<CR>:q<CR>"], "changes")
+  ke(["first", "--keys", "iheld<Esc>:bd<CR>"], "Unsaved")
+  ke(["first", "--keys", "iheld<Esc>:qa!<CR>"])
+  assert(!exists("first"))
+})
+
+checkCase("saveas and range write", () => {
+  write("notes.txt", "A\nB\nC\n")
+  ke(["notes.txt", "-c", "2,3w excerpt.txt", "-c", "saveas copy.txt", "--keys", "ggA!<Esc>:wq<CR>"])
+  assertEquals(readAll("excerpt.txt"), "B\nC\n")
+  assertEquals(readAll("copy.txt"), "A!\nB\nC\n")
+  assertEquals(readAll("notes.txt"), "A\nB\nC\n")
+})
+
+checkCase("first error stops script", () => {
+  write("keep.txt", "keep me")
+  ke(["keep.txt", "--keys", "iX<Esc>:Missing<CR>:w<CR>"], "Unknown command")
+  ke(["keep.txt", "-c", "%s/notfound/oops/", "-c", "w"], "Pattern not found")
+  ke(["keep.txt", "-R", "--keys", "iX<Esc>:w<CR>"], "Read-only")
+  ke(["-c", "w keep.txt"], "File exists")
+  assertEquals(readAll("keep.txt"), "keep me")
+})
+
+checkCase("path aliases", () => {
+  write("other.txt", "original")
+  ke(["new.txt", "other.txt", "-c", "w! ./other.txt"], "another buffer")
+  assertEquals(readAll("other.txt"), "original")
+  assertEquals(ke(["other.txt", "./other.txt", "--keys", "A!<Esc>:bn<CR>"]), "original!")
+})
+
+checkCase("binary and invalid UTF-8", () => {
+  def reject(data: List<Byte>, reason: String): Unit = {
+    writeBytes("raw.txt", Array#fromList(data))
+    ke(["raw.txt", "-c", "w!"], reason)
+    assertEquals(readBytes("raw.txt").toList(), data)
+  }
+  reject([111BY, 110BY, 101BY, 0BY, 116BY, 119BY, 111BY], "Binary")
+  reject([255BY, 254BY], "UTF-8")
+})
+
+checkCase("search and range substitution", () => {
+  val keys = "ione 1<CR>two 2<CR>one 3<Esc>gg/two<CR>ciwsecond<Esc>"
+  assertEquals(ke(["--keys", keys, "-c", "2,3s/(\\w+) (\\d+)/\\2=\\1/"]), "one 1\n2=second\n3=one\n")
+})
+
+checkCase("visual transform and history", () => {
+  assertEquals(ke(["--plugin-dir", plugins, "--keys", "ihéllo λ<CR>next<Esc>gg0v4l<F6>u<C-r>"]), "HÉLLO λ\nnext\n")
+})
+
+checkCase("reload and unload", () => {
+  val keys = "iacme<Esc>:map f5 Prefix // <CR><F5>:reload transform<CR><F6>:unload transform<CR>oabc<Esc><F6>"
+  assertEquals(ke(["--plugin", plugins + "/transform.kplugin", "--keys", keys]), "// ACME\nabc\n")
+})
+
+checkCase("example configuration in visual mode", () => {
+  val config = readAll(root + "/examples/ke.conf")
+  write("ke.conf", replaceAll(config, "plugindir plugins", "plugindir " + plugins))
+  val keys = "ione<CR>two<CR>three<CR>four<Esc>ggVjj<F8>"
+  assertEquals(ke(["--config", "ke.conf", "--keys", keys]), "//one\n//two\n//three\nfour\n")
+  assertEquals(ke(["--config", "ke.conf", "--keys", keys + "u"]), "one\ntwo\nthree\nfour\n")
+})
+
+checkCase("commands close insert sessions", () => {
+  assertEquals(ke(["--keys", "iA", "-c", "enew", "--keys", "B<Esc>"]), "\n")
+  ke(["--keys", "iA", "-c", "enew", "--keys", "iB<Esc>:bd<CR>"], "Unsaved")
+  assertEquals(ke(["--keys", "i<b>title</b><Esc>"]), "<b>title</b>\n")
+})
+
+checkCase("explicit line ending normalization", () => {
+  val data = "one\r\ntwo\nthree\r\n"
+  write("mixed.txt", data)
+  assertEquals(ke(["mixed.txt", "-c", "set ff=dos"]), "one\r\ntwo\r\nthree\r\n")
+  assertEquals(ke(["mixed.txt", "-c", "set ff=unix"]), "one\ntwo\nthree\n")
+  assertEquals(ke(["mixed.txt", "-c", "set ff=dos", "--keys", "u"]), data)
+})
+
+checkCase("explorer", () => {
+  write("一.txt", "opened")
+  assertEquals(ke([".", "--keys", "j<CR>"]), "opened")
+})
+
+checkCase("pre-write hook and undo", () => {
+  def save(name: String, after: List<String>): String =
+    ke(["--plugin-dir", plugins, "--keys", "icode   <Esc>", "-c", "w " + name] + after)
+  assertEquals(save("new.kl", ["--keys", "u"]), "code   \n")
+  assertEquals(save("new.txt", []), "code   \n")
+  assertEquals(readAll("new.kl"), "code\n")
+  assertEquals(readAll("new.txt"), "code   \n")
+})
+
+checkCase("plugin failure aborts before save", () => {
+  ke(["--plugin-dir", plugins, "new.kl", "--keys", "iwork<Esc>:Prefix<CR>:w<CR>"], "Supply a prefix")
+  assert(!exists("new.kl"))
+})
+
+checkFormats()
+if(args().isEmpty()) println("#{passedCases} CLI and format tests passed")
+else assertEquals(passedCases, 1)

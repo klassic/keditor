@@ -1,0 +1,196 @@
+// Run as build/windows_smoke.exe. Only a hidden, private console receives keys.
+import std.dir.{deleteTree}
+import std.file.{write, readAll, temporaryDirectory}
+import std.result.{attempt, fail}
+import std.test.{assertEquals}
+import terminal_support.{checkLink}
+
+extern "kernel32.dll" def GetLastError(): Int
+extern "kernel32.dll" def GetStdHandle(id: Int): Long
+extern "kernel32.dll" def GetConsoleProcessList(ids: Long, count: Int): Int
+extern "kernel32.dll" def GetConsoleMode(handle: Long, flags: Long): Int
+extern "kernel32.dll" def GetConsoleScreenBufferInfo(handle: Long, info: Long): Int
+extern "kernel32.dll" def WriteConsoleInputW(handle: Long, events: Long, count: Int, written: Long): Int
+extern "kernel32.dll" def ReadConsoleOutputCharacterW(handle: Long, chars: Long, count: Int, start: Int, read: Long): Int
+extern "kernel32.dll" def CreateProcessW(app: Long, command: Long, process: Long, threadInfo: Long, inherit: Int, flags: Int, env: Long, cwd: Long, startup: Long, info: Long): Int
+extern "kernel32.dll" def WaitForSingleObject(handle: Long, timeout: Int): Int
+extern "kernel32.dll" def GetExitCodeProcess(handle: Long, code: Long): Int
+extern "kernel32.dll" def TerminateProcess(handle: Long, status: Int): Int
+extern "kernel32.dll" def CloseHandle(handle: Long): Int
+extern "kernel32.dll" def CreateSymbolicLinkW(link: Long, target: Long, flags: Int): UInt8
+extern "kernel32.dll" def MultiByteToWideChar(page: Int, flags: Int, text: String, size: Int, buffer: Long, units: Int): Int
+extern "kernel32.dll" def WideCharToMultiByte(page: Int, flags: Int, chars: Long, size: Int, buffer: Long, bytes: Int, fallback: Long, used: Long): Int
+extern "msvcrt.dll" def calloc(count: Long, size: Long): Long
+extern "msvcrt.dll" def free(p: Long): Unit
+
+def check(ok: Int): Unit = if(ok == 0) fail("Win32 error #{GetLastError()}")
+
+def memory(bytes: Int): Long = {
+  val ptr = calloc(long(bytes), 1L)
+  if(ptr == 0L) fail("Out of memory")
+  ptr
+}
+
+def wide(text: String): Long = {
+  val units = String#byteLength(text) + 1
+  val ptr = memory(units * 2)
+  check(MultiByteToWideChar(65001, 0, text, units - 1, ptr, units))
+  ptr
+}
+
+def symlink(link: String, target: String): Boolean = {
+  val name = wide(link)
+  val file = wide(target)
+  {
+    val ok = int(CreateSymbolicLinkW(name, file, 2))
+    if(ok == 0 && GetLastError() == 1314) return false
+    check(ok)
+    true
+  } cleanup { free(name); free(file) }
+}
+
+// STARTUPINFOW and PROCESS_INFORMATION on x64. STARTF_USESHOWWINDOW
+// with SW_HIDE keeps the private console out of the user's desktop.
+def launch(command: String, folder: String, separate: Boolean): Long = {
+  val startup = memory(104)
+  val info = memory(24)
+  val line = wide(command)
+  val cwd = wide(folder)
+  {
+    __pokeWord(startup, 104L)
+    __pokeWord(startup + 60L, 1L)
+    check(CreateProcessW(0L, line, 0L, 0L, 0, if(separate) 16 else 0, 0L, cwd, startup, info))
+    CloseHandle(__peekWord(info + 8L))
+    __peekWord(info)
+  } cleanup { free(cwd); free(line); free(info); free(startup) }
+}
+
+def closeChild(child: Long): Unit = {
+  if(WaitForSingleObject(child, 0) != 0) {
+    TerminateProcess(child, 1)
+    WaitForSingleObject(child, 3000)
+  }
+  CloseHandle(child)
+  ()
+}
+
+def waitForExit(child: Long, timeout: Int): Int = {
+  if(WaitForSingleObject(child, timeout) != 0) fail("Timed out waiting for process exit")
+  val code = memory(8)
+  { check(GetExitCodeProcess(child, code)); int(__peekWord(code)) } cleanup free(code)
+}
+
+def mode(handle: Long): Int = {
+  val flags = memory(8)
+  { check(GetConsoleMode(handle, flags)); int(__peekWord(flags)) } cleanup free(flags)
+}
+
+def screen(output: Long): String = {
+  val info = memory(32)
+  val count = memory(8)
+  {
+    check(GetConsoleScreenBufferInfo(output, info))
+    def word(offset: Long): Int = int(__peekWord(info + offset) & 65535L)
+    val top = word(12L)
+    val size = word(0L) * (word(16L) - top + 1)
+    val chars = memory(size * 2)
+    val text = memory(size * 4 + 1)
+    {
+      check(ReadConsoleOutputCharacterW(output, chars, size, top << 16, count))
+      check(WideCharToMultiByte(65001, 0, chars, int(__peekWord(count)), text, size * 4, 0L, 0L))
+      __stringAt(text)
+    } cleanup { free(chars); free(text) }
+  } cleanup { free(info); free(count) }
+}
+
+// KEY_EVENT_RECORD consists of down/up, repeat count, virtual key, scan
+// code, one UTF-16 unit and modifiers. Use NUL to request the right arrow.
+def keys(input: Long, text: String): Unit = {
+  val length = String#byteLength(text)
+  val units = memory(2 * length)
+  val events = memory(40 * length)
+  val written = memory(8)
+  {
+    val count = MultiByteToWideChar(65001, 0, text, length, units, length)
+    check(count)
+    mutable i = 0
+    while(i < count * 2) {
+      val at = units + long((i / 2) * 2)
+      val code = __peekByte(at) | (__peekByte(at + 1L) << 8)
+      val ctrl = [3, 14, 19, 25].contains(code)
+      val key = if(ctrl) code + 64 else if(code == 0) 39 else if(code == 13 || code == 27) code else 0
+      val event = events + 20L * long(i)
+      __pokeWord(event, if(i % 2 == 0) 4294967297L else 1L)
+      __pokeWord(event + 8L, 1L | (long(key) << 16) | (long(code) << 48))
+      if(ctrl) __pokeByte(event + 16L, 8)
+      i += 1
+    }
+    check(WriteConsoleInputW(input, events, count * 2, written))
+    assertEquals(int(__peekWord(written)), count * 2)
+  } cleanup { free(units); free(events); free(written) }
+}
+
+def exercise(editor: String): Unit = {
+  val ids = memory(8)
+  { assertEquals(GetConsoleProcessList(ids, 2), 1) } cleanup free(ids)
+  val input = GetStdHandle(-10)
+  val output = GetStdHandle(-11)
+  val before = (mode(input), mode(output))
+  val path = "notes with spaces.txt"
+  write(path, "seed\r\n")
+  val child = launch("\"#{editor}\" --clean \"#{path}\"", Dir#current(), false)
+  {
+    def waitFor(marker: String, absent: String = ""): Unit = {
+      val deadline = Time#nowMillis() + 8000L
+      while(true) {
+        val frame = screen(output)
+        if(contains(frame, marker) && (absent == "" || !contains(frame, absent))) return ()
+        if(WaitForSingleObject(child, 20) != 258 || Time#nowMillis() > deadline)
+          fail("Waiting for '#{marker}', screen: " + trim(frame))
+      }
+    }
+    waitFor("NORMAL")
+    assert((mode(input) & 7) == 0 && (mode(output) & 4) != 0)
+    keys(input, "A se")
+    waitFor("Ctrl-N/P")
+    keys(input, "\u000e")
+    waitFor("> seed")
+    keys(input, "\u0019")
+    waitFor("seed seed", "Ctrl-N/P")
+    keys(input, "\u001bu")
+    waitFor("Undone", "seed seed")
+    keys(input, "0i日本😀\rabc\u0000!")
+    waitFor("abcs!eed")
+    keys(input, "\u0003")
+    waitFor("NORMAL")
+    keys(input, "\u0013")
+    // Opening the file before replacement completes can block Windows saves.
+    waitFor("B written")
+    assertEquals(readAll(path), "日本😀\r\nabcs!eed\r\n")
+    keys(input, "A?\u001b:wq\r")
+    assertEquals(waitForExit(child, 8000), 0)
+    assertEquals((mode(input), mode(output)), before)
+    assertEquals(readAll(path), "日本😀\r\nabcs!eed?\r\n")
+  } cleanup closeChild(child)
+}
+
+if(args().isEmpty()) {
+  val folder = temporaryDirectory("ke console ")
+  val editor = Dir#current() + "\\build\\ke.exe"
+  val worker = Dir#current() + "\\build\\windows_smoke.exe"
+  {
+    checkLink(editor, folder, symlink)
+    val child = launch("\"#{worker}\" --worker \"#{editor}\"", folder, true)
+    {
+      val code = waitForExit(child, 45000)
+      if(code != 0) fail(readAll(folder + "/error.txt"))
+    } cleanup closeChild(child)
+  } cleanup deleteTree(folder)
+  println("Windows console input, CRLF save and mode restoration passed")
+} else {
+  assert(args().size() == 2 && args().head() == "--worker")
+  attempt(() => exercise(args().tail().head())) match {
+    case Ok(_) => ()
+    case Err(e) => { write("error.txt", e); Process#exit(1) }
+  }
+}
