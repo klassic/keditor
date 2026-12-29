@@ -1,4 +1,4 @@
-"""Build ke and its example plugins. Python is only needed for this helper."""
+"""Build keditor (ke) and its example plugins. Python is only needed for this helper."""
 import argparse
 import os
 from pathlib import Path

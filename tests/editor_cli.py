@@ -33,6 +33,12 @@ class EditorCLI(unittest.TestCase):
             self.assertEqual(proc.stdout, b"")
         return proc.stdout
 
+    def test_product_name_and_command(self):
+        self.assertRegex(self.ke("--version"), rb"^keditor \d+\.\d+\.\d+\r?\n$")
+        help_lines = self.ke("--help").splitlines()
+        self.assertTrue(help_lines[0].startswith(b"keditor "))
+        self.assertTrue(help_lines[1].startswith(b"ke ["))
+
     def test_unicode_filename_keys_and_terminator(self):
         name = "-メモ 😀.txt"
         keys = "i日本😀<CR>abc<Esc><F1>Gq:wq<CR>iignored"

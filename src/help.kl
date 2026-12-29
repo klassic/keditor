@@ -3,7 +3,7 @@ module help
 // The overlay uses the normal screen renderer. Leave room for a gutter
 // even on an 80-column terminal.
 def helpLines(): Array<String> = Array#fromList(split(trimRight("""
-ke    Klassic editor                                    QUICK HELP
+keditor                                                 QUICK HELP
 
       j/k  scroll    Ctrl-D/U  half page    gg/G  ends    q  close
 

@@ -1,4 +1,5 @@
 [package]
+# Klassic uses this field for the executable name of keditor.
 name = "ke"
 klassic = "0.14"
 directory = "src"

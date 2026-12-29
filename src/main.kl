@@ -113,11 +113,12 @@ def run(): Unit = {
     if(!options || !startsWith(arg, "-")) files.push(filePath(arg))
     else if(arg == "--") options = false
     else if(arg == "--help" || arg == "-h") {
+      println("keditor — a terminal text editor with Vim keybindings")
       println("ke [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
-      println("ke 0.1.0")
+      println("keditor 0.1.0")
       return ()
     } else if(arg == "--headless") batch = true
     else if(arg == "-R") readOnly = true
