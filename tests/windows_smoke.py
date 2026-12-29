@@ -65,7 +65,7 @@ def exercise(binary, folder):
         stdout = HANDLE(msvcrt.get_osfhandle(target.fileno()))
         before = mode(stdin), mode(stdout)
         child = subprocess.Popen(
-            [binary, path], stdin=source, stdout=target, stderr=target, cwd=folder, env=env
+            [binary, path.name], stdin=source, stdout=target, stderr=target, cwd=folder, env=env
         )
 
         def wait_for(label, ready):
@@ -95,7 +95,10 @@ def exercise(binary, folder):
             wait_for("Ctrl-C", lambda: "NORMAL" in screen(stdout))
             type_keys(stdin, "\x13")
             expected = "日本😀\r\nabcs!eed\r\n".encode()
-            wait_for("Ctrl-S save", lambda: path.read_bytes() == expected)
+            # Reading while the editor replaces the file can conflict with
+            # the Windows sharing mode. Wait for the completed write first.
+            wait_for("Ctrl-S save", lambda: "B written" in screen(stdout))
+            assert path.read_bytes() == expected
             type_keys(stdin, "A?\x1b:wq\r")
             assert child.wait(timeout=8) == 0
             assert (mode(stdin), mode(stdout)) == before, "console modes were not restored"
