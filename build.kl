@@ -1,13 +1,17 @@
 // From a checkout: klassic build.kl [--test] [--package] [--target NAME]
+import editor_version.{editorVersion}
+import std.regex.{regex}
 import std.archive.{ArchiveEntry, archiveFile, packZip, packTar}
 import std.bytes.{writeBytes}
 import std.compress.{gzip}
 import std.env.{getOrElse}
+import std.file.{replaceFile, setPermissions}
 import std.json.{decode}
 import std.list.{sort}
 import std.result.{attempt, fail}
 
 val compiler = getOrElse("KLASSIC", "klassic")
+val pico = "assets/pico/pico.png"
 val targets = ["windows-x86_64", "linux-x86_64", "linux-aarch64", "macos-aarch64"]
 record Package { program: String }
 record Output { path: String; name: String; executable: Boolean }
@@ -70,13 +74,31 @@ def build(): Unit = {
   if(tests && target != local) fail("Tests must run on the host")
   val prefix = if(target == local) "" else "build/" + target + "/"
   val windows = startsWith(target, "windows")
+  val mac = startsWith(target, "macos")
   val ext = if(windows) ".exe" else ""
   val flags = ["--deny-warnings", "--target", target, "build"]
   val files: Array<Output> = Array#empty()
   def include(name: String): Unit = { files.push(Output { path = name; name; executable = false }) }
   def compile(source: String, dir: String, name: String, gui: Boolean): Unit = {
     val path = prefix + dir + name + ext
-    run(compiler, flags + (if(gui && windows) ["--windowed"] else []) + [source, "-o", path])
+    val options = if(gui && (windows || mac)) ["--windowed", "--icon", pico] else []
+    run(compiler, flags + options + [source, "-o", path])
+    if(gui && mac) {
+      // The compiler emits a bundle. Keep the existing CLI entry point and
+      // exec the actual app so arguments, exit status and signals pass through.
+      val plist = path + ".app/Contents/Info.plist"
+      val versionKey = "<key>CFBundleShortVersionString</key>"
+      val field = regex(versionKey + "\\s*<string>[^<]+</string>")
+      val info = FileInput#all(plist)
+      if(!field.isIn(info)) fail("Missing version in " + plist)
+      replaceFile(plist, field.replace(info, (_) => versionKey + "\n  <string>#{editorVersion}</string>"))
+      foreach(item in ["Info.plist", "MacOS/gke", "Resources/icon.icns"]) {
+        val part = "gke.app/Contents/" + item
+        files.push(Output { path = prefix + dir + part; name = part; executable = item == "MacOS/gke" })
+      }
+      replaceFile(path, "#!/bin/sh\nexec \"$(dirname \"$0\")/gke.app/Contents/MacOS/gke\" \"$@\"\n")
+      if(target == local) setPermissions(path, "rwxr-xr-x")
+    }
     files.push(Output { path; name = (if(dir == "build/") "" else dir) + name + ext; executable = true })
   }
 
@@ -87,7 +109,7 @@ def build(): Unit = {
   Dir#mkdirs(prefix + "plugins")
   val console = if(windows) "windows" else if(startsWith(target, "macos")) "macos" else "linux"
   compile("tools/ke_" + console + ".kl", "build/", "ke", false)
-  val gui = if(!mono) "src/gke.kl" else if(windows) "tools/gke_windows.kl" else "tools/gke_mono.kl"
+  val gui = if(!mono) "src/gke.kl" else if(windows) "tools/gke_windows.kl" else if(mac) "tools/gke_mono.kl" else "tools/gke_linux.kl"
   compile(gui, "build/", "gke", true)
 
   foreach(name in ["transform", "hygiene", "desk"]) {
@@ -126,7 +148,7 @@ def build(): Unit = {
     }
   }
   if(archive) {
-    foreach(f in ["README.md", "README-ja.md", "NOTICE", "LICENSE-UNICODE.txt", "examples/ke.conf", "examples/timetable.kl",
+    foreach(f in [pico, "README.md", "README-ja.md", "NOTICE", "LICENSE-UNICODE.txt", "examples/ke.conf", "examples/timetable.kl",
       "plugins/README.md", "plugins/FORMATS.md", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_api.kl", "src/plugin_sdk.kl",
       "src/filetype.kl", "docs/screens/after/plugin-run.png",
       "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",

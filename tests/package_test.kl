@@ -1,12 +1,13 @@
 // Start the executables from the generated package in an isolated directory.
 import std.archive.{unpackInto, unpackZip, unpackTar}
-import std.bytes.{readBytes}
+import std.bytes.{readBytes, rawText}
 import std.compress.{gunzip}
 import std.file.{temporaryDirectory, readAll, write}
 import std.dir.{deleteTree}
 import std.process.{startProcess}
 import std.test.{assertEquals}
 import std.time.{nowMillis}
+import editor_version.{editorVersion}
 
 val dir = temporaryDirectory("ke install ")
 {
@@ -18,6 +19,15 @@ val dir = temporaryDirectory("ke install ")
   unpackInto(entries, dir)
   val home = dir + "/ke"
   val source = dir + "/日本語.txt"
+  assert(rawText(readBytes(home + "/assets/pico/pico.png")) == rawText(readBytes("assets/pico/pico.png")))
+  if(contains(name, "macos-")) {
+    val contents = home + "/gke.app/Contents/"
+    assert(Dir#isFile(contents + "MacOS/gke"))
+    val plist = readAll(contents + "Info.plist")
+    assert(contains(plist, "CFBundleIconFile"))
+    assert(contains(plist, "<key>CFBundleShortVersionString</key>\n  <string>#{editorVersion}</string>"))
+    assert(readBytes(contents + "Resources/icon.icns").size() > 0)
+  }
   foreach(f in ["README.md", "README-ja.md", "LICENSE-UNICODE.txt", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_sdk.kl"])
     assert(Dir#isFile(home + "/" + f))
   // Every local link in the plugin guides must also work offline.

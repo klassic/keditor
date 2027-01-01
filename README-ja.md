@@ -1,5 +1,7 @@
 # keditor
 
+<img src="assets/pico/pico.png" align="right" width="104" height="104" alt="Klassic のマスコット、Pico">
+
 | [English](README.md) | **日本語** |
 | :---: | :---: |
 
