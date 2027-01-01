@@ -19,7 +19,25 @@ export record CodeFont {
   measure: (String, Int, Boolean) => Int
   draw: (Widget, Int, Int, String, Int, String, Boolean) => Unit
 }
-mutable widths: Map<String, Int> = %[]
+export record Glyph { size: Int; width: Int }
+mutable widths: Map<String, Glyph> = %[]
+
+export def fitGlyph(ch: String, size: Int, bold: Boolean, space: Int): Glyph = {
+  val id = "#{size}/#{bold}/#{space}/" + ch
+  if(widths.containsKey(id)) return widths[id]
+  if(widths.size() > 1024) widths = %[]
+  // A fallback face can be wider than two fixed-pitch cells. Its
+  // hinted advance need not decrease at every step, so measure each fit.
+  mutable points = size
+  mutable pixels = textWidth(ch, points, bold)
+  while(pixels > space && points > 6) {
+    points -= 1
+    pixels = textWidth(ch, points, bold)
+  }
+  val glyph = Glyph { size = points; width = pixels }
+  widths = widths.put(id, glyph)
+  glyph
+}
 
 def advance(size: Int, face: CodeFont?): Int = {
   if(face == null) return max(1, size - 2)
@@ -161,11 +179,10 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
           draw(canvas, x, y + 2 + leading / 2, ch, grid.font, fg, bold)
         }
         else {
-          val id = "#{grid.font}/#{bold}/" + ch
-          if(widths.size() > 1024) widths = %[]
-          if(!widths.containsKey(id)) widths = widths.put(id, textWidth(ch, grid.font, bold))
-          val offset = (width * dx - widths[id]) / 2
-          drawText(canvas, x + offset, y + 1 + leading / 2, ch, grid.font, fg, bold)
+          val glyph = fitGlyph(ch, grid.font, bold, width * dx)
+          val offset = (width * dx - glyph.width) / 2
+          val top = y + 1 + leading / 2 + (grid.font - glyph.size) * 2 / 3
+          drawText(canvas, x + offset, top, ch, glyph.size, fg, bold)
         }
       }
       x += width * dx

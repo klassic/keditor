@@ -1,7 +1,7 @@
 // Wide glyphs must use a Japanese-capable face, even when Latin is a
 // single fixed-pitch run. The next character still starts on the grid.
-import std.gui.{window, canvas, show, close}
-import desktop_grid.{CodeFont, paintFrame, gridSize, columnAt, originX}
+import std.gui.{window, canvas, show, close, monoTextWidth, textWidth}
+import desktop_grid.{CodeFont, paintFrame, gridSize, columnAt, originX, fitGlyph}
 import screen.{Frame}
 import std.test.{assertEquals}
 
@@ -20,4 +20,13 @@ show(win)
   assertEquals(columnAt("A駅e\u0301\t🚃Z", 2, 4), 1)
   assertEquals(columnAt("A駅e\u0301\t🚃Z", 9, 4), 5)
   assertEquals(columnAt("A駅e\u0301\t🚃Z", 10, 4), 6)
+  foreach(size in range(9, 29)) {
+    val space = 2 * ((monoTextWidth("0000000000000000", size) + 8) / 16)
+    foreach(ch in ["駅", "雨", "東", "🚃"]) {
+      val glyph = fitGlyph(ch, size, false, space)
+      assertEquals(glyph.width, textWidth(ch, glyph.size))
+      assert(glyph.width <= space)
+      if(textWidth(ch, size) <= space) assertEquals(glyph.size, size)
+    }
+  }
 } cleanup close(win)
