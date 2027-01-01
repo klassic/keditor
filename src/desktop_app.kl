@@ -7,7 +7,7 @@ import desktop_grid.{CodeFont}
 import session.{startEditor, preferVim, rememberDesktop}
 import desktop_preferences.{loadSettings}
 
-export def launch(face: CodeFont? = null): Unit = attempt(() => startEditor("gke", () => { loadSettings(preferVim, rememberDesktop); createDesktop(face); run() })) match {
+export def launch(face: CodeFont? = null, ime: (() => Int)? = null): Unit = attempt(() => startEditor("gke", () => { loadSettings(preferVim, rememberDesktop); createDesktop(face, ime); run() })) match {
   case Ok(_) => ()
   case Err(error) => {
     printlnError("gke: " + error)

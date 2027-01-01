@@ -1,0 +1,29 @@
+import desktop_app.{launch}
+import desktop_grid.{CodeFont}
+import std.gui.{drawMonoText, monoTextWidth}
+
+extern "user32.dll" def GetFocus(): Long
+extern "user32.dll" def GetKeyboardLayout(thread: Int): Long
+extern "imm32.dll" def ImmGetContext(hwnd: Long): Long
+extern "imm32.dll" def ImmReleaseContext(hwnd: Long, im: Long): Int
+extern "imm32.dll" def ImmGetOpenStatus(im: Long): Int
+extern "imm32.dll" def ImmGetCompositionStringW(im: Long, part: Int, data: Long, bytes: Int): Int
+
+// Borrow only this GUI thread's focused input context. The low word
+// identifies Japanese (0x0411). GCS_COMPSTR (8) reports preedit bytes.
+def japaneseInput(): Int = {
+  val hwnd = GetFocus()
+  if(hwnd == 0L) return -1
+  if((GetKeyboardLayout(0) & 65535L) != 1041L) return 0
+  val im = ImmGetContext(hwnd)
+  if(im == 0L) return 0
+  val bytes = ImmGetCompositionStringW(im, 8, 0L, 0)
+  val state = if(bytes > 0) 1 + bytes / 2 else if(ImmGetOpenStatus(im) == 0) 0 else 1
+  ImmReleaseContext(hwnd, im)
+  state
+}
+
+launch(CodeFont {
+  measure = (s, size, bold) => monoTextWidth(s, size, bold)
+  draw = (widget, x, y, s, size, color, bold) => drawMonoText(widget, x, y, s, size, color, bold)
+}, () => japaneseInput())

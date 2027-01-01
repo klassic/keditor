@@ -2,7 +2,7 @@ module desktop
 
 import std.gui.{Widget, MouseEvent, KeyEvent, window, menu, menuItem, menuSeparator, toolbar, button, separator, canvasSize, clear, drawText, drawIcon, fillRect, fillOval, setText, setTheme, setAccent, setAccessibleName, openFiles, saveFile, confirmDanger, setClipboard, clipboard, onMouse, onKey, onClose, onResize, onFilesDropped, shortcut, focus, show, close, isOpen}
 import std.math.{clamp, min, max}
-import std.gui.{setEnabled, place, isVisible, openFolder, rememberWindow, windowSize}
+import std.gui.{setEnabled, place, isVisible, hasFocus, openFolder, rememberWindow, windowSize}
 import std.path.{basename, dirname}
 import std.unicode.{cutToWidth}
 import std.result.{attempt}
@@ -105,7 +105,7 @@ export def redraw(app: Desktop): Unit = {
   grid = gridSize(width, height, zoom, app.face)
   clear(app.paper, surface(light))
   tabs(app.paper, light)
-  if(isVisible(app.area.field)) status = "IME   Enter to insert confirmed text    Ctrl+I to cancel"
+  if(isVisible(app.area.field) && !automatic) status = "IME   Enter to insert confirmed text    Ctrl+I to cancel"
   paintFrame(app.paper, grid, editorFrame(grid.cols, grid.rows), light, app.face)
   paintPanels(app.paper, grid, light)
   moveComposer(app.area)
@@ -417,7 +417,44 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
   redraw(app)
 }
 
-export def createDesktop(face: CodeFont? = null): Desktop = {
+// While the IME is idle the small native entry has focus. Forward motion
+// and editing keys to the canvas, but leave candidate navigation to the IME.
+def nativeInput(app: Desktop, ime: () => Int, apply: (String) => Unit): Unit = {
+  val keys: Array<Widget> = Array#empty()
+  def bind(name: String, ctrl: Boolean, shift: Boolean): Unit = {
+    val key = KeyEvent { key = name; text = ""; ctrl; shift; alt = false }
+    val chord = (if(ctrl) "Ctrl+" else "") + (if(shift) "Shift+" else "") + name
+    val item = shortcut(app.win, chord, () => {
+      if(ime() <= 1) {
+        syncComposition(app.area, 1, true, apply)
+        if(automatic) endComposition(app.area)
+        keyPressed(app, key)
+      }
+    })
+    setEnabled(item, false)
+    keys.push(item)
+  }
+  foreach(name in ["Left", "Right", "Up", "Down", "Home", "End"]) {
+    bind(name, false, false)
+    bind(name, false, true)
+  }
+  foreach(name in ["Backspace", "Delete", "Escape"]) bind(name, false, false)
+  foreach(name in ["A", "C", "X", "V", "F", "H", "N", "O", "P", "Y"]) bind(name, true, false)
+  mutable forwarding = false
+  every(app.win, 25, () => {
+    val enabled = (inserting() || standard && visual()) && prompt == "" && panel.isEmpty()
+    val state = if(enabled || automatic) ime() else 0
+    if(enabled || automatic) syncComposition(app.area, state, enabled, apply)
+    val idle = state == 1 && automatic && hasFocus(app.area.field)
+    if(idle != forwarding) {
+      forwarding = idle
+      foreach(item in keys) setEnabled(item, idle)
+    }
+  })
+  ()
+}
+
+export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desktop = {
   setTheme(if(theme == "light") "light" else "dark")
   val win = window("keditor", startWidth, startHeight).padding(0).spacing(0)
   if(rememberPlacement()) rememberWindow(win, "keditor")
@@ -475,7 +512,9 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   menuItem(editing, "Cut", () => copyText(app, true), "Ctrl+Shift+X").icon("cut")
   menuItem(editing, "Copy", () => copyText(app, false), "Ctrl+Shift+C").icon("copy")
   menuItem(editing, "Paste", () => pasteText(app), "Ctrl+Shift+V").icon("paste")
-  onCommit(area, (value) => interact(app, () => feed("paste:" + value)))
+  def insertCommitted(value: String): Unit = interact(app, () => feed("paste:" + value))
+  onCommit(area, (value) => insertCommitted(value))
+  if(ime != null) nativeInput(app, ime, (value) => insertCommitted(value))
   menuItem(editing, "Compose at cursor", () => {
     status = ""
     toggleComposition(area)

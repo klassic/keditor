@@ -87,7 +87,8 @@ Interactive sessions write plaintext drafts under `~/.keditor/recovery` after te
 | Switch buffers | Click a tab, or use Ctrl-Tab and Ctrl-Shift-Tab |
 | Select text | Drag to select, double-click a word, or click a line number to select the line |
 | Copy, cut, and paste | Ctrl-Shift-C, Ctrl-Shift-X, and Ctrl-Shift-V. In Normal mode, Ctrl-V starts a rectangular selection |
-| Enter Japanese text | Ctrl-I opens an input field at the caret. Choose a candidate with your IME, confirm it, then press Enter again to insert the text once. Ctrl-I cancels the field. Ctrl-Shift-I opens a separate dialog |
+| Enter Japanese text | In the Windows development build, turn on the Japanese IME in Standard or Vim Insert mode. Select and confirm a candidate to insert it directly. Ctrl-I pauses automatic input until the IME is switched off and back on |
+| Compose manually | With automatic input off, Ctrl-I opens a field at the caret on all platforms. After confirming the candidate, press Enter again to insert the text or Ctrl-I to cancel. Ctrl-Shift-I opens a separate dialog |
 | Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets to 14 pt. Latin text uses a fixed-pitch face. Wide characters use the system UI font centered in two cells. A glyph too wide even at 6 pt appears as a box. Its text stays intact |
 | Run plugins | The Plugins menu and toolbar offer actions for the current file type |
 

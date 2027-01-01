@@ -3,7 +3,7 @@ import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
 import desktop.{createDesktop, visitDirty}
-import std.gui.{isOpen, scriptDialogs, dropFiles}
+import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
 import desktop_search.{findDialog}
 import std.gui.{insertText, click, isEnabled}
 import desktop_preferences.{loadSettings, standard}
@@ -17,7 +17,9 @@ val tmp = temporaryDirectory("ke standard ")
   val name = tmp + "/初稿.txt"
   openDocument(name)
   loadSettings(false, false)
-  val app = createDesktop()
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  mutable ime = 0
+  val app = if(windows) createDesktop(null, () => ime) else createDesktop()
   val before = clipboard()
   {
     def send(key: String): Unit = {
@@ -112,6 +114,41 @@ val tmp = temporaryDirectory("ke standard ")
     })
     assertEquals(readAll(copy), "新しい版z\n")
     assert(!dirty())
+    if(windows) {
+      // Simulate transitions from the native IME, using the actual field,
+      // focus, event loop, shortcut dispatch and editor undo history.
+      def tick(): Unit = {
+        foreach(i in range(0, 8)) { sleep(12); step(false) }
+      }
+      focus(app.paper)
+      send("Home")
+      ime = 1
+      tick()
+      assert(isVisible(app.area.field))
+      ime = 2
+      tick()
+      insertText(app.area.field, "仮")
+      tick()
+      assert(!dirty())
+      setText(app.area.field, "")
+      ime = 1
+      tick()
+      assert(!dirty())
+      insertText(app.area.field, "東京")
+      tick()
+      assertEquals(fileText(), "東京新しい版z\n")
+      assertEquals(col, 2)
+      pressKey(app.win, "Right")
+      tick()
+      assertEquals(col, 3)
+      ime = 0
+      tick()
+      assert(!isVisible(app.area.field))
+      send("Ctrl+Z")
+      assertEquals(fileText(), "新しい版z\n")
+      assert(!dirty())
+      println("Automatic IME cancellation, commit, Right and Undo passed")
+    }
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)

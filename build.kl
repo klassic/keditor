@@ -86,7 +86,8 @@ def build(): Unit = {
   Dir#mkdirs(prefix + "build")
   Dir#mkdirs(prefix + "plugins")
   compile("src/main.kl", "build/", "ke", false)
-  compile(if(mono) "tools/gke_mono.kl" else "src/gke.kl", "build/", "gke", true)
+  val gui = if(!mono) "src/gke.kl" else if(windows) "tools/gke_windows.kl" else "tools/gke_mono.kl"
+  compile(gui, "build/", "gke", true)
 
   foreach(name in ["transform", "hygiene", "desk"]) {
     val base = "plugins/" + name
