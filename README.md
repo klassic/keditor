@@ -75,6 +75,8 @@ Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path
 
 ### Saving and recovery
 
+File → Save all saves documents in tab order. If you cancel, earlier saves remain on disk. When quitting, each unsaved document gets a Save, Discard or Cancel prompt. A later Cancel keeps even the tabs you marked for discard open. When a file appears on disk after you started editing a new document, saving opens the same comparison as an external change. For a deleted file, choose Save as or Overwrite to recreate it at its original path.
+
 After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline. Convert other encodings to UTF-8 before opening.
 
 Interactive sessions write plaintext drafts under `~/.keditor/recovery` after terminal input or about every 750 ms in the GUI. Each running editor locks its own recovery folder. After a crash, choose File → Recover drafts or `:recover` to refresh the list, then Enter to open an unnamed copy. Compare it with the original, save it separately and use `:recover! number` to remove a draft you no longer need. Drafts from older builds without locks can still appear while those builds are running. Set `KE_STATE_HOME` to change the parent directory.

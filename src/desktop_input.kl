@@ -1,7 +1,7 @@
 module desktop_input
 
 import std.gui.{Widget, prompt, dialog, showDialog, close, button, row, label, textArea, setReadOnly, shortcut}
-import std.gui.{listBox, textField, setItems, focus, onEnter, onEdit, selected, select, setEnabled}
+import std.gui.{listBox, textField, setItems, focus, onEnter, onEdit, selected, select, setEnabled, show}
 import std.math.{clamp}
 
 export def paletteChoice(owner: Widget, options: List<String>): String = {
@@ -36,16 +36,24 @@ export def paletteChoice(owner: Widget, options: List<String>): String = {
   answer
 }
 
-export def decide(owner: Widget, title: String, message: String, choices: List<String>, detail: String = ""): String = {
+export record Decision { title: String; message: String; detail: String; buttons: Map<String, Widget> }
+
+export def decide(owner: Widget, title: String, message: String, choices: List<String>, detail: String = "", ready: ((Decision) => Unit)? = null): String = {
   val box = dialog(owner, title, 580, if(detail == "") 170 else 440).padding(16).spacing(12)
   mutable answer = "Cancel"
   label(box, message)
   if(detail != "") setReadOnly(textArea(box, detail).grow())
   val actions = row(box)
-  foreach(choice in choices) button(actions, choice, () => { answer = choice; close(box) })
-  button(actions, "Cancel", () => close(box))
+  mutable buttons: Map<String, Widget> = %[]
+  foreach(choice in choices + ["Cancel"]) {
+    buttons = buttons.put(choice, button(actions, choice, () => { answer = choice; close(box) }))
+  }
   shortcut(box, "Escape", () => close(box))
-  showDialog(box)
+  if(ready == null) showDialog(box)
+  else {
+    show(box)
+    ready(Decision { title; message; detail; buttons })
+  }
   answer
 }
 

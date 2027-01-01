@@ -279,6 +279,24 @@ export def parseText(raw: String, newFile: Boolean = false): Revision = {
   }
 }
 
+// Start far enough before the first different byte to show context.
+// Back up to a UTF-8 boundary shared by both versions.
+def diffOffset(a: String, b: String): Int = {
+  val limit = min(a.byteLength(), b.byteLength())
+  mutable i = 0
+  while(i < limit && a.byteAt(i) == b.byteAt(i)) i += 1
+  i = max(0, i - 96)
+  while(i > 0 && (a.byteAt(i) & 192) == 128) i -= 1
+  i
+}
+
+def diffExcerpt(text: String, first: Int): String = {
+  val length = text.byteLength()
+  mutable end = min(first + 400, length)
+  while(end < length && (text.byteAt(end) & 192) == 128) end -= 1
+  (if(first == 0) "" else "…") + text.byteSlice(first, end) + (if(end == length) "" else "…")
+}
+
 export def diskDiff(): Array<String> = {
   if(path == "") __fail("Unnamed buffer. Use :saveas filename")
   val out: Array<String> = Array#empty()
@@ -292,8 +310,9 @@ export def diskDiff(): Array<String> = {
   mutable i = 0
   while(i < max(lines.size(), disk.lines.size()) && out.size() < 202) {
     if(i >= lines.size() || i >= disk.lines.size() || lines[i] != disk.lines[i]) {
-      if(i < disk.lines.size()) out.push("- #{i + 1}  " + disk.lines[i].take(400))
-      if(i < lines.size()) out.push("+ #{i + 1}  " + lines[i].take(400))
+      val first = if(i < disk.lines.size() && i < lines.size()) diffOffset(disk.lines[i], lines[i]) else 0
+      if(i < disk.lines.size()) out.push("- #{i + 1}  " + diffExcerpt(disk.lines[i], first))
+      if(i < lines.size()) out.push("+ #{i + 1}  " + diffExcerpt(lines[i], first))
     }
     i += 1
   }
@@ -390,9 +409,9 @@ def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
   val info = fileInfo(name, false)
   if(info != null) {
     if(info.isLink || !info.isFile) __fail("Refusing to replace a link or special file")
-    if(!force && !(same && existsOnDisk)) __fail("File exists (use :w! to replace)")
+    if(!force && !same) __fail("File exists (use :w! to replace)")
     if(!force && info.permissions[1] != "w") __fail("Read-only file")
-    if(!force && readAll(name) != original) __fail("File changed on disk. :diskdiff  :e! reload  :saveas file  :w! overwrite")
+    if(!force && (!existsOnDisk || readAll(name) != original)) __fail("File changed on disk. :diskdiff  :e! reload  :saveas file  :w! overwrite")
   } else if(same && existsOnDisk && !force) __fail("File removed on disk (use :w! to recreate)")
   if(!same && findBuffer(name) >= 0) __fail("File already open in another buffer")
 }

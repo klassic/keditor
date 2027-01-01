@@ -20,7 +20,7 @@ import desktop_search.{findDialog}
 import plugins.{toolCommands, pluginCommands, pluginHas}
 import commands
 import keys.{feed, resetInput, failed, prompt}
-import desktop_input.{inputString, decide, paletteChoice}
+import desktop_input.{Decision, inputString, decide, paletteChoice}
 import edit.{startInsert, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
 export record Desktop { win: Widget; paper: Widget; area: EditorArea; face: CodeFont?; actions: Array<(String, Widget)> }
@@ -137,7 +137,7 @@ def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
   }
 })
 
-def saveOne(app: Desktop, saveAs: Boolean): Boolean = {
+def saveOne(app: Desktop, saveAs: Boolean, ready: ((Decision) => Unit)? = null): Boolean = {
   if(saveAs || path == "") {
     saveFile(app.win, [], if(path == "") "" else basename(filePath(path))) match {
       case None => return false
@@ -158,9 +158,10 @@ def saveOne(app: Desktop, saveAs: Boolean): Boolean = {
     case Err(message) => {
       if(!startsWith(message, "File changed on disk") && !startsWith(message, "File removed on disk"))
         __fail(message + "  Try Save as…")
-      val choice = decide(app.win, "File changed on disk", path, ["Reload from disk", "Save as…", "Overwrite"], diskDiff().join("\n"))
+      val choices = if(Dir#isFile(path)) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
+      val choice = decide(app.win, "File changed on disk", path, choices, diskDiff().join("\n"), ready)
       if(choice == "Reload from disk" && Dir#isFile(path)) openDocument(path, true)
-      else if(choice == "Save as…") return saveOne(app, true)
+      else if(choice == "Save as…") return saveOne(app, true, ready)
       else if(choice == "Overwrite") saveDocument(path, true, false)
       else return false
     }
@@ -174,30 +175,35 @@ def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
   ()
 })
 
-def canClose(app: Desktop): Boolean = {
+def canClose(app: Desktop, ready: ((Decision) => Unit)? = null): Boolean = {
   if(!dirty()) return true
   val name = if(path == "") labelFor(active) else path
-  val choice = decide(app.win, "Unsaved changes", "Save changes to #{name}?", ["Save", "Discard"])
-  choice == "Discard" || choice == "Save" && saveOne(app, false)
+  val choice = decide(app.win, "Unsaved changes", "Save changes to #{name}?", ["Save", "Discard"], "", ready)
+  choice == "Discard" || choice == "Save" && saveOne(app, false, ready)
 }
 
 def closeTab(app: Desktop): Unit = interact(app, () => {
-  resetInput()
+  resetDesktop()
   if(pinned(active)) __fail("Use File > Pin / unpin tab before closing")
   if(canClose(app)) closeBuffer(true)
 })
 
 // Postpone all discards until every prompt has been answered.
-def visitDirty(app: Desktop, quitting: Boolean): Unit = {
-  resetInput()
+export def visitDirty(app: Desktop, quitting: Boolean, ready: ((Decision) => Unit)? = null): Unit = {
+  resetDesktop()
   val previous = active
+  def visit(index: Int): Unit = {
+    val cursor = bufferAt(index).state.cursor
+    switchBuffer(index)
+    if(standard) position(cursor, true)
+  }
   foreach(i in range(0, bufferCount())) if(bufferDirty(i)) {
-    switchBuffer(i)
+    visit(i)
     redraw(app)
-    val proceed = if(quitting) canClose(app) else saveOne(app, false)
+    val proceed = if(quitting) canClose(app, ready) else saveOne(app, false, ready)
     if(!proceed) return ()
   }
-  switchBuffer(previous)
+  visit(previous)
   if(quitting) { rememberSettings(app.win); running = false; close(app.win) }
 }
 

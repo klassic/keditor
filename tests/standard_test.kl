@@ -1,8 +1,9 @@
 import std.gui.{step, pressKey, close, clipboard, setClipboard}
-import std.file.{temporaryDirectory, readAll}
+import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
-import desktop.{createDesktop}
+import desktop.{createDesktop, visitDirty}
+import std.gui.{isOpen, scriptDialogs, dropFiles}
 import desktop_search.{findDialog}
 import std.gui.{insertText, click, isEnabled}
 import desktop_preferences.{loadSettings, standard}
@@ -62,9 +63,58 @@ val tmp = temporaryDirectory("ke standard ")
     }
     undoChange(true)
     assertEquals(fileText(), "hi\n")
+    send("End")
+    send("X")
+    val second = tmp + "/次稿.txt"
+    dropFiles(app.win, [second])
+    step(false)
+    send("Y")
+    val caret = here()
+    val questions: Array<String> = Array#empty()
+    visitDirty(app, true, (ui) => {
+      questions.push(ui.message)
+      click(ui.buttons[if(questions.size() == 1) "Discard" else "Cancel"])
+      step(false)
+    })
+    assert(isOpen(app.win))
+    assertEquals(questions.size(), 2)
+    assert(contains(questions[0], "初稿.txt") && contains(questions[1], "次稿.txt"))
+    assert(bufferDirty(findBuffer(name)) && bufferDirty(findBuffer(second)))
+    assertEquals(readAll(name), "hi\n")
+    assertEquals(fileText(), "y\n")
+    assertEquals(here(), caret)
+    write(second, "外部\n")
+    visitDirty(app, false, (ui) => {
+      assert(contains(ui.detail, "外部") && contains(ui.detail, "+ 1  y"))
+      click(ui.buttons["Cancel"])
+      step(false)
+    })
+    assertEquals(readAll(name), "hix\n")
+    assertEquals(readAll(second), "外部\n")
+    assert(dirty() && !bufferDirty(findBuffer(name)))
+    val copy = tmp + "/複製.txt"
+    scriptDialogs(Some(copy))
+    visitDirty(app, false, (ui) => { click(ui.buttons["Save as…"]); step(false); () })
+    assertEquals(readAll(second), "外部\n")
+    assertEquals(readAll(copy), "y\n")
+    send("End")
+    send("Z")
+    write(copy, "新しい版\n")
+    visitDirty(app, false, (ui) => { click(ui.buttons["Reload from disk"]); step(false); () })
+    assertEquals(fileText(), "新しい版\n")
+    send("End")
+    send("Z")
+    delete(copy)
+    visitDirty(app, false, (ui) => {
+      assert(!ui.buttons.containsKey("Reload from disk"))
+      click(ui.buttons["Overwrite"])
+      step(false)
+    })
+    assertEquals(readAll(copy), "新しい版z\n")
+    assert(!dirty())
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)
   }
 } cleanup deleteTree(tmp)
-println("First launch, copy, paste, undo, save, reopen and Vim block selection passed")
+println("Standard editing, Vim block selection, cancelled quit, Save All, conflict, Save As, reload and overwrite passed")

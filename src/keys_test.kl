@@ -342,6 +342,23 @@ def conflict_preview_never_discards_the_draft() = {
 }
 
 @test
+def conflict_preview_shows_the_changed_text_after_a_long_prefix() = {
+  val name = temporaryFile()
+  {
+    val prefix = "同じ部分".repeat(200)
+    write(name, prefix + "原稿\n")
+    openBuffer(name)
+    typeKeys("A!\u001b")
+    write(name, prefix + "外部\n")
+    val diff = diskDiff().join("\n")
+    assert(contains(diff, "外部"))
+    assert(contains(diff, "原稿!"))
+    assertEquals(fileText(), prefix + "原稿!\n")
+    assertEquals(readAll(name), prefix + "外部\n")
+  } cleanup delete(name)
+}
+
+@test
 def preview_panel_cancels_or_applies_checked_changes() = {
   fresh("南口 南口\n南口")
   typeKeys(":preview 南口 => 北口\n")
