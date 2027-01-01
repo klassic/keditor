@@ -170,7 +170,7 @@ export def startEditor(command: String, interactive: () => Unit, timed: Boolean 
   else if(running) {
     val home = stateHome()
     if(home != "") attempt(() => startRecovery(home + "/recovery")) match {
-      case Ok(_) => protectDrafts()
+      case Ok(_) => protectDrafts(false)
       case Err(message) => status = "Recovery unavailable. Save a copy. " + message
     }
     interactive()

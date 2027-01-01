@@ -13,7 +13,7 @@ import session.{editorFrame, screenRows}
 import screen.{gutterWidth, Pane, fitsPair, panePair}
 import motion.{Pos}
 import document
-import recovery.{protectDrafts}
+import recovery.{protectDrafts, pollDrafts}
 import std.gui.{every, contextMenu, alert}
 import desktop_preferences
 import desktop_search.{findDialog}
@@ -666,11 +666,18 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   onResize(win, (w, h) => fit(w, h))
   onFilesDropped(win, (paths) => loadFiles(app, paths))
   onClose(win, () => requestClose(app))
-  every(win, 750, () => protectDrafts())
+  every(win, 750, () => {
+    val before = status
+    protectDrafts()
+    if(status != before) redraw(app)
+  })
   every(win, 20, () => {
     if(opening() && composing(app.area)) stayOnDocument()
     if(pollOpen()) redraw(app)
     if(pollPreview()) redraw(app)
+    val before = status
+    pollDrafts()
+    if(status != before) redraw(app)
     if(pollSave()) {
       if(failed && diskConflict(status)) interact(app, () => {
         resetDesktop()

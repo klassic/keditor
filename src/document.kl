@@ -564,15 +564,18 @@ export def cancelSave(): Unit = {
   status = "Save cancelled  " + current.name
 }
 
-export def startLargeSave(): Boolean = {
-  if(path == "") return false
-  mutable bytes = lines.size() - 1
+export def largeDocument(data: Array<String>): Boolean = {
+  mutable bytes = data.size() - 1
   mutable i = 0
-  while(i < lines.size() && bytes < 524288) {
-    bytes += lines[i].byteLength()
+  while(i < data.size() && bytes < 524288) {
+    bytes += data[i].byteLength()
     i += 1
   }
-  if(bytes < 524288) return false
+  bytes >= 524288
+}
+
+export def startLargeSave(): Boolean = {
+  if(path == "" || !largeDocument(lines)) return false
   if(opening()) __fail("Open in progress. Ctrl+G to cancel")
   if(saving()) __fail("Save in progress. Ctrl+G to cancel")
   val state = snapshot().copy(lines = lines.copy())

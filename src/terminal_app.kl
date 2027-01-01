@@ -1,11 +1,11 @@
 module terminal_app
 
 import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, readKey, withRawTerminal}
-import document.{saving, opening, cancelOpen}
+import document.{status, saving, opening, cancelOpen}
 import std.result.{attempt}
 import session.{startEditor, editorFrame}
 import edit.{mode}
-import recovery.{protectDrafts}
+import recovery.{protectDrafts, drafting, pollDrafts}
 import commands.{running, mappings, searchInBackground, pollScan, previewing, pollPreview, cancelPreview}
 import keys.{feed, pollOpen, pollSave, interactiveFiles}
 import plugins.{pluginKey}
@@ -14,15 +14,16 @@ val csi = "\u001b["
 
 // Let the platform wait for a key while this thread publishes completed
 // saves and advances background searches. No polling when idle.
-def pending(): Boolean = previewing() || opening() || saving() || searchInBackground()
+def pending(): Boolean = drafting() || previewing() || opening() || saving() || searchInBackground()
 
 def advance(): Boolean = {
   val prepared = pollPreview()
   val opened = pollOpen()
   val written = pollSave()
   val results = searchInBackground() && pollScan()
-  if(written) protectDrafts()
-  if(prepared || opened || written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
+  val before = status
+  if(written) protectDrafts() else pollDrafts()
+  if(status != before || prepared || opened || written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
   pending()
 }
 
@@ -41,12 +42,13 @@ def interactive(wait: ((() => Boolean) => String?)?): Unit = {
           feed("escape")
           feed(key.drop(4))
         } else feed(key)
-        if(running) protectDrafts()
+        if(running) protectDrafts(wait != null)
         if(running && searchInBackground()) { pollScan(); () }
         if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
       }
       cancelOpen()
       cancelPreview()
+      if(running) protectDrafts(false)
       while(saving()) {
         if(!pollSave()) sleep(15)
       }

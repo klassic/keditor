@@ -109,6 +109,8 @@ The [CP932 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDO
 
 Interactive sessions write plaintext drafts under `~/.keditor/recovery` after terminal input or about every 750 ms in the GUI. Each running editor locks its own recovery folder. After a crash, choose File → Recover drafts or `:recover` to refresh the list, then Enter to open an unnamed copy. Compare it with the original, save it separately and use `:recover! number` to remove a draft you no longer need. Drafts from older builds without locks can still appear while those builds are running. Set `KE_STATE_HOME` to change the parent directory.
 
+For documents with 512 KiB or more of internal text, the packaged editors write one large draft at a time in the background. You can keep typing. When a write finishes, the editor checks for newer edits and other tabs waiting for backup. After a crash, the most recent completed draft may be missing your last keystrokes. Save important changes with Ctrl-S.
+
 | Action | Desktop controls |
 | --- | --- |
 | Open and save | Ctrl-Shift-O to open, Ctrl-S to save, Ctrl-Shift-S to save as |

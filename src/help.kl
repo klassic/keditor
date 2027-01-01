@@ -29,7 +29,8 @@ GETTING STARTED
 
 EVERYDAY EDITING
   :recent  :resume   Recent files and folders, restore previous tabs
-  :recover           Open a saved draft as an unnamed copy
+  :recover           Open the last completed draft as an unnamed copy
+                     Recent typing can still be waiting for backup
   :Ex folder         Space expands a directory, Enter opens it
   :find mk           Fuzzy file search in the selected directory
   :grep [.kl] word   Search saved files. Enter continues, Esc cancels
