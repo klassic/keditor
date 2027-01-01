@@ -3,15 +3,15 @@ import std.file.{temporaryDirectory, readAll}
 import std.dir.{deleteTree}
 import std.process.{startProcess}
 import std.env.{getOrElse}
-import std.gui.{step, close, pressKey}
+import std.gui.{step, close, pressKey, click, scriptDialogs, isEnabled, insertText}
 import std.time.{nowMillis}
 import std.test.{assertEquals, assertFails}
 import commands.{execute}
-import desktop.{createDesktop}
+import desktop.{createDesktop, palette}
 import desktop_preferences.{loadSettings}
 import session.{sendKeys}
 import document
-import keys.{prompt}
+import keys.{failed, prompt}
 
 val suffix = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
 
@@ -72,6 +72,67 @@ def exercise(root: String): Unit = {
     pressKey(app.paper, "Ctrl+Y")
     step(false)
     assertEquals(lines[2], "3) Earth")
+    // Standard mode can use the project menus without typing another
+    // command or leaving the window that was open before the build.
+    def menuAction(id: String, run: Boolean = true): Unit = {
+      foreach(entry in app.actions) if(entry.id == id) {
+        assertEquals(isEnabled(entry.widgets[0]), run)
+        if(run) {
+          click(entry.widgets[0])
+          step(false)
+          if(failed) __fail(status)
+        }
+        return ()
+      }
+      __fail("Missing menu action " + id)
+    }
+    menuAction("enew")
+    execute("e " + root + "/outside/Starter/main.kl")
+    pressKey(app.paper, "Home")
+    step(false)
+    menuAction("buildCurrentPlugin", false)
+    menuAction("pluginsample", false)
+    scriptDialogs(Some("Starter"))
+    menuAction("pluginnew")
+    assert(contains(status, "Build current plugin"))
+    val dir = root + "/projects/Starter"
+    assertEquals(fileText(), readAll(dir + "/main.kl"))
+    menuAction("pluginsource", false)
+    scriptDialogs(None)
+    menuAction("buildCurrentPlugin")
+    assert(contains(status, "Loaded Starter"))
+    menuAction("pluginsample")
+    assert(contains(status, "Run plugin command"))
+    menuAction("pluginsample", false)
+    assertEquals(fileText(), "Mercury\nVenus\nEarth\n")
+    foreach(i in range(0, 2)) { pressKey(app.paper, "Shift+Down"); step(false) }
+    palette(app, (ui) => {
+      step(false)
+      insertText(ui.input, "Open plugin source")
+      step(false)
+      assert(!isEnabled(ui.run))
+      click(ui.cancel)
+      step(false)
+    }, pluginsOnly = true)
+    assertEquals(fileText(), "Mercury\nVenus\nEarth\n")
+    palette(app, (ui) => {
+      step(false)
+      insertText(ui.input, "Starter")
+      step(false)
+      assert(isEnabled(ui.run))
+      click(ui.run)
+      step(false)
+    }, pluginsOnly = true)
+    assertEquals(fileText(), "1. Mercury\n2. Venus\nEarth\n")
+    menuAction("undo")
+    assertEquals(fileText(), "Mercury\nVenus\nEarth\n")
+    menuAction("redo")
+    assertEquals(fileText(), "1. Mercury\n2. Venus\nEarth\n")
+    menuAction("pluginsource")
+    assertEquals(fileText(), readAll(dir + "/main.kl"))
+    menuAction("pluginsample")
+    assertEquals(fileText(), "1. Mercury\n2. Venus\nEarth\n")
+    println("Standard project menus, selected sample rows, Undo and Redo passed")
   } cleanup close(app.win)
 }
 

@@ -4,9 +4,28 @@
 
 keditor の開発版と [Klassic 公式配布版](https://github.com/klassic/klassic/releases) を使います。`klassic --version` で版を確認してください。検証には 0.17.0 を使いました。PATH にない場合は環境変数 `KLASSIC` に絶対パスを指定します。
 
-## 選んだ行に連番を付ける
+## 標準編集で選んだ行に連番を付ける
 
-`ke` を起動します。`gke` のタイトルに Standard と表示されている場合は F12 で Vim に切り替えます。以下のコマンドは先頭のコロンから入力して Enter で実行します。
+`gke` のタイトルに Standard と表示されていれば、Plugins メニューから作成と実行ができます。サンプルの先頭2行だけに番号を付けてみましょう。
+
+1. **Plugins → New plugin…** を選び、`NumberLines` と入力します。生成された `main.kl` には連番を付けるコードが入っています。
+2. **Plugins → Build current plugin** を選びます。画面下に `Loaded NumberLines` と出たら、**Plugins → Open plugin sample** を選びます。
+3. `Mercury` の先頭で Shift を押しながら ↓ を2回押します。選択の終点は3行目の先頭です。
+4. **Plugins → Run plugin command…** で [`NumberLines` を検索](../docs/screens/after/plugin-run.png)し、Run を押します。3行目に番号が付いていないことを確認します。
+
+```text
+1. Mercury
+2. Venus
+Earth
+```
+
+Ctrl-Z で2行とも元に戻ります。Ctrl-Y でやり直し、もう一度 Ctrl-Z で番号を消します。
+
+連番の書式を変えるには、**Plugins → Open plugin source** で `main.kl` に戻ります。`". "` を `") "` に変え、Ctrl-S で保存します。手順2から繰り返すと、先頭行が `1) Mercury` になります。サンプルを再び開いたときは、`Mercury` の先頭をクリックしてから選択してください。
+
+## 端末版と Vim モードでの操作
+
+`ke` または Vim モードの `gke` で、先頭のコロンから入力して Enter で実行します。標準編集でビルド済みの場合は、新しいセッションで `:pluginuse NumberLines` と入力して読み込み、手順3から試せます。
 
 1. `:pluginnew NumberLines` で `~/.keditor/projects/NumberLines` に作業用フォルダを作り、main.kl を開きます。これがプラグインの全文です。
 
@@ -56,7 +75,7 @@ Plugins → Manage installed plugins または `:manage` を開き、対象の�
 - `setting(doc, key, fallback)` で文字列の設定を読みます。`selectRange(first, from, last, to, mode)` は両端を含む選択範囲を返します。mode は VISUAL、V-LINE、V-BLOCK のいずれかで、省略すると VISUAL です。
 - 返信の `diagnostics` に `PluginDiagnostic { row; col; message }` のリストを渡すと、Enter で該当位置に移動できます。`items` は文字列の一覧、`message` はステータス行、`dialog` は GUI の通知画面です。端末では通知もステータス行に表示します。
 - `"hookSuffixes":[".kl",".txt"]` で、イベントを受け取るパスの末尾を指定できます。大文字と小文字は区別します。省略時はすべてのファイルが対象です。手動で実行するコマンドには影響しません。
-- 補完語は [desk の定義](desk.kplugin)、構文強調とファイル名の指定は[形式別ガイド](FORMATS.md)を参照してください。`commands` にコマンドを宣言し、`keys` でキーを割り当てます。イベントは `hooks` で open、pre-write、post-write を選べます。たとえば `"keys":{"NORMAL f10":"Stamp"}` は F10、`"toolbar":["Stamp"]` は GUI のボタンに割り当てます。Commands メニューとツールバーは起動時に作られます。起動後に追加したコマンドはその場でコマンド行から実行できます。
+- 補完語は [desk の定義](desk.kplugin)、構文強調とファイル名の指定は[形式別ガイド](FORMATS.md)を参照してください。`commands` にコマンドを宣言し、`keys` でキーを割り当てます。イベントは `hooks` で open、pre-write、post-write を選べます。たとえば `"keys":{"NORMAL f10":"Stamp"}` は F10、`"toolbar":["Stamp"]` は GUI のボタンに割り当てます。Commands メニューとツールバーは起動時に作られます。起動後に追加したコマンドは Plugins → Run plugin command…、コマンドパレット、コマンド行からすぐに実行できます。
 
 ## 配布と更新
 

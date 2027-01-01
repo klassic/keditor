@@ -17,6 +17,15 @@
 | 大きな文書の編集 | Windows で実測 | 3種類 × 3サイズ。編集、検索、保存、再読込と3,000回の反復 |
 | 互換性と配布品質 | 4環境で起動確認 | tests/package_test.kl、端末・画面別テスト。ガイドを読んだ人による評価は未実施 |
 
+## 標準編集から最初のプラグインを実行する
+
+比較元は 31f46e4。Ubuntu 26.04.1 x64（WSL）、GTK 3、Xvfb、公式 Klassic 0.17.0 で、空の状態ディレクトリから `gke --clean` を起動した。[以前のメニュー](screens/before/plugin-menu.png)では作成後のビルドに名前を再入力する必要があり、サンプルを開く項目がなかった。[変更後のメニュー](screens/after/plugin-menu.png)では作成から実行までの操作を上にまとめた。
+
+- [日本語のガイド](../plugins/WORKSHOP-ja.md)に沿って、Plugins → New plugin… から NumberLines を作成。Build current plugin、Open plugin sample を選び、先頭から Shift+↓ を2回押した。[Run plugin command… で NumberLines を検索](screens/after/plugin-run.png)し、実行すると Mercury と Venus にだけ番号が付いた。保存し、Ctrl-Z と Ctrl-Y のたびに保存結果を照合した。
+- Open plugin source でソースに戻り、区切りをピリオドから閉じ括弧に変えて保存。再ビルドと再実行の結果は「1) Mercury」「2) Venus」「Earth」。同じプロジェクトを ke で読み込んだときにも閉じ括弧が付いた。
+- XTest で実ウィンドウにキーとマウス操作を送った。最初のメニューを開いてから初回実行まで、表示倍率100% で12.439秒、200% で17.669秒。変更後の再実行までの累計はそれぞれ26.208秒と32.400秒。画面撮影、キー送信間隔、ビルド後の待機を含む。ガイドを読んだ人の所要時間は未測定。
+- tests/workshop_test.kl はプロジェクト外の同名ファイルでビルドが無効になること、登録直後のコマンドが一覧に出ること、キャンセルでも選択が残ることを調べる。ソースとサンプルを往復しても未保存の変更が残ることを確認する。
+
 ## 開いていたファイルが削除された場合
 
 公式 Klassic 0.17.0、比較元は f80d0a9。一時ディレクトリに保存した文書を外部から削除し、File → Reload from disk を選ぶ。修正前の Linux x64（WSL、GTK、Xvfb）では本文が空になり、[New File] と表示された。Windows x64 の単体試験でも `:e` がエラーにならなかった。

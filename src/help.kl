@@ -20,6 +20,9 @@ GKE STANDARD EDITING
   Ctrl-Space         Request Klassic completion
   Ctrl-G             Cancel opening or saving a large file
   Ctrl-I             Compose text at the cursor
+  Plugins menu       New plugin, then Build current plugin
+                     Open plugin sample, select lines with Shift+Down
+                     Run plugin command, then Ctrl-Z to undo
 
 VIM AND TERMINAL
   Japanese (Windows) Turn the IME on while typing. Confirm a candidate once

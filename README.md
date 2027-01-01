@@ -226,7 +226,9 @@ The editor starts the compiler only when you request type-aware completion. It s
 
 ## Configuration and plugins
 
-Try the development build's [NumberLines tutorial and SDK reference](plugins/WORKSHOP.md). Run `:pluginnew NumberLines`, then `:pluginbuild NumberLines` and `:pluginsample NumberLines`. Select two lines and run `:NumberLines`.
+Try the development build's [NumberLines tutorial and SDK reference](plugins/WORKSHOP.md). In Standard mode choose Plugins → New plugin…, enter `NumberLines` and choose Build current plugin. Open plugin sample, select two lines and use Run plugin command… to run `NumberLines`.
+
+In `ke` or Vim mode, run `:pluginnew NumberLines`, `:pluginbuild NumberLines` and `:pluginsample NumberLines`. Select two lines and run `:NumberLines`.
 
 Load a configuration file such as [examples/ke.conf](examples/ke.conf) with `--config FILE`, set `KE_CONFIG`, or run `:source FILE` inside the editor. Relative paths start from the directory where you launched keditor. For a configuration you use from several directories, use absolute paths or `~/`.
 

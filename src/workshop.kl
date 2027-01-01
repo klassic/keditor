@@ -8,7 +8,7 @@ import std.file.{write, replaceFile, fileInfo, delete, temporaryFile}
 import std.env.{getOrElse}
 import std.process.{startProcess}
 import std.json.{encode, decode}
-import std.path.{basename}
+import std.path.{basename, dirname}
 import std.time.{nowMillis}
 import std.regex.{regex}
 
@@ -17,11 +17,28 @@ val template = """import plugin_sdk.{serve, mapLines}
 serve((doc) => mapLines(doc, (n, line) => toString(n) + ". " + line))
 """
 
+def projectRoot(): String? = {
+  val home = replaceAll(stateHome(), "\\", "/")
+  if(!startsWith(home, "/") && !(length(home) >= 3 && home[1] == ":" && home[2] == "/")) return null
+  home + "/projects/"
+}
+
 export def projectFolder(name: String): String = {
   if(!validName(name, true)) __fail("Use a command name such as NumberLines")
-  val home = replaceAll(stateHome(), "\\", "/")
-  if(!startsWith(home, "/") && !(length(home) >= 3 && home[1] == ":" && home[2] == "/")) __fail("Set an absolute KE_STATE_HOME")
-  home + "/projects/" + name
+  val root = projectRoot() ?? __fail("Set an absolute KE_STATE_HOME")
+  root + name
+}
+
+// Resolve only files in the user's project directory. Never look for a
+// manifest in the working directory or load a plugin by opening a file.
+export def currentProject(file: String): String = {
+  if(!endsWith(file, "main.kl") && !endsWith(file, "sample.txt")) return ""
+  val full = if(getOrElse("OS", "") == "Windows_NT") replaceAll(file, "\\", "/") else file
+  if(!["main.kl", "sample.txt"].contains(basename(full))) return ""
+  val dir = dirname(full)
+  val name = basename(dir)
+  val root = projectRoot() ?? return ""
+  if(validName(name, true) && dir == root + name) name else ""
 }
 
 export def newProject(name: String): Unit = {

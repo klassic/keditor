@@ -17,7 +17,8 @@ import recovery.{protectDrafts, pollDrafts}
 import std.gui.{every, contextMenu, alert}
 import desktop_preferences
 import desktop_search.{findDialog}
-import plugins.{toolCommands, pluginCommands, pluginHas}
+import plugins.{toolCommands, pluginCommands, pluginHas, hasPluginCommands}
+import workshop.{currentProject}
 import commands
 import keys.{feed, resetInput, failed, prompt, pollOpen, pollSave, interactiveFiles}
 import desktop_input.{DesktopCommand, description, Decision, PaletteDialog, inputString, decide, paletteChoice}
@@ -31,6 +32,10 @@ def anyDirty(): Boolean = {
 def availableAction(action: DesktopCommand, current: Buffer, available: List<String>): Boolean = {
   if(action.language) return available.contains(action.id) || pluginHas(action.id)
   action.id match {
+    case "buildCurrentPlugin" => currentProject(current.path) != "" && !savingCurrent()
+    case "pluginsample" => endsWith(current.path, "main.kl") && currentProject(current.path) != ""
+    case "pluginsource" => endsWith(current.path, "sample.txt") && currentProject(current.path) != ""
+    case "runPlugin" => hasPluginCommands()
     case "cut" | "copy" => !standard || visual()
     case "selectAll" => lines.size() > 1 || lines[0] != ""
     case "undo" => !current.undo.isEmpty()
@@ -421,11 +426,11 @@ val toUtf8 = "Convert to UTF-8"
 
 // Filter the same actions displayed by the menus. A freshly built plugin
 // can also be run immediately, before the next window is created.
-def paletteActions(app: Desktop): Array<DesktopCommand> = {
+def paletteActions(app: Desktop, pluginsOnly: Boolean): Array<DesktopCommand> = {
   val choices: Array<DesktopCommand> = Array#empty()
   val available = filetypeCommands()
   val current = bufferAt(active)
-  foreach(entry in app.actions) {
+  if(!pluginsOnly) foreach(entry in app.actions) {
     if(entry.id != "palette" && availableAction(entry, current, available)) choices.push(entry)
   }
   foreach(cmd in pluginCommands()) {
@@ -439,9 +444,9 @@ def paletteActions(app: Desktop): Array<DesktopCommand> = {
   choices
 }
 
-export def palette(app: Desktop, ready: ((PaletteDialog) => Unit)? = null): Unit = {
-  val choices = paletteActions(app)
-  val chosen = paletteChoice(app.win, choices.toList(), ready)
+export def palette(app: Desktop, ready: ((PaletteDialog) => Unit)? = null, pluginsOnly: Boolean = false): Unit = {
+  val choices = paletteActions(app, pluginsOnly)
+  val chosen = paletteChoice(app.win, choices.toList(), ready, if(pluginsOnly) "Run plugin command" else "Command palette")
   if(chosen != null && availableAction(chosen, bufferAt(active), filetypeCommands())) {
     val run = chosen.run
     run()
@@ -720,6 +725,29 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   add(view, "zoomReset", "Reset zoom", () => resizeText(app, 0), "Ctrl+0")
   add(view, "set theme=light", "Light theme", () => command(app, "set theme=light"))
   add(view, "set theme=dark", "Dark theme", () => command(app, "set theme=dark"))
+  def projectCommand(op: String, name: String): Unit = {
+    if(name == "") return ()
+    interact(app, () => {
+      resetDesktop()
+      execute(op + " " + name)
+      if(standard) status = op match {
+        case "pluginnew" => "Plugins > Build current plugin    " + name
+        case "pluginbuild" => if(endsWith(path, "sample.txt")) "Loaded " + name + "    Plugins > Run plugin command" else "Loaded " + name + "    Plugins > Open plugin sample"
+        case "pluginsample" => "Select lines with Shift+Down    Plugins > Run plugin command"
+        case "pluginsource" => "Ctrl+S Save    Plugins > Build current plugin"
+        case _ => status
+      }
+    })
+  }
+  add(plugins, "pluginnew", "New plugin…", () => {
+    val name = inputString(win, "New plugin command, e.g. NumberLines")
+    projectCommand("pluginnew", name)
+  })
+  add(plugins, "buildCurrentPlugin", "Build current plugin", () => projectCommand("pluginbuild", currentProject(path)))
+  add(plugins, "pluginsample", "Open plugin sample", () => projectCommand("pluginsample", currentProject(path)))
+  add(plugins, "runPlugin", "Run plugin command…", () => palette(app, pluginsOnly = true))
+  add(plugins, "pluginsource", "Open plugin source", () => projectCommand("pluginsource", currentProject(path)))
+  menuSeparator(plugins)
   foreach(cmd in ["Filetype", "Check", "Format", "Comment", "Outline", "Minify", "ToJson", "ToYaml", "ToCsv", "ToTsv", "CloseTag", "Task", "Example"]) {
     val icon = if(cmd == "Check") "check" else if(cmd == "Format") "align-left" else if(cmd == "Outline") "list" else ""
     add(plugins, cmd, cmd, () => command(app, cmd), icon = icon, language = true)
@@ -729,10 +757,6 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   add(plugins, "references", "Find references", () => command(app, "references"), language = true)
   add(plugins, "plugins", "Loaded plugins", () => command(app, "plugins"))
   add(plugins, "manage", "Manage installed plugins", () => command(app, "manage"))
-  add(plugins, "pluginnew", "New plugin…", () => {
-    val name = inputString(win, "New plugin command, e.g. NumberLines")
-    if(name != "") command(app, "pluginnew " + name)
-  })
   add(plugins, "pluginbuild", "Build and reload…", () => {
     val name = inputString(win, "Plugin project name")
     if(name != "") command(app, "pluginbuild " + name)

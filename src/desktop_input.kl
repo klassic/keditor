@@ -22,8 +22,8 @@ export def description(action: DesktopCommand): String =
 
 export record PaletteDialog { input: Widget; list: Widget; run: Widget; cancel: Widget }
 
-export def paletteChoice(owner: Widget, options: List<DesktopCommand>, ready: ((PaletteDialog) => Unit)? = null): DesktopCommand? = {
-  val box = dialog(owner, "Command palette", 500, 460).padding(12).spacing(8)
+export def paletteChoice(owner: Widget, options: List<DesktopCommand>, ready: ((PaletteDialog) => Unit)? = null, title: String = "Command palette"): DesktopCommand? = {
+  val box = dialog(owner, title, 500, 460).padding(12).spacing(8)
   val input = textField(box)
   val list = listBox(box, options.map(description)).grow()
   val actions = row(box)

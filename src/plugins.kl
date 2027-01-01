@@ -111,6 +111,8 @@ export def pluginHas(command: String): Boolean = {
   false
 }
 
+export def hasPluginCommands(): Boolean = registry.any((p) => !p.meta.commands.isEmpty())
+
 export def pluginCommands(): List<String> = {
   val names: Array<String> = Array#empty()
   foreach(p in registry) foreach(cmd in p.meta.commands) names.push(cmd)

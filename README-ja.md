@@ -220,7 +220,9 @@ Linux で IBus と Mozc を使う場合は Ctrl-I で入力欄を開きます。
 
 ## 設定とプラグイン
 
-開発版では [NumberLines の作り方と SDK リファレンス](plugins/WORKSHOP-ja.md) を試せます。`:pluginnew NumberLines`、`:pluginbuild NumberLines`、`:pluginsample NumberLines` の順に実行して2行を選び、`:NumberLines` を実行します。
+開発版の標準編集では、Plugins → New plugin… で `NumberLines` と入力し、Build current plugin でビルドします。Open plugin sample でサンプルを開き、2行を選んで Run plugin command… から `NumberLines` を実行します。連番の書式を変える手順は [NumberLines の作り方と SDK リファレンス](plugins/WORKSHOP-ja.md) にあります。
+
+`ke` と Vim モードでは `:pluginnew NumberLines`、`:pluginbuild NumberLines`、`:pluginsample NumberLines` の順に実行して2行を選び、`:NumberLines` を実行します。
 
 [examples/ke.conf](examples/ke.conf) は設定ファイルの例です。`--config FILE`、環境変数 `KE_CONFIG`、または起動後の `:source FILE` で読み込みます。パスの基準は起動時の作業ディレクトリです。常用する設定では絶対パスや `~/` が便利です。
 

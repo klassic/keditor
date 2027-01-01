@@ -4,9 +4,28 @@
 
 Use a development build of keditor and [official Klassic](https://github.com/klassic/klassic/releases). Check `klassic --version`. We tested 0.17.0. Set `KLASSIC` to its absolute path if needed.
 
-## Number selected lines
+## Number selected lines in Standard mode
 
-Start `ke`. In `gke`, press F12 once if the title says Standard. Type each command with its colon and press Enter.
+If the `gke` title shows Standard, use the Plugins menu to number just the first two lines of a sample file.
+
+1. Choose **Plugins → New plugin…** and enter `NumberLines`. The generated `main.kl` already contains the numbering code.
+2. Choose **Plugins → Build current plugin**. When the status line says `Loaded NumberLines`, choose **Plugins → Open plugin sample**.
+3. Start at the beginning of `Mercury`. Hold Shift and press Down twice. The selection ends at the start of the third line.
+4. Choose **Plugins → Run plugin command…**, [search for `NumberLines`](../docs/screens/after/plugin-run.png) and click Run. Check that the third line has no number.
+
+```text
+1. Mercury
+2. Venus
+Earth
+```
+
+Ctrl-Z removes both numbers. Press Ctrl-Y to redo, then Ctrl-Z to undo again.
+
+To change the numbering style, choose **Plugins → Open plugin source**. Replace `". "` with `") "` in `main.kl` and save with Ctrl-S. Repeat from step 2. When the sample reopens, click at the start of `Mercury` before selecting the lines. The first line should now read `1) Mercury`.
+
+## Terminal and Vim mode
+
+In `ke` or Vim mode in `gke`, type each command with its colon and press Enter. If you already built the plugin in Standard mode, use `:pluginuse NumberLines` in a fresh session and start at step 3.
 
 1. Run `:pluginnew NumberLines`. It opens main.kl in a new project under `~/.keditor/projects/NumberLines`. This is the entire plugin.
 
@@ -56,7 +75,7 @@ The [desk example](desk.kl) implements `:Hello`, `:Stamp`, `:SelectLine`, `:Find
 - `setting(doc, key, fallback)` reads one string. `selectRange(first, from, last, to, mode)` returns a selection with inclusive endpoints. Use VISUAL, V-LINE or V-BLOCK. The default is VISUAL.
 - Return `diagnostics` as a list of `PluginDiagnostic { row; col; message }`. Press Enter on a row to jump. Use `items` for a read-only list of strings, `message` for the status line or `dialog` for a GUI alert. The terminal shows dialog text on its status line.
 - Limit all automatic events to selected paths with `"hookSuffixes":[".kl",".txt"]`. Suffix matches are case-sensitive. Omit the field to receive events for every file. Manual commands still work on all paths.
-- The [desk manifest](desk.kplugin) shows how to supply completion words. The [format guide](FORMATS.md) covers syntax and file patterns. Declare a command in `commands`, map it with `keys` or set `hooks` to any of open, pre-write and post-write. For example, `"keys":{"NORMAL f10":"Stamp"}` maps F10. Use `"toolbar":["Stamp"]` for a GUI button. The GUI builds its Commands menu and toolbar at startup. Newly loaded commands work immediately from the command line.
+- The [desk manifest](desk.kplugin) shows how to supply completion words. The [format guide](FORMATS.md) covers syntax and file patterns. Declare a command in `commands`, map it with `keys` or set `hooks` to any of open, pre-write and post-write. For example, `"keys":{"NORMAL f10":"Stamp"}` maps F10. Use `"toolbar":["Stamp"]` for a GUI button. The GUI builds its Commands menu and toolbar at startup. Newly loaded commands work immediately from Plugins → Run plugin command…, the command palette and the command line.
 
 ## Distribution and updates
 
