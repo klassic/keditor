@@ -6,10 +6,10 @@ import std.json.{decode, Json}
 import std.list.{distinct, sort}
 import std.test.{assertEquals}
 
-record Spec { patterns: List<String>; actions: Map<String, String>? }
-record Package { name: String; commands: List<String>; filetype: Spec }
+export record Spec { patterns: List<String>; actions: Map<String, String>? }
+export record Package { name: String; commands: List<String>; filetype: Spec }
 
-private def edit(name: String, text: String, commands: List<String>, error: String = ""): String = {
+def edit(name: String, text: String, commands: List<String>, error: String = ""): String = {
   write(name, text)
   mutable argv = ["--plugin-dir", plugins, name]
   foreach(cmd in commands) argv += if(startsWith(cmd, "@")) ["--keys", cmd.drop(1)] else ["-c", cmd]
@@ -19,9 +19,9 @@ private def edit(name: String, text: String, commands: List<String>, error: Stri
   result
 }
 
-private def json(text: String): Json = decode(text)
+def json(text: String): Json = decode(text)
 
-private def packages(): Unit = {
+def packages(): Unit = {
   val found: Array<String> = Array#empty()
   foreach(dir in Dir#list(plugins)) {
     val path = plugins + "/" + dir
@@ -51,7 +51,7 @@ private def packages(): Unit = {
   foreach(dir in ["json", "yaml", "html", "xml", "conf", "env", "toml", "csv", "markdown"]) assert(found.toList().contains(dir))
 }
 
-private def jsonTokens(): Unit = {
+def jsonTokens(): Unit = {
   val data = """{"b":1.2300,"a":9e+03,"a":"a \" b", "nested":[{},true,null]}"""
   val expected = replaceAll(data, ", \"nested\"", ",\"nested\"")
   assertEquals(edit("a.JSON", data, ["Format", "Minify"]), expected)
@@ -63,7 +63,7 @@ private def jsonTokens(): Unit = {
   assertEquals(edit("a.json", "[ 1 ]", ["reload json", "Minify"]), "[1]")
 }
 
-private def jsonLines(): Unit = {
+def jsonLines(): Unit = {
   val data = "{/* comment */ \"url\":\"https://example.org/a//b\", // note\n \"a\":[1,],}"
   assertEquals(json(edit("tsconfig.json", data, ["ToJson"])), json("""{"url":"https://example.org/a//b","a":[1]}"""))
   edit("a.jsonc", "{\"x\":1/*", ["Check"], "Unclosed block")
@@ -72,7 +72,7 @@ private def jsonLines(): Unit = {
   ()
 }
 
-private def conversions(): Unit = {
+def conversions(): Unit = {
   assertEquals(json(edit("a.yml", "route: [東京, 上野]\nok: true", ["Format", "ToJson"])), json("""{"route":["東京","上野"],"ok":true}"""))
   assertEquals(json(edit("a.yaml", "a: 1\n---\na: 2", ["ToJson"])), json("""[{"a":1},{"a":2}]"""))
   assert(contains(edit("a.json", "{\"place\":\"東京\"}", ["ToYaml"]), "東京"))
@@ -83,7 +83,7 @@ private def conversions(): Unit = {
   assertEquals(json(edit("a.toml", toml, ["ToJson"])), json("""{"pkg":{"name":"a=b"}}"""))
 }
 
-private def configuration(): Unit = {
+def configuration(): Unit = {
   val text = "# comment\nexport KEY = \"not_a_secret=#\"\nEMPTY="
   assertEquals(edit(".env.local", text, ["Format"]), replaceAll(text, " = ", "="))
   assertEquals(edit(".env", text, ["Example"]), "export KEY=\nEMPTY=")
@@ -104,7 +104,7 @@ private def configuration(): Unit = {
   assertEquals(edit("a.properties", "key\\:a = a=b", ["Format"]), "key\\:a=a=b")
 }
 
-private def markup(): Unit = {
+def markup(): Unit = {
   val xml = """<?xml version="1.0"?><r><!-- 日本 --><x a="a>b">Tom &amp; Sue</x><y><![CDATA[a < b]]></y></r>"""
   val result = edit("a.xml", xml, ["Format"])
   assert(contains(result, "\n  <!-- 日本 -->\n"))
@@ -123,7 +123,7 @@ private def markup(): Unit = {
   assertEquals(edit("a.html", "<main><span>東京\n</main>", ["CloseTag"]), "<main><span>東京</span>\n</main>")
 }
 
-private def tables(): Unit = {
+def tables(): Unit = {
   val data = "a,b,c\n1,\"two, 2\",\"He said \"\"yes\"\"\"\n2,\"line\nbreak\","
   assertEquals(edit("a.csv", data, ["ToTsv", "TsvToCsv"]), data)
   val rows: List<Json> = decode(edit("a.csv", data, ["ToJson"]))
@@ -135,7 +135,7 @@ private def tables(): Unit = {
   ()
 }
 
-private def context(): Unit = {
+def context(): Unit = {
   val keys = "ialpha<Esc>:Comment<CR>:bn<CR>ibeta<Esc>:Comment<CR>"
   assertEquals(ke(["--plugin-dir", plugins, "x.py", "y.js", "--keys", keys]), "// beta\n")
   assertEquals(edit("x.html", "  body\naside", ["@ggVj:Comment<CR>"]), "  <!-- body -->\n<!-- aside -->")
@@ -148,7 +148,7 @@ private def context(): Unit = {
   ()
 }
 
-def checkFormats(): Unit = {
+export def checkFormats(): Unit = {
   checkCase("load every format separately", packages)
   checkCase("JSON number spelling, selection, undo and EOL", jsonTokens)
   checkCase("JSONC and JSON lines", jsonLines)

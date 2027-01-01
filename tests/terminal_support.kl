@@ -5,7 +5,7 @@ import std.test.{assertEquals}
 
 // The terminal tests already bind the host OS, including its way of making
 // a symbolic link. Exercise the same write guard on all three systems.
-def checkLink(editor: String, folder: String, create: (String, String) => Boolean): Unit = {
+export def checkLink(editor: String, folder: String, create: (String, String) => Boolean): Unit = {
   val file = folder + "/real"
   val link = folder + "/link"
   write(file, "untouched")

@@ -10,7 +10,7 @@ import std.unicode.{graphemes, displayWidth, cutToWidth, padToWidth}
 
 // Text coordinates are code points. Only the horizontal scroll offset is in
 // terminal cells. No input from a file or plugin is itself terminal markup.
-record View {
+export record View {
   lines: Array<String>
   row: Int
   col: Int
@@ -37,21 +37,21 @@ record View {
   menu: Completion? = null
 }
 
-record Frame { text: String; top: Int; left: Int }
+export record Frame { text: String; top: Int; left: Int }
 
-private val csi = "\u001b["
-private val reset = csi + "0m"
-private val erase = csi + "2K"
+val csi = "\u001b["
+val reset = csi + "0m"
+val erase = csi + "2K"
 
-private def moveTo(row: Int, col: Int): String = csi + "#{row + 1};#{col + 1}H"
+def moveTo(row: Int, col: Int): String = csi + "#{row + 1};#{col + 1}H"
 
-record Palette {
+export record Palette {
   body: String; active: String; muted: String; accent: String
   keyword: String; literal: String; number: String; comment: String; title: String
   matchBg: String; selection: String; bar: String; badge: String
 }
 
-private def palette(theme: String, mode: String): Palette = {
+def palette(theme: String, mode: String): Palette = {
   val light = theme == "light"
   val mono = theme == "mono"
   def ink(d: Int, l: Int, style: String = "0"): String =
@@ -85,22 +85,22 @@ private def palette(theme: String, mode: String): Palette = {
 // Remove C0, DEL and C1, including escape sequences in a file name, a
 // pasted command or a plugin's message. Keep one placeholder per code point
 // so that caret indices in command mode do not change.
-private def control(code: Int): Boolean = code < 32 || (code >= 127 && code <= 159)
+def control(code: Int): Boolean = code < 32 || (code >= 127 && code <= 159)
 
-private def plain(text: String): String = {
+def plain(text: String): String = {
   val parts: Array<String> = Array#empty()
   foreach(ch in text) parts.push(if(control(codePoint(ch))) "?" else ch)
   join(parts.toList(), "")
 }
 
-def cellWidth(ch: String, cell: Int, tab: Int): Int = {
+export def cellWidth(ch: String, cell: Int, tab: Int): Int = {
   if(ch == "\t") return tab - cell % tab
   if(ch.byteLength() == 1 || control(codePoint(ch))) return 1
   displayWidth(ch)
 }
 
 // Place a cursor inside a multi-code-point cluster on its first cell.
-private def cellOf(line: String, col: Int, tab: Int): Int = {
+def cellOf(line: String, col: Int, tab: Int): Int = {
   if(col <= 0) return 0
   if(col > 512 && line.byteLength() == length(line) && !contains(line, "\t")) return min(col, line.byteLength())
   mutable i = 0
@@ -125,7 +125,7 @@ private def cellOf(line: String, col: Int, tab: Int): Int = {
   x
 }
 
-private def language(view: View, plugin: Language?): String = {
+def language(view: View, plugin: Language?): String = {
   if(view.theme == "mono") return ""
   if(view.mode == "PANEL" && view.path == "Help") return "help"
   if(!view.syntax) return ""
@@ -137,18 +137,18 @@ private def language(view: View, plugin: Language?): String = {
   ""
 }
 
-private val keywords = " def val mutable private import module as enum case record extension class type trait where match if else then while foreach for in do break continue return cleanup new true false null let fn mut fun const var function export from async await pub impl struct try catch throw switch and not or elif pass "
+val keywords = " def val mutable private import module as enum case record extension class type trait where match if else then while foreach for in do break continue return cleanup new true false null let fn mut fun const var function export from async await pub impl struct try catch throw switch and not or elif pass "
 
-private def digit(b: Int): Boolean = b >= 48 && b <= 57
+def digit(b: Int): Boolean = b >= 48 && b <= 57
 
-private def letter(b: Int): Boolean =
+def letter(b: Int): Boolean =
   b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
 
-record Token { end: Int; color: String }
+export record Token { end: Int; color: String }
 
 // Single-line lexer. All delimiters are ASCII, so even the offsets of
 // strings with non-ASCII contents can be found without rescanning UTF-8.
-private def token(line: String, start: Int, lang: String, words: String, p: Palette): Token = {
+def token(line: String, start: Int, lang: String, words: String, p: Palette): Token = {
   val n = line.byteLength()
   val b = line.byteAt(start)
   mutable i = start + 1
@@ -223,7 +223,7 @@ private def token(line: String, start: Int, lang: String, words: String, p: Pale
   Token { end = i; color = "" }
 }
 
-private def selected(v: View, row: Int, col: Int): Boolean = {
+def selected(v: View, row: Int, col: Int): Boolean = {
   if(row < min(v.row, v.anchorRow) || row > max(v.row, v.anchorRow)) return false
   if(v.mode == "V-LINE") return true
   if(v.mode == "V-BLOCK") return col >= min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
@@ -233,7 +233,7 @@ private def selected(v: View, row: Int, col: Int): Boolean = {
   else (row != v.anchorRow || col >= v.anchorCol) && (row != v.row || col <= v.col)
 }
 
-private def matchesAt(line: String, start: Int, query: String): Boolean = {
+def matchesAt(line: String, start: Int, query: String): Boolean = {
   if(start + query.byteLength() > line.byteLength()) return false
   mutable i = 0
   while(i < query.byteLength()) {
@@ -245,7 +245,7 @@ private def matchesAt(line: String, start: Int, query: String): Boolean = {
 
 // Limit work on very long lines to a prefix reaching past the viewport.
 // Keep a whole UTF-8 character at the cut, with room for combining marks.
-private def prefix(line: String, right: Int): String = {
+def prefix(line: String, right: Int): String = {
   mutable end = right * 4 + 128
   while(end < line.byteLength()) {
     while((line.byteAt(end) & 192) == 128) end -= 1
@@ -256,7 +256,7 @@ private def prefix(line: String, right: Int): String = {
   line
 }
 
-private def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String): String = {
+def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String): String = {
   val right = left + width
   val line = prefix(v.lines[row], right)
   if(line == "") return (if(selected(v, row, 0)) p.selection + " " else "")
@@ -311,7 +311,7 @@ private def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, wor
   join(out.toList(), "")
 }
 
-private def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
+def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
   if(width == 0) return ""
   val distance = if(row < v.row) v.row - row else row - v.row
   val number = if(v.relative && (distance > 0 || !v.numbering)) distance else row + 1
@@ -319,7 +319,7 @@ private def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
   shade + "#{number}".padStart(width - 2, " ") + "  "
 }
 
-private def statusBar(v: View, width: Int, p: Palette, plugin: Language?): String = {
+def statusBar(v: View, width: Int, p: Palette, plugin: Language?): String = {
   val badge = if(width >= 24) " #{v.mode} " else substring(v.mode, 0, 1)
   val mark = if(v.dirty) " [+]" else ""
   val position = " #{v.row + 1}:#{v.col + 1} "
@@ -338,12 +338,12 @@ private def statusBar(v: View, width: Int, p: Palette, plugin: Language?): Strin
 
 // Pane bounds include its status bar. The command line belongs to the
 // entire screen. Cursor coordinates are absolute, scroll offsets local.
-record Pane { x: Int; y: Int; width: Int; height: Int }
-record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int }
+export record Pane { x: Int; y: Int; width: Int; height: Int }
+export record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int }
 
 // The popup stays in the active text area, even in a horizontally scrolled
 // split. Flip it above the cursor if there is more space there.
-private def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<String>): Unit = {
+def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<String>): Unit = {
   val below = pane.height - 2 - y
   val count = min(min(menu.items.size(), 7), max(y, below))
   if(count <= 0 || pane.width < 4) return ()
@@ -369,12 +369,12 @@ private def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out:
   }
 }
 
-def gutterWidth(count: Int, cols: Int, enabled: Boolean): Int = {
+export def gutterWidth(count: Int, cols: Int, enabled: Boolean): Int = {
   val digits = max(2, length("#{count}"))
   if(enabled && cols >= digits + 8) digits + 3 else 0
 }
 
-private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<String>): Viewport = {
+def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<String>): Viewport = {
   val cols = pane.width
   val bodyRows = max(0, pane.height - 1)
   val top = clamp(view.top, max(0, view.row - max(1, bodyRows) + 1), view.row)
@@ -419,7 +419,7 @@ private def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out:
   }
 }
 
-private def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: Int, out: Array<String>): Frame = {
+def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: Int, out: Array<String>): Frame = {
   out.push(moveTo(rows - 1, 0) + p.body + erase)
   mutable cursorRow = placement.cursorRow
   mutable cursorCol = placement.cursorCol
@@ -462,7 +462,7 @@ private def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, 
 
 // Compose a complete frame. The editor owns the alternate screen and
 // writes the result once. Only finishFrame makes the cursor visible.
-def render(view: View, width: Int, height: Int): Frame = {
+export def render(view: View, width: Int, height: Int): Frame = {
   val pane = Pane { x = 0; y = 0; width = max(1, width); height = max(0, height - 1) }
   val out = Array#fromList([csi + "?25l"])
   val p = palette(view.theme, view.mode)
@@ -470,10 +470,10 @@ def render(view: View, width: Int, height: Int): Frame = {
   finishFrame(view, placement, p, pane.width, pane.height + 1, out)
 }
 
-def fitsPair(width: Int, height: Int, vertical: Boolean): Boolean =
+export def fitsPair(width: Int, height: Int, vertical: Boolean): Boolean =
   if(vertical) width >= 50 else height >= 10
 
-def panePair(cols: Int, rows: Int, vertical: Boolean): (Pane, Pane) = {
+export def panePair(cols: Int, rows: Int, vertical: Boolean): (Pane, Pane) = {
   // One separator cell between columns. In a stack the upper status bar
   // separates the two views; odd spare rows go to the lower pane.
   val first = Pane {
@@ -490,7 +490,7 @@ def panePair(cols: Int, rows: Int, vertical: Boolean): (Pane, Pane) = {
   (first, second)
 }
 
-def renderPair(active: View, passive: View, width: Int, height: Int, vertical: Boolean, activeFirst: Boolean): Frame = {
+export def renderPair(active: View, passive: View, width: Int, height: Int, vertical: Boolean, activeFirst: Boolean): Frame = {
   if(!fitsPair(width, height, vertical)) return render(active, width, height)
   val cols = max(1, width)
   val rows = max(1, height)

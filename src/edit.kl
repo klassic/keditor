@@ -5,27 +5,27 @@ import motion
 import std.math.{min, max, clamp}
 import std.unicode.{upperCase, lowerCase, displayWidth}
 
-mutable mode = "NORMAL"
-mutable anchorRow = 0
-mutable anchorCol = 0
-mutable register = ""
-mutable autoIndent = true
-mutable expandTab = true
-mutable tabstop = 4
+export mutable mode: String = "NORMAL"
+export mutable anchorRow: Int = 0
+export mutable anchorCol: Int = 0
+export mutable register: String = ""
+export mutable autoIndent: Boolean = true
+export mutable expandTab: Boolean = true
+export mutable tabstop: Int = 4
 
-record Clip { text: String; kind: String }
-mutable registers: Map<String, Clip> = %[]
+export record Clip { text: String; kind: String }
+export mutable registers: Map<String, Clip> = %[]
 
-def visual(): Boolean = startsWith(mode, "V")
-def inserting(): Boolean = mode == "INSERT" || mode == "REPLACE"
+export def visual(): Boolean = startsWith(mode, "V")
+export def inserting(): Boolean = mode == "INSERT" || mode == "REPLACE"
 
-def rowSpan(first: Int, last: Int): Span = Span {
+export def rowSpan(first: Int, last: Int): Span = Span {
   start = Pos { row = first; col = 0 }
   end = Pos { row = last; col = 0 }
   linewise = true
 }
 
-def selection(): Span = {
+export def selection(): Span = {
   val first = min(row, anchorRow)
   val last = max(row, anchorRow)
   if(mode == "V-LINE") return rowSpan(first, last)
@@ -40,7 +40,7 @@ def selection(): Span = {
   }
 }
 
-def visualMode(next: String): Unit = {
+export def visualMode(next: String): Unit = {
   if(!visual()) {
     anchorRow = row
     anchorCol = col
@@ -48,17 +48,17 @@ def visualMode(next: String): Unit = {
   mode = if(mode == next) "NORMAL" else next
 }
 
-def indentation(text: String): String = {
+export def indentation(text: String): String = {
   mutable n = 0
   while(n < length(text) && (text[n] == " " || text[n] == "\t")) n += 1
   text.take(n)
 }
 
-def firstNonblank(): Unit = {
+export def firstNonblank(): Unit = {
   col = min(length(indentation(line())), max(0, length(line()) - 1))
 }
 
-private def shift(text: String, right: Boolean): String = {
+def shift(text: String, right: Boolean): String = {
   if(right) return (if(expandTab) " ".repeat(tabstop) else "\t") + text
   if(startsWith(text, "\t")) return text.drop(1)
   mutable n = 0
@@ -66,13 +66,13 @@ private def shift(text: String, right: Boolean): String = {
   text.drop(n)
 }
 
-private def swapCase(text: String): String = {
+def swapCase(text: String): String = {
   val out: Array<String> = Array#empty()
   foreach(c in text.chars()) out.push(if(upperCase(c) == c) lowerCase(c) else upperCase(c))
   out.join("")
 }
 
-private def storeClip(clip: Clip, yank: Boolean): Unit = {
+def storeClip(clip: Clip, yank: Boolean): Unit = {
   if(register == "_") return ()
   mutable data = clip
   val name = toLowerCase(register)
@@ -94,18 +94,18 @@ private def storeClip(clip: Clip, yank: Boolean): Unit = {
   registers = registers.put("", data)
 }
 
-private mutable started = false
-private mutable blockLast = -1
-private mutable blockStart = 0
-private mutable blockRow = 0
+mutable started = false
+mutable blockLast = -1
+mutable blockStart = 0
+mutable blockRow = 0
 
-def startInsert(replace: Boolean = false, changed: Boolean = false): Unit = {
+export def startInsert(replace: Boolean = false, changed: Boolean = false): Unit = {
   mode = if(replace) "REPLACE" else "INSERT"
   started = changed
   blockLast = -1
 }
 
-def blockInsert(after: Boolean, changed: Boolean = false): Unit = {
+export def blockInsert(after: Boolean, changed: Boolean = false): Unit = {
   val span = selection()
   row = span.start.row
   col = min(length(line()), if(after) span.end.col else span.start.col)
@@ -115,12 +115,12 @@ def blockInsert(after: Boolean, changed: Boolean = false): Unit = {
   blockRow = row
 }
 
-def beginInsertEdit(): Unit = {
+export def beginInsertEdit(): Unit = {
   if(!started) checkpoint()
   started = true
 }
 
-def finishInsert(): Unit = {
+export def finishInsert(): Unit = {
   if(started && row == blockRow && blockLast > row && col > blockStart) {
     val added = substring(line(), blockStart, col)
     mutable i = row + 1
@@ -136,7 +136,7 @@ def finishInsert(): Unit = {
   position(here())
 }
 
-def openLine(below: Boolean): Unit = {
+export def openLine(below: Boolean): Unit = {
   val prefix = if(autoIndent) indentation(line()) else ""
   checkpoint()
   if(below) row += 1
@@ -146,7 +146,7 @@ def openLine(below: Boolean): Unit = {
 }
 
 // Move the tail once for a whole paste, including repeated linewise puts.
-def insertRows(at: Int, pieces: Array<String>, count: Int): Unit = {
+export def insertRows(at: Int, pieces: Array<String>, count: Int): Unit = {
   if(pieces.isEmpty()) return ()
   val n = pieces.size() * count
   mutable i = lines.size()
@@ -167,7 +167,7 @@ def insertRows(at: Int, pieces: Array<String>, count: Int): Unit = {
 
 // Insert literal text without interpreting embedded keys or reindenting
 // individual lines. Used by bracketed paste and character registers.
-def insertText(text: String, replace: Boolean = false): Unit = {
+export def insertText(text: String, replace: Boolean = false): Unit = {
   val before = line().take(col)
   val after = line().drop(min(length(line()), col + (if(replace) length(text) else 0)))
   if(!contains(text, "\n")) {
@@ -186,7 +186,7 @@ def insertText(text: String, replace: Boolean = false): Unit = {
 
 // Only acceptance touches the buffer. Replace the prefix too, so a match
 // found with 'ignorecase' gets the spelling of the original identifier.
-def completeWord(start: Int, word: String): Unit = {
+export def completeWord(start: Int, word: String): Unit = {
   val end = start + length(word)
   val suffix = word.drop(col - start)
   val skip = if(mode == "REPLACE" || startsWith(line().drop(col), suffix)) length(suffix) else 0
@@ -198,7 +198,7 @@ def completeWord(start: Int, word: String): Unit = {
   col = end
 }
 
-def insertKey(key: String): Unit = {
+export def insertKey(key: String): Unit = {
   if(key == "escape" || key == "ctrl-c") return finishInsert()
   if(key == "insert") {
     mode = if(mode == "INSERT") "REPLACE" else "INSERT"
@@ -260,7 +260,7 @@ def insertKey(key: String): Unit = {
   }
 }
 
-private def cutRows(a: Int, b: Int): Unit = {
+def cutRows(a: Int, b: Int): Unit = {
   val count = b - a + 1
   mutable i = a
   while(i + count < lines.size()) {
@@ -272,7 +272,7 @@ private def cutRows(a: Int, b: Int): Unit = {
 
 // A single range implementation serves normal operators, text objects,
 // visual selections, and Ex ranges. Clip boundaries never split UTF-8.
-def operate(op: String, span: Span, save: Boolean = true): Unit = {
+export def operate(op: String, span: Span, save: Boolean = true): Unit = {
   val a = span.start
   val b = span.end
   val block = mode == "V-BLOCK" && !span.linewise
@@ -325,7 +325,7 @@ def operate(op: String, span: Span, save: Boolean = true): Unit = {
   }
 }
 
-def put(after: Boolean, count: Int): Unit = {
+export def put(after: Boolean, count: Int): Unit = {
   val clip = registers.get(toLowerCase(register)) ?? return ()
   checkpoint()
   val selectionMode = mode
@@ -360,7 +360,7 @@ def put(after: Boolean, count: Int): Unit = {
   position(here())
 }
 
-def joinLines(count: Int, space: Boolean): Unit = {
+export def joinLines(count: Int, space: Boolean): Unit = {
   val last = min(lines.size() - 1, row + max(2, count) - 1)
   if(last == row) return ()
   checkpoint()

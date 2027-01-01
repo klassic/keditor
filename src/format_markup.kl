@@ -3,15 +3,15 @@ module format_markup
 import std.result.{fail, unwrap}
 import std.xml.{parseXml}
 
-private val voidNames = "area base br col embed hr img input link meta param source track wbr".words()
-private val optional = "html head body p li dt dd rt rp optgroup option colgroup thead tbody tfoot tr td th".words()
-private val blocks = "html head body title meta link base script style div header main section article aside footer address nav figure figcaption p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd details summary blockquote pre hr form fieldset table thead tbody tfoot tr th td template".words()
-private val rawNames = "script style textarea title".words()
+val voidNames = "area base br col embed hr img input link meta param source track wbr".words()
+val optional = "html head body p li dt dd rt rp optgroup option colgroup thead tbody tfoot tr td th".words()
+val blocks = "html head body title meta link base script style div header main section article aside footer address nav figure figcaption p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd details summary blockquote pre hr form fieldset table thead tbody tfoot tr th td template".words()
+val rawNames = "script style textarea title".words()
 
-record Tag { first: Int; last: Int; depth: Int; parent: Int }
-record OpenTag { name: String; id: Int; index: Int }
+export record Tag { first: Int; last: Int; depth: Int; parent: Int }
+export record OpenTag { name: String; id: Int; index: Int }
 
-private def at(text: String, i: Int, part: String, ignoreCase: Boolean = false): Boolean = {
+def at(text: String, i: Int, part: String, ignoreCase: Boolean = false): Boolean = {
   if(i + part.byteLength() > text.byteLength()) return false
   mutable j = 0
   while(j < part.byteLength()) {
@@ -22,7 +22,7 @@ private def at(text: String, i: Int, part: String, ignoreCase: Boolean = false):
   true
 }
 
-private def until(text: String, start: Int, marker: String): Int = {
+def until(text: String, start: Int, marker: String): Int = {
   mutable i = start
   while(i < text.byteLength()) {
     if(at(text, i, marker)) return i + marker.byteLength()
@@ -32,7 +32,7 @@ private def until(text: String, start: Int, marker: String): Int = {
 }
 
 // Find a tag boundary without breaking on a quoted > or a DOCTYPE subset.
-private def tagEnd(text: String, start: Int): Int = {
+def tagEnd(text: String, start: Int): Int = {
   mutable quote = 0
   mutable subset = 0
   mutable i = start + 1
@@ -49,14 +49,14 @@ private def tagEnd(text: String, start: Int): Int = {
   fail("Unterminated tag at byte #{start + 1}")
 }
 
-private def implicit(name: String, next: String): Boolean =
+def implicit(name: String, next: String): Boolean =
   name == "p" && blocks.contains(next) ||
   name == "li" && next == "li" || name == "head" && next == "body" ||
   (name == "dt" || name == "dd") && (next == "dt" || next == "dd") ||
   (name == "th" || name == "td") && (next == "th" || next == "td" || next == "tr") ||
   name == "tr" && next == "tr" || name == "option" && next == "option"
 
-private def reflow(text: String, tags: Array<Tag>, mixed: Array<Boolean>): String = {
+def reflow(text: String, tags: Array<Tag>, mixed: Array<Boolean>): String = {
   val out: Array<String> = Array#empty()
   mutable pos = 0
   foreach(tag in tags) {
@@ -73,7 +73,7 @@ private def reflow(text: String, tags: Array<Tag>, mixed: Array<Boolean>): Strin
 
 // Preserve original tags, attributes, comments and character data. Only
 // whitespace between tags in element-only containers is indentation.
-def markup(cmd: String, text: String, html: Boolean): String = {
+export def markup(cmd: String, text: String, html: Boolean): String = {
   val closeTag = endsWith(cmd, "CloseTag")
   val check = endsWith(cmd, "Check")
   if(!html && !closeTag) {

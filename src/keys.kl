@@ -10,41 +10,41 @@ import omni.{symbolMenu, filterSymbols}
 import std.math.{min, max, clamp}
 import std.result.{attempt}
 
-mutable prompt = ""
-mutable caret = 0
-mutable pageHeight = 22
-mutable failed = false
-mutable menu: Completion? = null
-private mutable ctrlX = false
+export mutable prompt: String = ""
+export mutable caret: Int = 0
+export mutable pageHeight: Int = 22
+export mutable failed: Boolean = false
+export mutable menu: Completion? = null
+mutable ctrlX = false
 
-private mutable digits = 0
-private mutable multiplier = 0
-private mutable operator = ""
-private mutable awaiting = ""
-private mutable lastFind = ""
-private mutable lastTarget = ""
-private mutable goalCol = -1
-private mutable recording = ""
-private mutable lastMacro = ""
-private mutable macros: Map<String, List<String>> = %[]
-private val recorded: Array<String> = Array#empty()
-private val sequence: Array<String> = Array#empty()
-private mutable previous: List<String> = []
-private mutable beforeChange = 0
-private mutable repeatable = true
-private mutable depth = 0
-private mutable replayed = 0
-private val history: Array<String> = Array#empty()
-private mutable historyAt = 0
+mutable digits = 0
+mutable multiplier = 0
+mutable operator = ""
+mutable awaiting = ""
+mutable lastFind = ""
+mutable lastTarget = ""
+mutable goalCol = -1
+mutable recording = ""
+mutable lastMacro = ""
+mutable macros: Map<String, List<String>> = %[]
+val recorded: Array<String> = Array#empty()
+val sequence: Array<String> = Array#empty()
+mutable previous: List<String> = []
+mutable beforeChange = 0
+mutable repeatable = true
+mutable depth = 0
+mutable replayed = 0
+val history: Array<String> = Array#empty()
+mutable historyAt = 0
 
-def pendingKeys(): String =
+export def pendingKeys(): String =
   (if(recording != "") "recording @" + recording + "  " else "") +
   (if(ctrlX) "^X  ^O Klassic" else "") +
   (if(register != "") "\"" + register else "") +
   (if(multiplier > 0) toString(multiplier) else "") + operator +
   (if(digits > 0) toString(digits) else "") + awaiting
 
-private def clearPending(): Unit = {
+def clearPending(): Unit = {
   ctrlX = false
   operator = ""
   awaiting = ""
@@ -53,7 +53,7 @@ private def clearPending(): Unit = {
   multiplier = 0
 }
 
-def resetInput(): Unit = {
+export def resetInput(): Unit = {
   menu = null
   if(inserting()) finishInsert()
   mode = "NORMAL"
@@ -65,19 +65,19 @@ def resetInput(): Unit = {
   clearPending()
 }
 
-private def countArg(): Int =
+def countArg(): Int =
   if(multiplier == 0) digits else min(9999, multiplier * max(1, digits))
 
-private def countOrOne(): Int = max(1, countArg())
+def countOrOne(): Int = max(1, countArg())
 
-private def startPrompt(key: String): Unit = {
+def startPrompt(key: String): Unit = {
   if(key == ":") repeatable = false
   prompt = key + (if(key == ":" && visual()) "'<,'>" else "")
   caret = length(prompt)
   historyAt = history.size()
 }
 
-private def recall(step: Int): Unit = {
+def recall(step: Int): Unit = {
   mutable i = historyAt + step
   while(i >= 0 && i < history.size() && history[i][0] != prompt[0]) i += step
   if(i < 0) return ()
@@ -86,7 +86,7 @@ private def recall(step: Int): Unit = {
   caret = length(prompt)
 }
 
-private def promptKey(key: String): Unit = {
+def promptKey(key: String): Unit = {
   if(key == "enter") {
     val text = prompt.drop(1)
     val prefix = prompt[0]
@@ -132,7 +132,7 @@ private def promptKey(key: String): Unit = {
   }
 }
 
-private def panelKey(key: String): Unit = {
+def panelKey(key: String): Unit = {
   if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
@@ -147,7 +147,7 @@ private def panelKey(key: String): Unit = {
   }
 }
 
-private def replay(events: List<String>, times: Int): Unit = {
+def replay(events: List<String>, times: Int): Unit = {
   if(depth >= 12) __fail("Macro recursion limit")
   depth += 1
   clearPending()
@@ -164,7 +164,7 @@ private def replay(events: List<String>, times: Int): Unit = {
   } cleanup { depth -= 1 }
 }
 
-private def doMotion(key: String, arg: String): Unit = {
+def doMotion(key: String, arg: String): Unit = {
   val n = countArg()
   if(operator != "" || key == "i" || key == "a") {
     val motion = if(operator == "c" && (key == "w" || key == "W")) "c" + key else key
@@ -191,7 +191,7 @@ private def doMotion(key: String, arg: String): Unit = {
   clearPending()
 }
 
-private def replaceChar(key: String): Unit = {
+def replaceChar(key: String): Unit = {
   if(length(key) != 1 && key != "enter" && key != "tab") return ()
   val n = countOrOne()
   if(col + n > length(line())) return ()
@@ -204,7 +204,7 @@ private def replaceChar(key: String): Unit = {
   }
 }
 
-private def argument(key: String): Unit = {
+def argument(key: String): Unit = {
   val prefix = awaiting
   awaiting = ""
   if(prefix == "g") {
@@ -265,7 +265,7 @@ private def argument(key: String): Unit = {
   clearPending()
 }
 
-private def visualKey(key: String): Unit = {
+def visualKey(key: String): Unit = {
   val span = selection()
   if(key == "o") {
     val old = here()
@@ -283,7 +283,7 @@ private def visualKey(key: String): Unit = {
   else if(length(key) == 1 && contains("dcy<>~uU=", key)) operate(key, span)
 }
 
-private def normalKey(key: String): Unit = {
+def normalKey(key: String): Unit = {
   if(key == "escape" || key == "ctrl-c") {
     mode = "NORMAL"
     clearPending()
@@ -370,11 +370,11 @@ private def normalKey(key: String): Unit = {
 // A dot repeat must insert the same spelling even after the candidate
 // order changes. Keep raw keystrokes for macros, but omit menu navigation
 // from the change and remember the accepted edit relative to the cursor.
-private def omitPreviewKey(): Unit = {
+def omitPreviewKey(): Unit = {
   if(depth == 0 && !sequence.isEmpty()) { sequence.pop(); () }
 }
 
-private def accept(shown: Completion, key: String, keepKey: Boolean): Unit = {
+def accept(shown: Completion, key: String, keepKey: Boolean): Unit = {
   val word = shown.items[max(0, shown.selected)].word
   if(depth == 0) {
     omitPreviewKey()
@@ -385,7 +385,7 @@ private def accept(shown: Completion, key: String, keepKey: Boolean): Unit = {
   if(keepKey) insertKey(key)
 }
 
-private def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
+def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
   if(startsWith(key, "complete:")) {
     val edit = key.drop(9)
     val sep = indexOf(edit, ":")
@@ -445,7 +445,7 @@ private def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
   }
 }
 
-private def dispatch(key: String): Unit = {
+def dispatch(key: String): Unit = {
   val shown = menu
   val extended = ctrlX
   ctrlX = false
@@ -484,7 +484,7 @@ private def dispatch(key: String): Unit = {
   if(inserting()) typing(key, shown, extended) else normalKey(key)
 }
 
-private def step(key: String): Unit = {
+def step(key: String): Unit = {
   if(recording != "" && !(key == "q" && mode == "NORMAL" && awaiting == "" && prompt == "")) recorded.push(key)
   if(sequence.isEmpty()) {
     beforeChange = changeNumber()
@@ -501,7 +501,7 @@ private def step(key: String): Unit = {
 
 // Keep the same error boundary for interactive, macro and scripted input.
 // A bad command must never leave the terminal or a pending operator stuck.
-def feed(key: String): Unit = {
+export def feed(key: String): Unit = {
   if(!running) return ()
   failed = false
   status = ""

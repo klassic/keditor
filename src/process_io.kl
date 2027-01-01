@@ -7,7 +7,7 @@ import std.result.{attempt, fail, unwrap}
 
 // Drain output while writing input, even for messages larger than a pipe.
 // Bound both the I/O and waiting for an exit after the child closes stdout.
-def requestProcess(program: String, arguments: List<String>, request: String, timeout: Int): String = {
+export def requestProcess(program: String, arguments: List<String>, request: String, timeout: Int): String = {
   val child = startProcess(program, arguments, joinErrors = true)
   val replies: Channel<Result<String, String>> = channel()
   val deadline = Time#nowMillis() + long(timeout)

@@ -9,7 +9,7 @@ import terminal_support.{checkLink}
 
 // Only the shared library names and the variadic calls are host specific.
 // Keep all scenarios and the terminal state checks in one place.
-record Pty {
+export record Pty {
   mac: Boolean
   pair: (Long, Long, Long) => Int
   ttyname: (Int) => String
@@ -26,12 +26,12 @@ record Pty {
   free: (Long) => Unit
 }
 
-private val csi = "\u001b["
-private val path = "notes with spaces.txt"
+val csi = "\u001b["
+val path = "notes with spaces.txt"
 
 // A separate process connects its three streams to the slave, then replaces
 // itself with ke. The test runner never changes its own terminal settings.
-private def attach(api: Pty, device: String, editor: String): Unit = {
+def attach(api: Pty, device: String, editor: String): Unit = {
   val fd = api.open(device)
   assert(fd > 2)
   foreach(i in [0, 1, 2]) assertEquals(api.dup2(fd, i), i)
@@ -40,7 +40,7 @@ private def attach(api: Pty, device: String, editor: String): Unit = {
   fail("Cannot start " + editor)
 }
 
-private def exercise(api: Pty, driver: String, editor: String, folder: String, save: Boolean): Unit = {
+def exercise(api: Pty, driver: String, editor: String, folder: String, save: Boolean): Unit = {
   val file = folder + "/" + path
   write(file, "seed\n")
   // Two fds, winsize, one pollfd, termios, then a 64 KiB read buffer.
@@ -154,7 +154,7 @@ private def exercise(api: Pty, driver: String, editor: String, folder: String, s
   }
 }
 
-def runPty(api: Pty): Unit = {
+export def runPty(api: Pty): Unit = {
   if(!args().isEmpty()) {
     val argv = Array#fromList(args())
     assert(argv.size() == 3 && argv[0] == "--slave")

@@ -5,25 +5,25 @@ import std.unicode.{graphemes, displayWidth}
 import std.math.{max}
 import screen.{Frame, cellWidth}
 
-record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
-val originX = 8
-val originY = 42
+export record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
+export val originX: Int = 8
+export val originY: Int = 42
 
 // The v0.15.0 compiler has a single UI typeface. Newer std.gui builds
 // supply the native monospace drawing and measuring functions together.
-record CodeFont {
+export record CodeFont {
   measure: (String, Int, Boolean) => Int
   draw: (Widget, Int, Int, String, Int, String, Boolean) => Unit
 }
-private mutable widths: Map<String, Int> = %[]
+mutable widths: Map<String, Int> = %[]
 
-private def advance(size: Int, face: CodeFont?): Int = {
+def advance(size: Int, face: CodeFont?): Int = {
   if(face == null) return max(1, size - 2)
   val measure = face.measure
   max(1, (measure("0000000000000000", size, false) + 8) / 16)
 }
 
-def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid = {
+export def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid = {
   val stepX = advance(font, face)
   val stepY = font * 2 + 1
   Grid { width; height; font; stepX; stepY; cols = max(1, (width - 2 * originX) / stepX); rows = max(2, (height - originY) / stepY) }
@@ -31,7 +31,7 @@ def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid =
 
 // Map a mouse hit back to a code point. Either cell of a wide character,
 // or any cell of an expanded tab, selects the start of that grapheme.
-def columnAt(line: String, cell: Int, tab: Int): Int = {
+export def columnAt(line: String, cell: Int, tab: Int): Int = {
   if(cell <= 0) return 0
   mutable x = 0
   mutable col = 0
@@ -43,7 +43,7 @@ def columnAt(line: String, cell: Int, tab: Int): Int = {
   col
 }
 
-def keyName(event: KeyEvent): String = {
+export def keyName(event: KeyEvent): String = {
   val key = toLowerCase(event.key)
   if(event.ctrl && !event.alt) return "ctrl-" + key
   if(event.text != "" && codePoint(event.text[0]) >= 32 && event.text != "\u007f") return event.text
@@ -56,10 +56,10 @@ def keyName(event: KeyEvent): String = {
   else key
 }
 
-def surface(light: Boolean): String = if(light) "#FAFBFE" else "#171B24"
-def accent(light: Boolean): String = if(light) "#007D73" else "#56D8BD"
+export def surface(light: Boolean): String = if(light) "#FAFBFE" else "#171B24"
+export def accent(light: Boolean): String = if(light) "#007D73" else "#56D8BD"
 
-private def shade(n: String): String = n match {
+def shade(n: String): String = n match {
   case "234" => surface(false)
   case "236" => "#222A37"
   case "238" => "#303D50"
@@ -96,7 +96,7 @@ private def shade(n: String): String = n match {
 // A Frame is produced by screen.kl after escaping all user text. Interpret
 // only its own move, erase, color and cursor operations. No terminal or
 // subprocess is involved. Draw glyphs on the editor's display-cell grid.
-def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, face: CodeFont?): Unit = {
+export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, face: CodeFont?): Unit = {
   val body = surface(light)
   val ink = if(light) shade("235") else shade("252")
   mutable bg = body

@@ -5,7 +5,7 @@ import std.result.{fail}
 
 // One pass over bytes. A newline inside a quoted field is part of that
 // field, including when the selected rows span several screen lines.
-private def records(text: String, sep: Int): Array<Array<String>> = {
+def records(text: String, sep: Int): Array<Array<String>> = {
   val rows: Array<Array<String>> = Array#empty()
   mutable row: Array<String> = Array#empty()
   val n = text.byteLength()
@@ -44,7 +44,7 @@ private def records(text: String, sep: Int): Array<Array<String>> = {
   rows
 }
 
-private def objects(rows: Array<Array<String>>): String = {
+def objects(rows: Array<Array<String>>): String = {
   val headers = rows[0]
   mutable seen: Set<String> = %()
   foreach(header in headers) {
@@ -60,7 +60,7 @@ private def objects(rows: Array<Array<String>>): String = {
   pretty(JArr(result.toList()))
 }
 
-def table(cmd: String, text: String, csv: Boolean): String = {
+export def table(cmd: String, text: String, csv: Boolean): String = {
   val rows = records(text, if(csv) 44 else 9)
   if(endsWith(cmd, "Check")) return text
   if(endsWith(cmd, "ToJson")) return objects(rows)

@@ -11,7 +11,7 @@ import std.path.{dirname, basename}
 import std.file.{fileInfo}
 import std.result.{attempt, fail}
 
-record PluginContext {
+export record PluginContext {
   path: String
   lines: Array<String>
   row: Int
@@ -21,7 +21,7 @@ record PluginContext {
   anchorCol: Int
 }
 
-record PluginEffect {
+export record PluginEffect {
   ok: Boolean
   changed: Boolean
   lines: Array<String>
@@ -31,7 +31,7 @@ record PluginEffect {
   options: List<String>
 }
 
-record PluginManifest {
+export record PluginManifest {
   version: Int
   name: String
   program: String
@@ -42,13 +42,13 @@ record PluginManifest {
   filetype: FileType?
 }
 
-record LoadedPlugin { meta: PluginManifest; path: String; executable: String; timeout: Int }
+export record LoadedPlugin { meta: PluginManifest; path: String; executable: String; timeout: Int }
 
 // Registration order is hook order. There is one source of truth for commands,
 // mappings and hooks, so unloading a plugin cannot leave dangling mappings.
-private val registry: Array<LoadedPlugin> = Array#empty()
+val registry: Array<LoadedPlugin> = Array#empty()
 
-def languageFor(path: String): Language? = {
+export def languageFor(path: String): Language? = {
   if(path == "" || registry.isEmpty()) return null
   val name = toLowerCase(basename(replaceAll(path, "\\", "/")))
   mutable best: Language? = null
@@ -66,14 +66,14 @@ def languageFor(path: String): Language? = {
   best
 }
 
-def sensitiveFile(path: String): Boolean = {
+export def sensitiveFile(path: String): Boolean = {
   val name = toLowerCase(basename(replaceAll(path, "\\", "/")))
   if(name == ".env" || startsWith(name, ".env.") || endsWith(name, ".env")) return true
   val lang = languageFor(path)
   lang != null && lang.spec.sensitive == true
 }
 
-private def pluginIndex(name: String): Int = {
+def pluginIndex(name: String): Int = {
   mutable i = 0
   while(i < registry.size()) {
     if(registry[i].meta.name == name) return i
@@ -82,31 +82,31 @@ private def pluginIndex(name: String): Int = {
   -1
 }
 
-def pluginKey(mode: String, key: String): String = {
+export def pluginKey(mode: String, key: String): String = {
   if(registry.size() == 0) return ""
   val binding = mode + " " + key
   foreach(p in registry) if(Map#containsKey(p.meta.keys, binding)) return p.meta.keys[binding]
   ""
 }
 
-def pluginHas(command: String): Boolean = {
+export def pluginHas(command: String): Boolean = {
   foreach(p in registry) if(contains(p.meta.commands, command)) return true
   false
 }
 
-def pluginCommands(): List<String> = {
+export def pluginCommands(): List<String> = {
   val names: Array<String> = Array#empty()
   foreach(p in registry) foreach(cmd in p.meta.commands) names.push(cmd)
   names.toList()
 }
 
-def pluginHooks(event: String): List<String> = {
+export def pluginHooks(event: String): List<String> = {
   val names: Array<String> = Array#empty()
   foreach(p in registry) if(contains(p.meta.hooks, event)) names.push(p.meta.name)
   names.toList()
 }
 
-def pluginList(): String = {
+export def pluginList(): String = {
   if(registry.size() == 0) return "No plugins loaded"
   val names: Array<String> = Array#empty()
   foreach(p in registry) {
@@ -119,7 +119,7 @@ def pluginList(): String = {
   join(names.toList(), " | ")
 }
 
-private def validName(name: String, command: Boolean): Boolean = {
+def validName(name: String, command: Boolean): Boolean = {
   val n = String#byteLength(name)
   if(n == 0 || n > 64) return false
   mutable i = 0
@@ -134,7 +134,7 @@ private def validName(name: String, command: Boolean): Boolean = {
   true
 }
 
-private def readPlugin(path: String): LoadedPlugin = {
+def readPlugin(path: String): LoadedPlugin = {
   if(!endsWith(path, ".kplugin") || !Dir#isFile(path)) fail("expected a .kplugin file: " + path)
   val meta: PluginManifest = decode(textOf(readBytes(path)))
   if(meta.version != 1) fail("unsupported plugin version")
@@ -173,7 +173,7 @@ private def readPlugin(path: String): LoadedPlugin = {
   LoadedPlugin { meta; path; executable; timeout }
 }
 
-private def register(current: Array<LoadedPlugin>, p: LoadedPlugin): Unit = {
+def register(current: Array<LoadedPlugin>, p: LoadedPlugin): Unit = {
   foreach(loaded in current) {
     if(loaded.meta.name == p.meta.name) fail("already loaded: " + p.meta.name)
     val existing = loaded.meta.filetype
@@ -186,19 +186,19 @@ private def register(current: Array<LoadedPlugin>, p: LoadedPlugin): Unit = {
   current.push(p)
 }
 
-private def report(operation: () => String): String = attempt(operation) match {
+def report(operation: () => String): String = attempt(operation) match {
   case Ok(status) => status
   case Err(message) => "Plugin error: " + message
 }
 
-def pluginLoad(path: String): String = report(() => {
+export def pluginLoad(path: String): String = report(() => {
   val p = readPlugin(path)
   register(registry, p)
   "Loaded " + p.meta.name
 })
 
 // Stage the entire directory. One bad manifest leaves the old registry intact.
-def pluginDirectory(path: String): String = report(() => {
+export def pluginDirectory(path: String): String = report(() => {
   if(!Dir#isDirectory(path)) fail("not a plugin directory: " + path)
   val next = registry.copy()
   foreach(name in sort(Dir#list(path))) {
@@ -220,14 +220,14 @@ def pluginDirectory(path: String): String = report(() => {
   "Loaded #{count} plugin(s)"
 })
 
-def pluginUnload(name: String): String = report(() => {
+export def pluginUnload(name: String): String = report(() => {
   val i = pluginIndex(name)
   if(i < 0) fail("not loaded: " + name)
   registry.removeAt(i)
   "Unloaded " + name
 })
 
-def pluginReload(name: String): String = report(() => {
+export def pluginReload(name: String): String = report(() => {
   if(name != "" && pluginIndex(name) < 0) fail("not loaded: " + name)
   val next: Array<LoadedPlugin> = Array#empty()
   foreach(p in registry) {
@@ -243,7 +243,7 @@ def pluginReload(name: String): String = report(() => {
   "Reloaded " + (if(name == "") "#{next.size()} plugin(s)" else name)
 })
 
-private def effect(c: PluginContext, reply: PluginReply): PluginEffect = {
+def effect(c: PluginContext, reply: PluginReply): PluginEffect = {
   val error = reply.error
   if(error != null) fail(error)
   val updated = reply.lines
@@ -265,10 +265,10 @@ private def effect(c: PluginContext, reply: PluginReply): PluginEffect = {
   PluginEffect { ok = true; changed; lines; row; col; message = reply.message ?? ""; options = reply.options ?? [] }
 }
 
-private def failure(c: PluginContext, message: String): PluginEffect =
+def failure(c: PluginContext, message: String): PluginEffect =
   PluginEffect { ok = false; changed = false; lines = c.lines; row = c.row; col = c.col; message = "Plugin error: " + message; options = [] }
 
-private def invoke(c: PluginContext, p: LoadedPlugin, event: String, command: String, arguments: String): PluginEffect =
+def invoke(c: PluginContext, p: LoadedPlugin, event: String, command: String, arguments: String): PluginEffect =
   attempt(() => {
     val request = PluginRequest { version = 1; event; command; arguments; path = c.path; lines = c.lines; row = c.row; col = c.col; mode = c.mode; anchorRow = c.anchorRow; anchorCol = c.anchorCol }
     val reply: PluginReply = decode(requestProcess(p.executable, [], encode(request), p.timeout))
@@ -278,12 +278,12 @@ private def invoke(c: PluginContext, p: LoadedPlugin, event: String, command: St
     case Err(message) => failure(c, p.meta.name + ": " + message)
   }
 
-def pluginRun(context: PluginContext, command: String, arguments: String): PluginEffect = {
+export def pluginRun(context: PluginContext, command: String, arguments: String): PluginEffect = {
   foreach(p in registry) if(contains(p.meta.commands, command)) return invoke(context, p, "command", command, arguments)
   failure(context, "unknown command: " + command)
 }
 
-def pluginEvent(context: PluginContext, name: String, event: String): PluginEffect = {
+export def pluginEvent(context: PluginContext, name: String, event: String): PluginEffect = {
   val i = pluginIndex(name)
   if(i < 0 || !contains(registry[i].meta.hooks, event)) return failure(context, "no such hook: " + name + " " + event)
   invoke(context, registry[i], event, "", "")

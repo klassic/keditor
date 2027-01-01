@@ -5,10 +5,10 @@ import std.result.{unwrap, fail}
 
 // Reflow the original tokens instead of serializing a parsed map. Preserve
 // key order, repeated keys, escapes and the exact spelling of numbers.
-private def space(b: Int): Boolean = b == 32 || b == 9 || b == 10 || b == 13
-private def punctuation(b: Int): Boolean = b == 123 || b == 125 || b == 91 || b == 93 || b == 44 || b == 58
+def space(b: Int): Boolean = b == 32 || b == 9 || b == 10 || b == 13
+def punctuation(b: Int): Boolean = b == 123 || b == 125 || b == 91 || b == 93 || b == 44 || b == 58
 
-def jsonLayout(text: String, compact: Boolean, comments: Boolean = false): String = {
+export def jsonLayout(text: String, compact: Boolean, comments: Boolean = false): String = {
   val n = text.byteLength()
   val tokens: Array<String> = Array#empty()
   mutable i = 0
