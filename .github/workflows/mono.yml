@@ -4,46 +4,37 @@ on:
   push:
     paths:
       - '.github/workflows/mono.yml'
-      - 'tools/*mono*.kl'
-      - 'src/desktop*.kl'
 permissions:
   contents: read
 jobs:
   appkit:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Check out the compiler used for the release
-        uses: actions/checkout@v4
-        with:
-          repository: klassic/klassic
-          ref: aaad6fc896297f5bb0236abf2fb0ea41315affbb
-          path: build/compiler
-      - name: Build the compiler with the new std.gui API
+      - name: Reproduce issue 1 with the published v0.2.0 package
         run: |
-          cargo build --release --manifest-path build/compiler/Cargo.toml
-          echo "$PWD/build/compiler/target/release" >> "$GITHUB_PATH"
-      - name: Check the AppKit canvas and the editor with native fonts
+          sw_vers
+          uname -m
+          mkdir build
+          curl -fsSL https://github.com/klassic/keditor/releases/download/v0.2.0/ke-macos-aarch64.tar.gz -o build/ke-macos-aarch64.tar.gz
+          echo '921688605545d06ef354fb8b23d4dc7f116799007b854441d8acb44c35ef1228  ke-macos-aarch64.tar.gz' > build/SHA256SUMS
+      - name: Launch the installed editor with no arguments and with split panes
         run: |
-          klassic --deny-warnings build build/compiler/tests/gui/alone/canvas.kl -o build/canvas_test
-          ./build/canvas_test
-          klassic build.kl --test --require-mono --package
-      - name: Launch the packaged editor with both panes and the plugins
-        run: |
-          tar -xzf build/ke-macos-aarch64.tar.gz -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/ke"
-          ./gke --config examples/ke.conf plugins/json/example.json --keys '<F3>:vs plugins/yaml/example.yaml<CR><F3>' &
-          editor=$!
-          sleep 5
-          if ! kill -0 "$editor" 2>/dev/null; then
-            wait "$editor"
-            exit 1
-          fi
-          kill "$editor"
-          wait "$editor" || test "$?" = 143
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ke-macos-aarch64-mono
-          path: build/ke-macos-aarch64.tar.gz
-          if-no-files-found: error
+          export KEDITOR_PREFIX="$RUNNER_TEMP/keditor" KEDITOR_NO_PATH=1
+          KEDITOR_DIST_DIR="$PWD/build" sh install.sh
+          gke="$KEDITOR_PREFIX/bin/gke"
+          "$gke" --version
+          check_startup() {
+            "$gke" "$@" &
+            editor=$!
+            sleep 5
+            if ! kill -0 "$editor" 2>/dev/null; then
+              wait "$editor"
+              exit 1
+            fi
+            kill "$editor"
+            wait "$editor" || test "$?" = 143
+          }
+          check_startup
+          check_startup plugins/json/example.json --keys '<F3>:vs plugins/yaml/example.yaml<CR><F3>'
