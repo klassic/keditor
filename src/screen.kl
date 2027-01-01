@@ -9,7 +9,8 @@ import filetype.{Language}
 
 import std.math.{min, max, clamp}
 import std.path.{basename, fileExtension}
-import std.unicode.{graphemes, displayWidth, cutToWidth, padToWidth}
+import std.unicode.{graphemes}
+import text_cells.{cellOf, cellWidth, seekDisplay, Offset, control, widthOf, fitCells, padCells, clusterCells}
 
 // Text coordinates are code points. Only the horizontal scroll offset is in
 // terminal cells. No input from a file or plugin is itself terminal markup.
@@ -100,91 +101,10 @@ def palette(theme: String, mode: String): Palette = {
 // Remove C0, DEL and C1, including escape sequences in a file name, a
 // pasted command or a plugin's message. Keep one placeholder per code point
 // so that caret indices in command mode do not change.
-def control(code: Int): Boolean = code < 32 || (code >= 127 && code <= 159)
-
 def plain(text: String): String = {
   val parts: Array<String> = Array#empty()
   foreach(ch in text) parts.push(if(control(codePoint(ch))) "?" else ch)
   join(parts.toList(), "")
-}
-
-export def cellWidth(ch: String, cell: Int, tab: Int): Int = {
-  if(ch == "\t") return tab - cell % tab
-  if(ch.byteLength() == 1 || control(codePoint(ch))) return 1
-  displayWidth(ch)
-}
-
-// Skip runs of single-cell text without allocating a string per glyph.
-// Revisit the last ASCII byte when the next character could be a mark.
-export record Offset { bytes: Int; col: Int; cell: Int }
-
-export def seekDisplay(line: String, limit: Int, tab: Int, byCell: Boolean): Offset = {
-  val size = line.byteLength()
-  mutable bytes = 0
-  mutable col = 0
-  mutable cell = 0
-  while(bytes < size && (if(byCell) cell else col) < limit) {
-    mutable end = min(size, bytes + 262144)
-    while(end < size && (line.byteAt(end) & 192) == 128) end -= 1
-    mutable chunk = line.byteSlice(bytes, end)
-    // Split chunks that contain non-ASCII text, to keep the grapheme
-    // iterator bounded even on files containing a single long line.
-    while(end - bytes > 192 && (length(chunk) != end - bytes || contains(chunk, "\t"))) {
-      end = if(line.byteAt(bytes) >= 128 || line.byteAt(bytes) == 9) bytes + 128 else bytes + (end - bytes) / 2
-      while(end < size && (line.byteAt(end) & 192) == 128) end -= 1
-      chunk = line.byteSlice(bytes, end)
-    }
-    if(length(chunk) == end - bytes && !contains(chunk, "\t")) {
-      val extra = if(end < size && line.byteAt(end) >= 128) 1 else 0
-      val skip = min(end - bytes - extra, limit - (if(byCell) cell else col))
-      if(skip > 0) {
-        bytes += skip
-        cell += skip
-        col += skip
-        continue
-      }
-    }
-    val clusters = graphemes(chunk)
-    val count = clusters.size()
-    mutable remaining = count
-    foreach(ch in clusters) {
-      remaining -= 1
-      if(remaining == 0 && end < size && count > 1) break
-      val width = cellWidth(ch, cell, tab)
-      if(if(byCell) cell + width > limit else col + length(ch) > limit)
-        return Offset { bytes; col; cell }
-      col += length(ch)
-      bytes += ch.byteLength()
-      cell += width
-    }
-  }
-  Offset { bytes; col; cell }
-}
-
-// Place a cursor inside a multi-code-point cluster on its first cell.
-export def cellOf(line: String, col: Int, tab: Int): Int = {
-  if(col <= 0) return 0
-  if(col > 512) return seekDisplay(line, col, tab, false).cell
-  mutable i = 0
-  mutable x = 0
-  while(i < line.byteLength() && i < col) {
-    val b = line.byteAt(i)
-    if(b >= 128) break
-    x += if(b == 9) tab - x % tab else 1
-    i += 1
-  }
-  if(i == line.byteLength() || (i == col && line.byteAt(i) < 128)) return x
-  // The first non-ASCII code point could be a mark on the prior letter.
-  if(i > 0 && line.byteAt(i - 1) >= 32) {
-    i -= 1
-    x -= 1
-  }
-  foreach(ch in graphemes(substring(line, i, min(length(line), col + 1)))) {
-    i += length(ch)
-    if(i > col) break
-    x += cellWidth(ch, x, tab)
-  }
-  x
 }
 
 def language(view: View, plugin: Language?): String = {
@@ -333,7 +253,7 @@ def prefix(line: String, right: Int): String = {
   while(end < line.byteLength()) {
     while((line.byteAt(end) & 192) == 128) end -= 1
     val part = line.byteSlice(0, end)
-    if(length(part) == end || displayWidth(part) > right) return part
+    if(length(part) == end || widthOf(part) > right) return part
     end *= 2
   }
   line
@@ -479,11 +399,11 @@ def statusBar(v: View, width: Int, p: Palette, plugin: Language?): String = {
   val count = if(width >= 48 && startsWith(v.mode, "V")) selectedCount(v) else ""
   val right = count + (if(width >= 65 && v.format != "") " " + v.format else "") + kind + buffers + position + percent
   val avail = width - length(badge)
-  if(avail < length(mark + right)) return p.badge + badge + p.bar + cutToWidth(mark + right, avail, "")
+  if(avail < length(mark + right)) return p.badge + badge + p.bar + fitCells(mark + right, avail, "")
   val room = avail - length(mark + right)
   val path = if(v.path == "") "[No Name]" else plain(v.path)
-  val name = if(displayWidth(path) + 1 <= room) path else basename(replaceAll(path, "\\", "/"))
-  val label = padToWidth(cutToWidth(" " + name, room, "…"), room)
+  val name = if(widthOf(path) + 1 <= room) path else basename(replaceAll(path, "\\", "/"))
+  val label = padCells(fitCells(" " + name, room, "…"), room)
   p.badge + badge + p.bar + mark + label + right
 }
 
@@ -503,8 +423,8 @@ def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<S
   mutable wordWidth = 10
   mutable kindWidth = 0
   foreach(item in menu.items) {
-    wordWidth = max(wordWidth, displayWidth(plain(item.word)))
-    kindWidth = max(kindWidth, displayWidth(plain(item.kind)))
+    wordWidth = max(wordWidth, widthOf(plain(item.word)))
+    kindWidth = max(kindWidth, widthOf(plain(item.kind)))
   }
   val label = if(pane.width >= kindWidth + 14) kindWidth + 2 else 0
   val width = min(pane.width, min(40, wordWidth) + label + 3)
@@ -514,8 +434,8 @@ def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<S
     val item = menu.items[first + i]
     val selected = first + i == menu.selected
     out.push(moveTo(top + i, left) + (if(selected) p.badge + "> " else p.bar + "  "))
-    out.push(padToWidth(cutToWidth(plain(item.word), room, "…"), room))
-    if(label > 0) out.push((if(selected) "" else p.accent) + "  " + padToWidth(plain(item.kind), kindWidth))
+    out.push(padCells(fitCells(plain(item.word), room, "…"), room))
+    if(label > 0) out.push((if(selected) "" else p.accent) + "  " + padCells(plain(item.kind), kindWidth))
     out.push(" ")
   }
 }
@@ -575,7 +495,7 @@ def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<S
   val room = cols - gutter
   val line = if(view.row < view.lines.size()) view.lines[view.row] else ""
   val cell = cellOf(line, view.col, max(1, view.tabstop))
-  val visibleCells = if(cell + 1 == room + view.left && view.col < length(line)) max(1, displayWidth(line[view.col])) else 1
+  val visibleCells = if(cell + 1 == room + view.left && view.col < length(line)) max(1, clusterCells(substring(line, view.col, clusterEnd(line, view.col)))) else 1
   val scroll =
     if(cell < view.left) max(0, cell - room / 4)
     else if(cell + visibleCells > view.left + room) max(0, cell - room + min(2, room))
@@ -609,7 +529,7 @@ def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<S
     else {
       if(gutter > 0) out.push((if(view.wrap && part.left > 0) p.muted + " ".repeat(gutter - 2) + "↪ " else gutterText(view, row, gutter, p)) + base)
       if(view.foldStart == row && view.foldEnd > row && !(view.row > row && view.row <= view.foldEnd))
-        out.push(p.accent + cutToWidth("… #{view.foldEnd - row + 1} lines   " + plain(view.lines[row].take(room)), room, ""))
+        out.push(p.accent + fitCells("… #{view.foldEnd - row + 1} lines   " + plain(view.lines[row].take(room)), room, ""))
       else {
         if(row - scanned > 1000) { scanned = row - 1000; context = 0 }
         if(lang == "slash") while(scanned < row) {
@@ -645,24 +565,24 @@ def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: In
     val prompt = plain(view.prompt)
     val caret = clamp(view.caret, 0, length(prompt))
     // Keep room for the caret even when it is just past the last letter.
-    mutable start = max(0, caret - cols + 1)
+    mutable start = clusterStart(prompt, max(0, caret - cols + 1))
     cursorRow = rows - 1
     cursorCol = cellOf(substring(prompt, start, length(prompt)), caret - start, 1)
     while(cursorCol >= cols && start < caret) {
-      start += 1
+      start = clusterEnd(prompt, start)
       cursorCol = cellOf(substring(prompt, start, length(prompt)), caret - start, 1)
     }
-    val shown = cutToWidth(substring(prompt, start, length(prompt)), cols, "")
+    val shown = fitCells(substring(prompt, start, length(prompt)), cols, "")
     out.push(shown)
     // Tab can offer several completions. Keep the prompt and its cursor
     // fixed; use only the remaining columns for the candidates.
     if(view.status != "") {
-      val available = cols - displayWidth(shown) - 2
-      if(available > 0) out.push("  " + p.muted + cutToWidth(plain(view.status), available, "…"))
+      val available = cols - widthOf(shown) - 2
+      if(available > 0) out.push("  " + p.muted + fitCells(plain(view.status), available, "…"))
     }
   } else {
-    val pending = cutToWidth(plain(view.pending), cols, "")
-    val space = cols - displayWidth(pending)
+    val pending = fitCells(plain(view.pending), cols, "")
+    val space = cols - widthOf(pending)
     val menu = view.menu
     val hint = if(menu == null && view.status == "" && view.row >= 0 && view.row < view.lines.size() && view.lines[view.row].byteLength() > 65536)
       "Line over 64 KiB • wrap, syntax and auto-completion off for speed"
@@ -672,8 +592,8 @@ def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: In
         val guide = if(detail != "") detail + "    " else ""
         "#{index}#{menu.items.size()}  " + guide + "Tab accept    Ctrl-N/P select    Ctrl-E cancel"
       }
-    val message = cutToWidth(plain(hint), max(0, space - 1), "…")
-    out.push(if(pending == "") message else padToWidth(message, space) + p.accent + pending)
+    val message = fitCells(plain(hint), max(0, space - 1), "…")
+    out.push(if(pending == "") message else padCells(message, space) + p.accent + pending)
   }
   val shape = if(view.prompt != "" || view.mode == "INSERT" || view.mode == "V-SELECT") "6" else if(view.mode == "REPLACE") "4" else "2"
   out.push(reset + moveTo(clamp(cursorRow, 0, rows - 1), clamp(cursorCol, 0, cols - 1)) + csi + shape + " q" + csi + "?25h")

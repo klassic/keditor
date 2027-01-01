@@ -1,9 +1,10 @@
 module desktop_grid
 
 import std.gui.{Widget, KeyEvent, drawText, textWidth, drawRect, fillRect}
-import std.unicode.{graphemes, displayWidth, nfc}
+import std.unicode.{graphemes, nfc}
 import std.math.{max}
-import screen.{Frame, seekDisplay}
+import screen.{Frame}
+import text_cells.{seekDisplay, widthOf, clusterCells}
 import desktop_preferences.{leading, fallback}
 
 export record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
@@ -161,7 +162,7 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
     if(stop + 1 == part.byteLength()) continue
     val run = part.byteSlice(stop + 1, part.byteLength())
     val ascii = length(run) == run.byteLength()
-    val cells = if(ascii) run.byteLength() else displayWidth(run)
+    val cells = if(ascii) run.byteLength() else widthOf(run)
     if(bg != body && cells > 0) fillRect(canvas, x, y, cells * dx, dy, bg)
     if(trim(run) == "") { x += cells * dx; continue }
     if(face != null && ascii) {
@@ -176,7 +177,7 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
     foreach(cluster in (if(ascii) split(run, "") else graphemes(run))) {
       // Some fallback fonts draw a standalone mark beside its base.
       // Compose for painting only. Keep the original grid and file text.
-      val width = if(ascii) 1 else displayWidth(cluster)
+      val width = if(ascii) 1 else clusterCells(cluster)
       val ch = if(!ascii && length(cluster) > 1) nfc(cluster) else cluster
       if(ch == "│") fillRect(canvas, x + dx / 2, y, 1, dy, shade("243"))
       else if(ch != " ") {

@@ -3,7 +3,8 @@ module edit
 import document
 import motion
 import std.math.{min, max, clamp}
-import std.unicode.{upperCase, lowerCase, displayWidth}
+import std.unicode.{upperCase, lowerCase}
+import text_cells.{cellOf}
 
 export mutable mode: String = "NORMAL"
 export mutable anchorRow: Int = 0
@@ -330,7 +331,7 @@ def singleKey(key: String): Unit = {
     insertText("\n" + prefix)
   } else if(key == "tab") {
     beginInsertEdit()
-    val offset = displayWidth(line().take(col)) % tabstop
+    val offset = cellOf(line(), col, tabstop) % tabstop
     insertText(if(expandTab) " ".repeat(tabstop - offset) else "\t")
   } else if(startsWith(key, "paste:")) {
     beginInsertEdit()

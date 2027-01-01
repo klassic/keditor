@@ -4,7 +4,7 @@ import std.gui.{Widget, MouseEvent, KeyEvent, window, menu, menuItem, menuSepara
 import std.math.{clamp, min, max}
 import std.gui.{setVisible, isEnabled, setEnabled, place, isVisible, hasFocus, openFolder, rememberWindow, windowSize}
 import std.path.{basename, dirname}
-import std.unicode.{cutToWidth}
+import text_cells.{fitCells}
 import std.result.{attempt}
 import desktop_grid
 import desktop_panels
@@ -103,7 +103,7 @@ def tabs(paper: Widget, light: Boolean): Unit = {
       fillRect(paper, x, 0, tabWidth, 2, accent(light))
     }
     drawIcon(paper, "file", x + 10, 11, 16, if(selected) accent(light) else muted)
-    drawText(paper, x + 32, 9, cutToWidth(labelFor(i), max(1, (tabWidth - 59) / 9), "…"), 10, if(selected) text else muted, selected)
+    drawText(paper, x + 32, 9, fitCells(labelFor(i), max(1, (tabWidth - 59) / 9), "…"), 10, if(selected) text else muted, selected)
     if(pinned(i)) drawText(paper, x + tabWidth - 26, 9, if(bufferDirty(i)) "P*" else "P", 10, accent(light), true)
     else if(bufferDirty(i)) fillOval(paper, x + tabWidth - 19, 15, 8, 8, accent(light))
     else drawIcon(paper, "close", x + tabWidth - 23, 11, 16, muted)

@@ -15,6 +15,18 @@ def fresh(text: String): Unit = {
 }
 
 @test
+def tab_after_halfwidth_kana_uses_the_next_grid_stop(): Unit = {
+  fresh("Ａﾊﾟ")
+  execute("set expandtab tabstop=4")
+  feed("A")
+  feed("tab")
+  feed("escape")
+  assertEquals(lines[0], "Ａﾊﾟ    ")
+  typeKeys("0lx")
+  assertEquals(lines[0], "Ａ    ")
+}
+
+@test
 def reload_missing_file_preserves_text_and_undo(): Unit = {
   val file = temporaryFile()
   {

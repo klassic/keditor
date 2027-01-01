@@ -2,7 +2,7 @@ module desktop_panels
 
 import std.gui.{Widget, MouseEvent, fillRect, drawText}
 import std.math.{min, max, clamp}
-import std.unicode.{cutToWidth}
+import text_cells.{cellOf, fitCells}
 import std.path.{basename}
 import commands.{directory, toggleBranch, requestOpen, panel, wrap}
 import recent.{rememberFile}
@@ -11,7 +11,7 @@ import motion.{Pos}
 import edit.{inserting, tabstop, indentation}
 import explorer.{DirectoryPage, browse}
 import desktop_grid.{Grid, originX, originY, accent, columnAt}
-import screen.{gutterWidth, cellOf, fitsPair, panePair}
+import screen.{gutterWidth, fitsPair, panePair}
 import keys.{resetInput}
 
 mutable tree: DirectoryPage? = null
@@ -53,7 +53,7 @@ export def paintPanels(paper: Widget, grid: Grid, light: Boolean): Unit = {
     val limit = max(1, (edge - 24) / 8)
     fillRect(paper, 0, originY, edge, grid.height - originY, track)
     fillRect(paper, edge - 2, originY, 2, grid.height - originY, muted)
-    drawText(paper, 12, originY + 4, cutToWidth(basename(page.directory), limit, "…"), 10, accent(light), true)
+    drawText(paper, 12, originY + 4, fitCells(basename(page.directory), limit, "…"), 10, accent(light), true)
     foreach(i in range(0, max(0, (grid.height - originY) / 25 - 1))) {
       val n = treeTop + i
       if(n >= page.labels.size()) break
@@ -61,7 +61,7 @@ export def paintPanels(paper: Widget, grid: Grid, light: Boolean): Unit = {
       val entry = page.labels[n]
       val label = if(endsWith(entry, "/")) entry else indentation(entry) + basename(page.paths[n])
       val selected = page.paths[n] == path
-      drawText(paper, 12, y + 4, cutToWidth(label, limit, "…"), 10, if(selected) accent(light) else ink, selected)
+      drawText(paper, 12, y + 4, fitCells(label, limit, "…"), 10, if(selected) accent(light) else ink, selected)
     }
   }
   horizontal = 0
