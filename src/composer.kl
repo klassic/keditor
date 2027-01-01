@@ -32,6 +32,9 @@ export def editorArea(win: Widget): EditorArea = {
   EditorArea { paper; field }
 }
 
+export def composing(area: EditorArea): Boolean =
+  isVisible(area.field) && (!automatic || preedit > 0 || text(area.field) != "")
+
 export def moveComposer(area: EditorArea): Unit = {
   if(!isVisible(area.field)) return ()
   if(!sameTarget()) return endComposition(area)

@@ -17,7 +17,20 @@ export mutable prompt: String = ""
 export mutable caret: Int = 0
 export mutable pageHeight: Int = 22
 export mutable failed: Boolean = false
-export mutable interactiveSaves: Boolean = false
+export mutable interactiveFiles: Boolean = false
+
+export def pollOpen(): Boolean = {
+  if(!opening()) return false
+  attempt(() => finishOpen()) match {
+    case Ok(name) => {
+      if(name == null) return false
+      rememberFile(name, false, bufferAt(findBuffer(name)).diskCp932)
+      failed = false
+    }
+    case Err(message) => { failed = true; status = message }
+  }
+  true
+}
 
 export def pollSave(): Boolean = {
   if(!saving()) return false
@@ -117,7 +130,7 @@ def promptKey(key: String): Unit = {
     if(history.size() > 100) history.removeAt(0)
     prompt = ""
     if(prefix == ":") {
-      execute(text)
+      execute(text, interactiveFiles && depth == 0)
       if(visual() && !pluginSelected) mode = "NORMAL"
     } else {
       forward = prefix == "/"
@@ -172,14 +185,14 @@ def panelKey(key: String): Unit = {
     if(key == "enter") { pollScan(50); return () }
     if(["q", "escape", "ctrl-c", "f1"].contains(key)) cancelScan()
   }
-  if(resultsOpen() && key == "enter") return chooseResult()
+  if(resultsOpen() && key == "enter") return chooseResult(interactiveFiles && depth == 0)
   if(panelTitle == "Replace" && [" ", "enter", "escape", "ctrl-c", "q"].contains(key)) return previewKey(key)
-  if(exploring() && (key == "enter" || key == "-" || key == "." || key == " ")) return chooseFile(key)
+  if(exploring() && (key == "enter" || key == "-" || key == "." || key == " ")) return chooseFile(key, interactiveFiles && depth == 0)
   if(panelTitle == "Recent" && key == "enter") {
     val name = panel[panelRow]
     if(Dir#isDirectory(name)) return explore(name)
     if(!Dir#isFile(name)) __fail("File no longer exists: " + name)
-    openDocument(name, false, recentCp932(name))
+    requestOpen(name, interactiveFiles && depth == 0, recentCp932(name))
   }
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
@@ -497,6 +510,7 @@ def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
 }
 
 def dispatch(key: String): Unit = {
+  if(key == "ctrl-g" && opening()) return cancelOpen()
   if(key == "ctrl-g" && saving()) return cancelSave()
   val shown = menu
   val extended = ctrlX
@@ -508,7 +522,7 @@ def dispatch(key: String): Unit = {
     if(inserting()) finishInsert()
     sequence.clear()
     clearPending()
-    if(interactiveSaves && depth == 0 && deferSave()) return ()
+    if(interactiveFiles && depth == 0 && deferSave()) return ()
     return saveDocument(path, false, false)
   }
   if(key == "f1") return execute("help")
@@ -556,6 +570,7 @@ def step(key: String): Unit = {
 // A bad command must never leave the terminal or a pending operator stuck.
 export def feed(key: String): Unit = {
   if(!running) return ()
+  stayOnDocument()
   failed = false
   status = ""
   attempt(() => step(key)) match {

@@ -49,15 +49,31 @@ export def decodeCp932(raw: String): String = decodeCp932Block(raw, true)._1
 // A search can resume at a split lead byte without losing a character.
 export def decodeCp932Block(raw: String, finalBlock: Boolean): (String, Int) = {
   prepareCp932()
+  decodeWith(raw, finalBlock, forward, null)
+}
+
+// Capture the initialized table on the UI thread, as for cp932Encoder.
+export def cp932Decoder(stopped: () => Boolean): (String) => String = {
+  prepareCp932()
+  val table = forward
+  (raw) => decodeWith(raw, true, table, stopped)._1
+}
+
+def decodeWith(raw: String, finalBlock: Boolean, table: Array<Int>, stopped: (() => Boolean)?): (String, Int) = {
   val points: Array<Int> = Array#empty()
   mutable i = 0
+  mutable checked = 0
   while(i < raw.byteLength()) {
+    if(stopped != null && i >= checked) {
+      if(stopped()) __fail("Open cancelled")
+      checked = i + 16384
+    }
     val first = raw.byteAt(i)
     if(first == 0) __fail("Binary file (NUL byte)")
-    val pair = forward[first] == 0
+    val pair = table[first] == 0
     if(pair && !finalBlock && i + 1 == raw.byteLength()) break
     val key = if(pair && i + 1 < raw.byteLength()) first * 256 + raw.byteAt(i + 1) else first
-    val point = forward[key]
+    val point = table[key]
     if(point == 0) __fail("Invalid CP932 at byte #{i + 1}. Check the file encoding")
     points.push(point)
     i += if(pair) 2 else 1

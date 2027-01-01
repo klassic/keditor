@@ -4,7 +4,7 @@ import motion.{Pos}
 import std.file.{fileInfo, replaceFile, readAll, rename}
 import std.math.{clamp, max, min}
 import std.bytes.{textOf, readBytes, rawText}
-import japanese.{decodeCp932, encodeCp932, cp932Encoder}
+import japanese.{cp932Decoder, decodeCp932, encodeCp932, cp932Encoder}
 import std.concurrent.{task, Task, channel, Channel}
 
 // An active buffer has one mutable array of immutable strings. History
@@ -185,8 +185,6 @@ export def switchBuffer(index: Int): Unit = {
   resume(buffers[index])
 }
 
-val signature = "\ufeff"
-
 export def bufferAt(i: Int): Buffer = if(i == active) park() else buffers[i]
 
 export def serialize(s: Revision): String = {
@@ -282,10 +280,19 @@ export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = 
   val encoding = legacy ?? (reload && found == active && diskCp932)
   val raw = if(present) readOriginal(name, encoding) else ""
   val state = fromDisk(raw, encoding, !present)
+  attachBuffer(name, raw, state, present, reload, true)
+}
+
+def attachBuffer(name: String, raw: String, state: Revision, present: Boolean, reload: Boolean, activate: Boolean): Unit = {
   nextUid += 1
   val b = Buffer {
-    path = name; state; saved = 0; original = raw; existsOnDisk = present; diskCp932 = encoding; uid = nextUid; tick = 0
+    path = name; state; saved = 0; original = raw; existsOnDisk = present; diskCp932 = state.cp932; uid = nextUid; tick = 0
     undo = Array#empty(); redo = Array#empty(); marks = %[]; top = 0; left = 0
+  }
+  if(!activate) {
+    buffers.push(b)
+    status = "Opened in tab #{buffers.size()}  " + name
+    return ()
   }
   if(reload && buffers.size() > 0) buffers[active] = b
   else {
@@ -297,8 +304,80 @@ export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = 
   status = if(present) "#{lines.size()} lines" else "[New File]"
 }
 
+// Workers prepare a detached document. Only the UI thread may attach it
+// to the tab list or change focus. A cancellation drops the result even if
+// the worker is already in an indivisible read or split operation.
+record Loaded { raw: String; state: Revision }
+record OpenJob {
+  name: String; size: Long; modified: Long
+  source: Int; tick: Int; placeholder: Boolean; target: Pos?
+  stop: Channel<Boolean>; work: Task<Loaded>
+}
+mutable openingJob: OpenJob? = null
+mutable keepFocus = false
+
+export def opening(): Boolean = openingJob != null
+
+export def stayOnDocument(): Unit = {
+  if(opening()) keepFocus = true
+}
+
+export def cancelOpen(): Unit = {
+  val current = openingJob ?? return ()
+  current.stop.close()
+  openingJob = null
+  status = "Open cancelled  " + current.name
+}
+
+def loadDetached(name: String, decode: ((String) => String)?, stop: Channel<Boolean>): Loaded = {
+  val data = readBytes(name)
+  if(stop.isClosed()) __fail("Open cancelled")
+  val raw = if(decode == null) textOf(data) else rawText(data)
+  if(decode == null && contains(raw, "\u0000")) __fail("Binary file: " + name)
+  val text = if(decode == null) raw else decode(raw)
+  if(stop.isClosed()) __fail("Open cancelled")
+  Loaded { raw; state = parseText(text).copy(cp932 = decode != null) }
+}
+
+export def startLargeOpen(name: String, legacy: Boolean, target: Pos? = null): Boolean = {
+  if(name == "" || findBuffer(name) >= 0) return false
+  val info = fileInfo(name) ?? return false
+  if(!info.isFile || info.size < 524288L) return false
+  if(opening()) __fail("Open in progress. Ctrl+G to cancel")
+  if(saving()) __fail("Save in progress. Ctrl+G to cancel")
+  val placeholder = buffers.isEmpty()
+  if(placeholder) openBuffer("")
+  val stop: Channel<Boolean> = channel()
+  val decode = if(legacy) cp932Decoder(() => stop.isClosed()) else null
+  val work = task(() => loadDetached(name, decode, stop))
+  keepFocus = false
+  openingJob = OpenJob {
+    name; size = info.size; modified = info.modified; source = uid; tick; placeholder; target; stop; work
+  }
+  true
+}
+
+export def finishOpen(): String? = {
+  val current = openingJob ?? return null
+  if(!current.work.isDone()) return null
+  openingJob = null
+  val loaded = current.work.await()
+  val name = current.name
+  if(findBuffer(name) >= 0) __fail("Already open. Kept existing tab: " + name)
+  val info = fileInfo(name)
+  if(info == null || !info.isFile || info.size != current.size || info.modified != current.modified || readAll(name) != loaded.raw)
+    __fail("File changed while opening. Open it again: " + name)
+  val activate = !keepFocus && current.source == uid && current.tick == tick
+  val replace = current.placeholder && activate && path == "" && !dirty()
+  val target = current.target
+  val state = if(target == null) loaded.state else loaded.state.copy(cursor = target)
+  attachBuffer(name, loaded.raw, state, true, replace, activate)
+  if(activate && target != null) status = ":results  list    :back  return to previous position"
+  name
+}
+
 export def parseText(raw: String, newFile: Boolean = false): Revision = {
-  val mark = startsWith(raw, signature)
+  val mark = startsWith(raw, "\ufeff")
   val body = if(mark) raw.drop(1) else raw
   // Preserve CRs in mixed files. Convert only a uniform DOS document.
   val dos = contains(body, "\r\n") && !contains(replaceAll(body, "\r\n", ""), "\n")
@@ -494,6 +573,7 @@ export def startLargeSave(): Boolean = {
     i += 1
   }
   if(bytes < 524288) return false
+  if(opening()) __fail("Open in progress. Ctrl+G to cancel")
   if(saving()) __fail("Save in progress. Ctrl+G to cancel")
   val state = snapshot().copy(lines = lines.copy())
   val previous = if(diskCp932) original else ""

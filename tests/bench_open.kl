@@ -1,0 +1,52 @@
+// Run each case in its own process. Example: bench_open cp932 100
+import std.file.{temporaryDirectory, write}
+import std.dir.{deleteTree}
+import std.gui.{step, close, pressKey, focus, dropFiles}
+import std.time.{nowMillis}
+import desktop.{createDesktop}
+import desktop_preferences.{loadSettings}
+import document
+import japanese.{encodeCp932}
+import keys.{failed, feed}
+
+val tmp = temporaryDirectory("ke read ")
+{
+  val legacy = args()[0] == "cp932"
+  val mb = args()[1].toInt()
+  val name = tmp + "/読む 原稿.txt"
+  val sentence = "改札を出ると、雨が降り始めた。駅前の小さな本屋はまだ開いている。\r\n"
+  val sample = if(legacy) encodeCp932(sentence) else sentence
+  val count = mb * 1000000 / sample.byteLength()
+  write(name, sample.repeat(count))
+  loadSettings(false, false)
+  openBuffer("")
+  val app = createDesktop()
+  {
+    focus(app.paper)
+    foreach(i in range(0, 8)) { sleep(20); step(false) }
+    pressKey(app.paper, "H")
+    step(false)
+    if(legacy) {
+      pressKey(app.paper, "Ctrl+P")
+      step(false)
+      feed("paste:e ++enc=cp932 " + name)
+    }
+    val start = nowMillis()
+    if(legacy) pressKey(app.paper, "Enter") else dropFiles(app.win, [name])
+    step(false)
+    val returned = nowMillis()
+    pressKey(app.paper, "X")
+    step(false)
+    val typed = nowMillis()
+    val during = findBuffer(name) < 0
+    while(!failed && findBuffer(name) < 0 && nowMillis() - start < 120000L) {
+      sleep(5)
+      step(false)
+    }
+    val end = nowMillis()
+    if(failed) __fail(status)
+    val b = bufferAt(findBuffer(name))
+    assert(b.state.lines.size() == count && b.state.crlf && b.state.cp932 == legacy)
+    println("MB=#{mb} legacy=#{legacy} returned=#{returned - start}ms typed=#{typed - start}ms during=#{during} ready=#{end - start}ms draft=#{bufferLines(0)[0]} clean=#{!bufferDirty(findBuffer(name))}")
+  } cleanup close(app.win)
+} cleanup deleteTree(tmp)

@@ -216,11 +216,10 @@ def startScan(arg: String, names: Boolean, hidden: Boolean): Unit = {
   ()
 }
 
-export def chooseResult(): Unit = {
+export def chooseResult(background: Boolean = false): Unit = {
   resultIndex = panelRow
   val hit = matches[resultIndex]
-  openDocument(hit.file, false, hit.legacy)
-  position(Pos { row = hit.row; col = hit.col })
+  requestOpen(hit.file, background, hit.legacy, Pos { row = hit.row; col = hit.col })
   panel = Array#empty()
   status = ":results  list    :back  return to previous position"
 }
@@ -265,7 +264,7 @@ export def toggleBranch(labels: Array<String>, files: Array<String>, selected: I
   }
 }
 
-export def chooseFile(key: String): Unit = {
+export def chooseFile(key: String, background: Boolean = false): Unit = {
   if(key == " ") return toggleBranch(panel, paths, panelRow)
   if(key == ".") {
     showHidden = !showHidden
@@ -274,7 +273,7 @@ export def chooseFile(key: String): Unit = {
     val name = paths[if(key == "-") 0 else panelRow]
     if(Dir#isDirectory(name)) explore(name)
     else {
-      openDocument(name)
+      requestOpen(name, background)
       panel = Array#empty()
     }
   }
@@ -406,6 +405,14 @@ export def hooks(event: String, name: String): Unit = {
 export def deferSave(): Boolean =
   !readOnly && pluginHooks("pre-write", path).isEmpty() && pluginHooks("post-write", path).isEmpty() && startLargeSave()
 
+// Open hooks run against the active document and may change its contents.
+// Keep these, reloads and commands with dependent actions synchronous.
+export def requestOpen(name: String, background: Boolean, legacy: Boolean? = null, target: Pos? = null): Unit = {
+  if(background && pluginHooks("open", name).isEmpty() && startLargeOpen(name, legacy ?? false, target)) return ()
+  openDocument(name, false, legacy)
+  if(target != null) position(target)
+}
+
 export def openDocument(name: String, reload: Boolean = false, legacy: Boolean? = null): Unit = {
   val fresh = findBuffer(name) < 0 || reload
   openBuffer(name, reload, legacy)
@@ -452,6 +459,7 @@ def quit(force: Boolean, all: Boolean): Unit = {
       if(!force) __fail("Buffer #{i + 1} has changes. Use :wa or :qa!")
     }
   }
+  cancelOpen()
   running = false
 }
 
@@ -578,7 +586,7 @@ export def configure(file: String): Unit = {
   }
 }
 
-export def execute(text: String): Unit = {
+export def execute(text: String, backgroundOpen: Boolean = false): Unit = {
   pluginSelected = false
   val r = parseRange(trimLeft(text))
   val cmd = r.rest
@@ -649,7 +657,7 @@ export def execute(text: String): Unit = {
     val file = if(target == "") path else filePath(target)
     val same = file == path || findBuffer(file) == active
     if(same && dirty() && !force) __fail("Unsaved changes. Use :e! to discard")
-    openDocument(file, same, encoding)
+    if(same) openDocument(file, true, encoding) else requestOpen(file, backgroundOpen, encoding)
   } else if(op == "enew" || op == "new") openDocument("")
   else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount())
   else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount())

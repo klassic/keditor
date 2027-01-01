@@ -15,6 +15,51 @@ def fresh(text: String): Unit = {
 }
 
 @test
+def delayed_open_detects_disk_changes_and_duplicate_tabs(): Unit = {
+  val file = temporaryFile()
+  def settle(): Unit = {
+    val deadline = Time#nowMillis() + 20000L
+    while(opening() && Time#nowMillis() < deadline) {
+      if(!pollOpen()) sleep(5)
+    }
+    assert(!opening())
+  }
+  {
+    fresh("draft")
+    checkpoint()
+    lines[0] = "written here"
+    val current = active
+    val count = bufferCount()
+    val data = "駅のホーム\r\n".repeat(40000)
+    write(file, data)
+    requestOpen(file, true)
+    assert(opening() && active == current)
+    write(file, "outside")
+    settle()
+    assert(failed && contains(status, "changed while opening"))
+    assert(active == current && dirty() && line() == "written here" && bufferCount() == count)
+    write(file, data)
+    requestOpen(file, true)
+    openDocument(file)
+    checkpoint()
+    lines[0] = "edited"
+    settle()
+    assert(failed && contains(status, "Already open"))
+    assert(bufferCount() == count + 1 && dirty() && line() == "edited")
+    closeBuffer(true)
+    switchBuffer(current)
+    requestOpen(file, true)
+    cancelOpen()
+    assert(!opening() && !pollOpen() && findBuffer(file) < 0)
+    undoChange(true)
+    assert(!dirty() && line() == "draft")
+  } cleanup {
+    cancelOpen()
+    delete(file)
+  }
+}
+
+@test
 def a_save_follows_its_buffer_across_tabs_and_preserves_new_edits(): Unit = {
   val file = temporaryFile()
   {

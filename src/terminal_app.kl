@@ -1,26 +1,27 @@
 module terminal_app
 
 import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, readKey, withRawTerminal}
-import document.{saving}
+import document.{saving, opening, cancelOpen}
 import std.result.{attempt}
 import session.{startEditor, editorFrame}
 import edit.{mode}
 import recovery.{protectDrafts}
 import commands.{running, mappings, searchInBackground, pollScan}
-import keys.{feed, pollSave, interactiveSaves}
+import keys.{feed, pollOpen, pollSave, interactiveFiles}
 import plugins.{pluginKey}
 
 val csi = "\u001b["
 
 // Let the platform wait for a key while this thread publishes completed
 // saves and advances background searches. No polling when idle.
-def pending(): Boolean = saving() || searchInBackground()
+def pending(): Boolean = opening() || saving() || searchInBackground()
 
 def advance(): Boolean = {
+  val opened = pollOpen()
   val written = pollSave()
   val results = searchInBackground() && pollScan()
   if(written) protectDrafts()
-  if(written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
+  if(opened || written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
   pending()
 }
 
@@ -30,7 +31,7 @@ def interactive(wait: ((() => Boolean) => String?)?): Unit = {
     {
       print(csi + "?1049h" + csi + "?2004h" + csi + "?7l")
       print(editorFrame(terminalColumns(), terminalRows()).text)
-      interactiveSaves = wait != null
+      interactiveFiles = wait != null
       while(running) {
         val key = if(wait != null && pending()) wait(advance) else readKey()
         if(key == null) break
@@ -43,6 +44,7 @@ def interactive(wait: ((() => Boolean) => String?)?): Unit = {
         if(running && searchInBackground()) { pollScan(); () }
         if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
       }
+      cancelOpen()
       while(saving()) {
         if(!pollSave()) sleep(15)
       }
@@ -52,7 +54,7 @@ def interactive(wait: ((() => Boolean) => String?)?): Unit = {
   })
 }
 
-export def launch(wait: ((() => Boolean) => String?)? = null): Unit = attempt(() => startEditor("ke", () => interactive(wait))) match {
+export def launch(wait: ((() => Boolean) => String?)? = null): Unit = attempt(() => startEditor("ke", () => interactive(wait), wait != null)) match {
   case Ok(_) => ()
   case Err(error) => {
     printlnError("ke: " + error)

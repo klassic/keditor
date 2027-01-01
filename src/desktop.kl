@@ -19,7 +19,7 @@ import desktop_preferences
 import desktop_search.{findDialog}
 import plugins.{toolCommands, pluginCommands, pluginHas}
 import commands
-import keys.{feed, resetInput, failed, prompt, pollSave}
+import keys.{feed, resetInput, failed, prompt, pollOpen, pollSave, interactiveFiles}
 import desktop_input.{Decision, inputString, decide, paletteChoice}
 import edit.{startInsert, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
@@ -101,6 +101,7 @@ export def redraw(app: Desktop): Unit = {
   foreach((name, item) in app.actions) setEnabled(item, name match {
     case "grepstop" => scanning()
     case "cancelSave" => saving()
+    case "cancelOpen" => opening()
     case "set fenc=cp932" => !cp932
     case "set fenc=utf-8" => cp932
     case "set bomb" => !cp932 && !bom
@@ -120,6 +121,7 @@ export def redraw(app: Desktop): Unit = {
 }
 
 def interact(app: Desktop, work: () => Unit): Unit = {
+  stayOnDocument()
   failed = false
   status = ""
   attempt(work) match {
@@ -138,10 +140,10 @@ def command(app: Desktop, cmd: String): Unit = interact(app, () => {
 })
 
 def loadFiles(app: Desktop, files: List<String>, legacy: Boolean? = null): Unit = interact(app, () => {
-  resetInput()
+  resetDesktop()
   foreach(item in files) {
     val name = filePath(item)
-    if(Dir#isDirectory(name)) explore(name) else openDocument(name, false, legacy)
+    if(Dir#isDirectory(name)) explore(name) else requestOpen(name, files.size() == 1, legacy)
   }
 })
 
@@ -230,7 +232,7 @@ export def visitDirty(app: Desktop, quitting: Boolean, ready: ((Decision) => Uni
     if(!proceed) return ()
   }
   visit(previous)
-  if(quitting) { rememberSettings(app.win); running = false; close(app.win) }
+  if(quitting) { cancelOpen(); rememberSettings(app.win); running = false; close(app.win) }
 }
 
 def requestClose(app: Desktop): Unit = interact(app, () => visitDirty(app, true))
@@ -280,7 +282,9 @@ def findText(app: Desktop): Unit = interact(app, () => {
 })
 
 def keyPressed(app: Desktop, event: KeyEvent): Unit = {
+  stayOnDocument()
   val key = keyName(event)
+  if(key == "ctrl-g" && opening()) return interact(app, () => cancelOpen())
   if(key == "ctrl-g" && saving()) return interact(app, () => cancelSave())
   if(key == "f12") return toggleMode(app)
   if(key == "ctrl-space" && inserting() && prompt == "" && panel.isEmpty()) {
@@ -332,7 +336,7 @@ val toUtf8 = "Convert to UTF-8"
 def palette(app: Desktop): Unit = {
   val basic = ["New buffer", "Open file", "Save", "Save as", "Copy", "Cut", "Paste", "Select all", "Undo", "Redo", "Find and replace", "Find file", "Search folder", "Settings", "Switch Standard / Vim"]
   val more = ["duplicate", "moveup", "movedown", "sort", "recent", "resume", "pin", "reopen", "results", "back", "vs", "sp", "only", "wincmd", "buffers", "diskdiff", "recover", "plugins", "manage", "help"]
-  val choice = paletteChoice(app.win, basic + [openJapanese, if(cp932) toUtf8 else toJapanese] + (if(scanning()) ["Stop search"] else []) + (if(saving()) ["Cancel save"] else []) + more + filetypeCommands() + pluginCommands())
+  val choice = paletteChoice(app.win, basic + [openJapanese, if(cp932) toUtf8 else toJapanese] + (if(scanning()) ["Stop search"] else []) + (if(opening()) ["Cancel open"] else if(saving()) ["Cancel save"] else []) + more + filetypeCommands() + pluginCommands())
   if(choice == "New buffer") command(app, "enew")
   else if(choice == "Open file") loadFiles(app, openFiles(app.win))
   else if(choice == openJapanese) loadFiles(app, openFiles(app.win), true)
@@ -345,6 +349,7 @@ def palette(app: Desktop): Unit = {
   else if(choice == "Find and replace") findText(app)
   else if(choice == "Search folder" || choice == "Find file") folderQuery(app, choice == "Find file")
   else if(choice == "Stop search") interact(app, () => execute("grepstop"))
+  else if(choice == "Cancel open") interact(app, () => cancelOpen())
   else if(choice == "Cancel save") interact(app, () => cancelSave())
   else if(choice == "Settings") interact(app, () => preferences(app.win))
   else if(choice == "Switch Standard / Vim") toggleMode(app)
@@ -373,6 +378,7 @@ def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
 }
 
 def pointAt(app: Desktop, event: MouseEvent): Unit = {
+  if(event.action == "press" || event.action == "wheel") stayOnDocument()
   if(event.action == "release") { dragging = false; movingTab = false; dragEvent = null }
   if(event.action == "drag" && dragging) dragEvent = event
   if(event.action != "drag" || !movingTab) {
@@ -490,6 +496,7 @@ def nativeInput(app: Desktop, ime: () => Int, apply: (String) => Unit): Unit = {
 }
 
 export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onConflict: ((Decision) => Unit)? = null): Desktop = {
+  interactiveFiles = true
   setTheme(if(theme == "light") "light" else "dark")
   val win = window("keditor", startWidth, startHeight).padding(0).spacing(0)
   if(rememberPlacement()) rememberWindow(win, "keditor")
@@ -505,6 +512,7 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   setAccessibleName(paper, "keditor text editor")
   menuItem(file, "New buffer", () => command(app, "enew"), "Ctrl+Shift+N").icon("new")
   menuItem(file, "Open…", () => loadFiles(app, openFiles(win)), "Ctrl+Shift+O").icon("open")
+  app.actions.push(("cancelOpen", menuItem(file, "Cancel open", () => interact(app, () => cancelOpen()))))
   val encoding = menu(file, "Encoding")
   menuItem(encoding, openJapanese, () => loadFiles(app, openFiles(win), true))
   menuSeparator(encoding)
@@ -660,6 +668,8 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   onClose(win, () => requestClose(app))
   every(win, 750, () => protectDrafts())
   every(win, 20, () => {
+    if(opening() && composing(app.area)) stayOnDocument()
+    if(pollOpen()) redraw(app)
     if(pollSave()) {
       if(failed && diskConflict(status)) interact(app, () => {
         resetDesktop()

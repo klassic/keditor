@@ -117,6 +117,7 @@ def exercise(api: Pty, driver: String, editor: String, folder: String, save: Boo
         waitFor("Ctrl-S save", () => readAll(file) == "日本😀\n  codes!eed\n")
         val large = "abcdefghij".repeat(6) + "\n"
         write(folder + "/large.txt", large.repeat(10000))
+        keys(":e ++enc=cp932 large.txt\r\u0007", "Open cancelled")
         keys(":e ++enc=cp932 large.txt\r", "10000 lines")
         keys("iX\u0013", "Saved  large.txt")
         assert(readAll(folder + "/large.txt") == "X" + large.repeat(10000))

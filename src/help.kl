@@ -17,7 +17,8 @@ GETTING STARTED
   Esc                Return to Normal mode
   :w notes.txt       Write to a file. Press Enter to run a command
   Ctrl-S  :w         Save the current file
-  Ctrl-G             Cancel a large Ctrl-S save during conversion
+  Ctrl-G             Cancel opening or saving a large file
+  :e file            Type while opening to keep focus on the current tab
   :e ++enc=cp932 file   Open Windows Shift_JIS (default is UTF-8)
   :set fenc=utf-8    Convert on next save. Use fenc=cp932 for Shift_JIS
   :set ff=dos        Set CRLF. Use ff=unix for LF, bomb for UTF-8 BOM

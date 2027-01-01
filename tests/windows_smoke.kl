@@ -117,7 +117,7 @@ def keys(input: Long, text: String): Unit = {
     while(i < count * 2) {
       val at = units + long((i / 2) * 2)
       val code = __peekByte(at) | (__peekByte(at + 1L) << 8)
-      val ctrl = [3, 14, 19, 25].contains(code)
+      val ctrl = [3, 7, 14, 19, 25].contains(code)
       val key = if(ctrl) code + 64 else if(code == 0) 39 else if(code == 13 || code == 27) code else 0
       val event = events + 20L * long(i)
       __pokeWord(event, if(i % 2 == 0) 4294967297L else 1L)
@@ -169,6 +169,9 @@ def exercise(editor: String): Unit = {
     assertEquals(readAll(path), "日本😀\r\nabcs!eed\r\n")
     val large = "abcdefghij".repeat(6) + "\n"
     write("large.txt", large.repeat(10000))
+    keys(input, ":e ++enc=cp932 large.txt\r\u0007")
+    waitFor("Open cancelled")
+    waitFor("abcs!eed")
     keys(input, ":e ++enc=cp932 large.txt\r")
     waitFor("10000 lines")
     keys(input, "iX\u0013")

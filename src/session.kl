@@ -39,7 +39,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     mode = showing
     path = if(overlay) panelTitle else path
     dirty = !overlay && dirty()
-    status = if(saving() && !failed) "Saving…  Ctrl+G to cancel" else if(overlay && !failed) hint else status
+    status = if(opening() && !failed) "Opening…  Ctrl+G to cancel" else if(saving() && !failed) "Saving…  Ctrl+G to cancel" else if(overlay && !failed) hint else status
     prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
     query = if(!overlay && highlight && !hideMatches) query else ""
     preview = if(overlay) null else highlights
@@ -94,7 +94,7 @@ export def sendKeys(text: String): Unit = {
   }
 }
 
-export def startEditor(command: String, interactive: () => Unit): Unit = {
+export def startEditor(command: String, interactive: () => Unit, timed: Boolean = true): Unit = {
   val argv = Array#fromList(args())
   val files: Array<String> = Array#empty()
   val startup: Array<String> = Array#empty()
@@ -155,7 +155,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     if(file != "" && Dir#isDirectory(file)) {
       if(bufferCount() == 0) openDocument("")
       explore(file)
-    } else openDocument(file, false, legacy)
+    } else requestOpen(file, timed && !batch && files.size() == 1 && startup.isEmpty(), legacy)
   }
   switchBuffer(0)
   status = if(warning != "") warning else "F1  Help    i  Insert    :w  Save    :q  Quit"

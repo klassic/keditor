@@ -10,7 +10,7 @@ import std.gui.{insertText, click, isEnabled}
 import desktop_preferences.{loadSettings, standard}
 import document
 import edit.{mode}
-import keys.{failed}
+import keys.{failed, feed}
 import commands.{openDocument, execute, scanning, panel}
 
 val tmp = temporaryDirectory("ke standard ")
@@ -253,6 +253,59 @@ val tmp = temporaryDirectory("ke standard ")
     assert(failed && contains(status, "CP932 cannot encode") && dirty())
     assert(readAll(large) == "external")
     println("Cancel save, type during save, Undo, Redo and concurrent external write passed")
+    val manuscript = tmp + "/開く 原稿.txt"
+    val source = "abcdefghij".repeat(8) + "\r\n"
+    write(manuscript, source.repeat(50000))
+    execute("enew")
+    send("H")
+    val current = active
+    def openManuscript(): Unit = {
+      send("Ctrl+P")
+      feed("paste:e ++enc=cp932 " + manuscript)
+      send("Enter")
+    }
+    openManuscript()
+    assert(active == current && line() == "h" && dirty())
+    send("Ctrl+G")
+    assert(!opening() && findBuffer(manuscript) < 0 && active == current)
+    def waitForOpen(): Unit = {
+      step(false)
+      val deadline = Time#nowMillis() + 30000L
+      while(opening() && Time#nowMillis() < deadline) {
+        sleep(10)
+        step(false)
+      }
+      assert(!opening())
+    }
+    openManuscript()
+    send("X")
+    waitForOpen()
+    assert(!failed && active == current && dirty())
+    assertEquals(line(), "hx")
+    val added = findBuffer(manuscript)
+    assert(added >= 0 && !bufferDirty(added))
+    val opened = bufferAt(added).state
+    assert(opened.cp932 && opened.crlf && opened.eol && opened.lines.size() == 50000)
+    assertEquals(opened.lines[0], source.take(80))
+    send("Ctrl+Z")
+    assertEquals(line(), "h")
+    send("Ctrl+Y")
+    assertEquals(line(), "hx")
+    val invalid = tmp + "/誤り.txt"
+    write(invalid, source.repeat(50000) + "\u0000")
+    dropFiles(app.win, [invalid])
+    waitForOpen()
+    if(!failed || !contains(status, "Binary file") || findBuffer(invalid) >= 0)
+      __fail("Expected binary rejection. failed=#{failed} status=#{status} buffer=#{findBuffer(invalid)} size=#{readAll(invalid).byteLength()}")
+    assert(active == current && dirty() && line() == "hx")
+    val utf = tmp + "/長文.txt"
+    write(utf, "\ufeff" + "駅\r\n".repeat(150000) + "終")
+    dropFiles(app.win, [utf])
+    waitForOpen()
+    if(failed || findBuffer(utf) != active) __fail("Expected the dropped file to receive focus. " + status)
+    assert(bom && crlf && !eol && !cp932 && !dirty())
+    assertEquals(lines[150000], "終")
+    println("Cancelled open, continued typing, Undo/Redo, invalid input and UTF-8 BOM drop passed")
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)

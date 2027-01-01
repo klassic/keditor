@@ -77,6 +77,12 @@ Use `:recent` for recent files and folders. Use `:resume` to reopen files from d
 
 Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path. The editor sends the current .kl document and other open .kl files in the same directory to the local language server. Press Ctrl-X then Ctrl-O in Insert mode for completion. Use `:definition` to jump to a definition, `:references` for a reference list and `:Outline` for document symbols. Select a diagnostic from `:Check` and press Enter to jump to it. Use `:Format` before saving. Ctrl-N still offers word completion when the language server is unavailable.
 
+### Keep editing while a large file opens
+
+When you open one file of 512 KiB or more, **Opening…** appears. Wait to switch to the new file automatically. If you type or move around in your current draft, it keeps focus and the incoming file opens in a separate tab. Typing during startup leaves your text in an untitled draft. Press Ctrl-G or choose File → Cancel open to stop. If the editor detects a change on disk during loading, check the file and open it again.
+
+The packaged editors and `klassic build.kl` builds support this at startup, via Open, drag and drop, the file tree, recent files, search results and `:e`. Opening several files together, reloading, running an open hook, startup commands and macro playback wait for the file to load to preserve operation order.
+
 ### Saving and recovery
 
 Press Ctrl-S in either editor to save the current version. For named documents of about 512 KiB or more, you can keep typing during conversion. Later edits stay marked as unsaved. While **Saving…** is visible, press Ctrl-G or choose File → Cancel save to leave the original file untouched. Wait for completion or cancel before closing the file or starting another large save.

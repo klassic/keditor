@@ -4,7 +4,7 @@ import std.gui.{Widget, MouseEvent, fillRect, drawText}
 import std.math.{min, max, clamp}
 import std.unicode.{cutToWidth}
 import std.path.{basename}
-import commands.{directory, toggleBranch, openDocument, panel, wrap}
+import commands.{directory, toggleBranch, requestOpen, panel, wrap}
 import recent.{rememberFile}
 import document
 import motion.{Pos}
@@ -106,7 +106,7 @@ export def handlePanel(grid: Grid, e: MouseEvent): Boolean = {
       else if(index >= 0 && index < page.paths.size()) {
         val target = page.paths[index]
         if(Dir#isDirectory(target)) toggleBranch(page.labels, page.paths, index)
-        else if(Dir#isFile(target)) { resetInput(); openDocument(target) }
+        else if(Dir#isFile(target)) { resetInput(); requestOpen(target, true) }
         else openTree(page.directory)
       }
       return true
