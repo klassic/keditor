@@ -113,7 +113,7 @@ def interact(app: Desktop, work: () => Unit): Unit = {
 }
 
 def command(app: Desktop, cmd: String): Unit = interact(app, () => {
-  val range = visual() && filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype"
+  val range = visual() && filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment")
   if(!range) resetDesktop()
   execute(if(range) "'<,'>" + cmd else cmd)
   if(range) resetInput()
@@ -430,6 +430,8 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
     app.actions.push((cmd, menuItem(plugins, cmd, () => command(app, cmd))))
   }
   menuSeparator(plugins)
+  app.actions.push(("definition", menuItem(plugins, "Go to definition", () => command(app, "definition"))))
+  app.actions.push(("references", menuItem(plugins, "Find references", () => command(app, "references"))))
   menuItem(plugins, "Loaded plugins", () => command(app, "plugins"))
   menuItem(plugins, "Reload", () => command(app, "reload"))
   menuItem(help, "Keyboard guide", () => command(app, "help"), "F1")
@@ -455,6 +457,8 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   menuItem(context, "Select all", () => selectAll(app))
   menuItem(context, "Undo", () => command(app, "undo"))
   menuItem(context, "Save", () => saveCurrent(app, false))
+  app.actions.push(("definition", menuItem(context, "Go to definition", () => command(app, "definition"))))
+  app.actions.push(("references", menuItem(context, "Find references", () => command(app, "references"))))
   shortcut(win, "Tab", () => { feed("tab"); redraw(app) })
   shortcut(win, "Shift+Tab", () => { feed("shift-tab"); redraw(app) })
   shortcut(win, "Ctrl+Tab", () => command(app, "bn"))

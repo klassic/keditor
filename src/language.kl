@@ -1,0 +1,116 @@
+module language
+
+import document
+import omni.{languageRequest, uri, lspBodies, Reply}
+import workspace.{Hit}
+import std.json.{Json, fromJson, decode}
+import std.path.{basename}
+import std.url.{decodePart}
+import std.unicode.{codePoints}
+import std.math.{min}
+
+record Point { line: Int; character: Int }
+record Region { start: Point; end: Point }
+record Location { uri: String; range: Region }
+record SymbolInfo { name: String; selectionRange: Region }
+record Diagnostic { range: Region; message: String }
+record Notification { method: String?; params: Json? }
+record Published { uri: String; diagnostics: Array<Diagnostic> }
+record Change { range: Region; newText: String }
+
+def fileName(address: String): String = {
+  if(!startsWith(address, "file:///")) __fail("Unsupported location: " + address)
+  val name = decodePart(address.drop(7))
+  if(length(name) > 3 && name[2] == ":") name.drop(1) else name
+}
+
+def indexAt(text: String, offset: Int): Int = {
+  mutable i = 0
+  mutable units = 0
+  foreach(code in codePoints(text)) {
+    if(units >= offset) break
+    units += if(code > 65535) 2 else 1
+    i += 1
+  }
+  if(units != offset) __fail("Invalid language server column")
+  i
+}
+
+def hit(file: String, point: Point, description: String): Hit = {
+  val i = findBuffer(file)
+  val data = if(i >= 0) bufferLines(i) else parseText(readText(file)).lines
+  val r = point.line
+  if(r < 0 || r >= data.size()) __fail("Location outside file")
+  val c = indexAt(data[r], point.character)
+  val label = "#{basename(file)}:#{r + 1}:#{c + 1}   " + (if(description == "") trim(data[r]).take(140) else description)
+  Hit { file; row = r; col = c; label }
+}
+
+def result(method: String): Json? = {
+  foreach(body in lspBodies(languageRequest(method))) {
+    val reply: Reply = decode(body)
+    if(reply.id == 2) {
+      if(reply.error != null) __fail("Klassic rejected " + method)
+      return reply.result
+    }
+  }
+  __fail("No response from Klassic")
+}
+
+export def languageHits(method: String): Array<Hit> = {
+  val out: Array<Hit> = Array#empty()
+  if(method == "diagnostics") {
+    foreach(body in lspBodies(languageRequest(method))) {
+      val event: Notification = decode(body)
+      if(event.method != "textDocument/publishDiagnostics") continue
+      val report: Published = fromJson(event.params ?? __fail("Missing diagnostics"))
+      if(report.uri != uri(path)) continue
+      foreach(problem in report.diagnostics) out.push(hit(path, problem.range.start, problem.message))
+      return out
+    }
+    __fail("No diagnostics received in time. Retry :Check")
+  }
+  val data = result(method) ?? return out
+  if(method == "documentSymbol") {
+    val entries: Array<SymbolInfo> = fromJson(data)
+    foreach(entry in entries) out.push(hit(path, entry.selectionRange.start, entry.name))
+  } else if(method == "definition") {
+    val location: Location = fromJson(data)
+    out.push(hit(fileName(location.uri), location.range.start, ""))
+  } else {
+    val entries: Array<Location> = fromJson(data)
+    foreach(entry in entries) out.push(hit(fileName(entry.uri), entry.range.start, ""))
+  }
+  out
+}
+
+def offsetAt(p: Point): Int = {
+  if(p.line < 0 || p.line > lines.size() || p.line == lines.size() && p.character != 0)
+    __fail("Invalid format range")
+  mutable offset = 0
+  foreach(n in range(0, min(p.line, lines.size()))) offset += length(lines[n]) + 1
+  if(p.line == lines.size()) offset else offset + indexAt(lines[p.line], p.character)
+}
+
+export def formatKlassic(): Unit = {
+  val data = result("formatting") ?? __fail("No format result")
+  val edits: Array<Change> = fromJson(data)
+  // The LSP works on an LF snapshot. Apply validated edits back to front.
+  mutable text = lines.join("\n") + "\n"
+  mutable limit = length(text)
+  val pending = edits.copy()
+  while(!pending.isEmpty()) {
+    val change = pending.pop()
+    val a = offsetAt(change.range.start)
+    val b = offsetAt(change.range.end)
+    if(a > b || b > limit || contains(change.newText, "\u0000")) __fail("Invalid or overlapping formatting edits")
+    text = text.take(a) + change.newText + text.drop(b)
+    limit = a
+  }
+  val updated = parseText(text).lines
+  if(lines.toList() == updated.toList()) { status = "Already formatted"; return () }
+  checkpoint()
+  lines = updated
+  position(here())
+  status = "Formatted with Klassic"
+}

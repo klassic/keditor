@@ -14,6 +14,7 @@ import std.math.{max, min}
 import help
 import explorer
 import workspace
+import language
 import std.path.{dirname}
 
 export mutable running: Boolean = true
@@ -39,6 +40,7 @@ mutable showHidden = false
 val outlineRows: Array<Int> = Array#empty()
 
 export def filetypeCommands(): List<String> = {
+  if(endsWith(path, ".kl")) return ["Filetype", "Check", "Format", "Outline", "Comment", "definition", "references"]
   val lang = languageFor(path)
   ["Filetype"] + (if(lang == null) [] else typeCommands(lang.spec))
 }
@@ -77,6 +79,18 @@ export def chooseOutline(): Unit = {
 }
 
 def commentRows(first: Int, last: Int): Unit = {
+  if(endsWith(path, ".kl")) {
+    mutable remove = true
+    foreach(i in range(first, last + 1)) if(!startsWith(trimLeft(lines[i]), "//")) remove = false
+    checkpoint()
+    foreach(i in range(first, last + 1)) {
+      val prefix = indentation(lines[i])
+      val body = trimLeft(lines[i])
+      lines[i] = prefix + (if(remove) body.drop(2).withoutPrefix(" ") else "// " + body)
+    }
+    position(here())
+    return ()
+  }
   val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
   val updated = toggled(lines, first, last, lang.spec)
   foreach(i in range(first, last + 1)) if(updated[i] != lines[i]) {
@@ -523,6 +537,21 @@ export def execute(text: String): Unit = {
   else if(op == "Filetype" || op == "ft") {
     val lang = languageFor(path)
     status = if(lang == null) "No filetype plugin" else lang.name + "  " + join(typeCommands(lang.spec), " ")
+  }
+  else if(endsWith(path, ".kl") && !pluginHas(op) && ["definition", "references", "Check", "Format", "Outline"].contains(op)) {
+    if(op == "Format") return formatKlassic()
+    val method = if(op == "Outline") "documentSymbol" else if(op == "Check") "diagnostics" else op
+    val hits = languageHits(method)
+    if(hits.isEmpty()) { status = if(op == "Check") "No diagnostics" else "No " + op; return () }
+    if(op == "Outline") {
+      val labels: Array<String> = Array#empty()
+      outlineRows.clear()
+      foreach(h in hits) { labels.push(h.label); outlineRows.push(h.row) }
+      showPanel("Outline", labels)
+    } else {
+      presentHits(hits, op)
+      if(op == "definition") chooseResult()
+    }
   }
   else if(op == "Outline" && !pluginHas(op)) showOutline()
   else if(op == "Comment" && !pluginHas(op)) commentRows(r.first, r.last)

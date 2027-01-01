@@ -1,7 +1,8 @@
 module omni
 
 import completion.{Candidate, Completion, wordStart}
-import document.{line, lines, path, row, col}
+import document.{line, lines, path, row, col, active, bufferCount, bufferPath, bufferLines}
+import std.path.{dirname}
 import process_io.{requestProcess}
 import std.file.{fileInfo}
 import std.json.{Json, decode, encode, fromJson}
@@ -32,7 +33,7 @@ export def compiler(): String = {
   __fail("Set KLASSIC or add klassic to PATH")
 }
 
-def uri(name: String): String = {
+export def uri(name: String): String = {
   val full = if(absolute(name)) name else Dir#current() + "/" + name
   val file = if(windows()) replaceAll(full, "\\", "/") else full
   val encoded = replaceAll(replaceAll(encodePart(file), "%2F", "/"), "%3A", ":")
@@ -53,17 +54,26 @@ def message(method: String, params: String = "{}", id: Int = 0): String = {
 
 // klassic lsp handles requests in order. Send the in-memory snapshot and
 // ask once per Ctrl-X Ctrl-O, then filter locally as more letters arrive.
-def request(): String = {
+export def languageRequest(method: String): String = {
   val url = encode(uri(if(path == "") "untitled.kl" else path))
-  val text = encode(lines.join("\n"))
   val offset = utf16Length(line().take(col))
-  val doc = "{\"uri\":#{url},\"languageId\":\"klassic\",\"version\":1,\"text\":#{text}}"
   val pos = "{\"line\":#{row},\"character\":#{offset}}"
-  message("initialize", "{\"capabilities\":{}}", 1) +
-    message("initialized") +
-    message("textDocument/didOpen", "{\"textDocument\":#{doc}}") +
-    message("textDocument/completion", "{\"textDocument\":{\"uri\":#{url}},\"position\":#{pos}}", 2) +
-    message("shutdown", "{}", 3) + message("exit")
+  mutable input = message("initialize", "{\"capabilities\":{}}", 1) + message("initialized")
+  def opened(address: String, body: String): String = {
+    val doc = "{\"uri\":#{address},\"languageId\":\"klassic\",\"version\":1,\"text\":#{encode(body)}}"
+    message("textDocument/didOpen", "{\"textDocument\":#{doc}}")
+  }
+  foreach(i in range(0, bufferCount())) {
+    val name = bufferPath(i)
+    if(i != active && endsWith(name, ".kl") && dirname(uri(name)) == dirname(uri(path)))
+      input += opened(encode(uri(name)), bufferLines(i).join("\n"))
+  }
+  input += opened(url, lines.join("\n"))
+  val tail = message("shutdown", "{}", 3) + message("exit")
+  if(method == "diagnostics") return requestProcess(compiler(), ["lsp"], input, 3000, tail)
+  val extra = if(method == "references") ",\"context\":{\"includeDeclaration\":true}" else if(method == "formatting") ",\"options\":{\"tabSize\":2,\"insertSpaces\":true}" else ""
+  input += message("textDocument/" + method, "{\"textDocument\":{\"uri\":#{url}},\"position\":#{pos}#{extra}}", 2)
+  requestProcess(compiler(), ["lsp"], input + tail, 3000)
 }
 
 export record Reply { id: Int?; result: Json?; error: Json? }
@@ -82,15 +92,24 @@ def kindName(kind: Int): String =
   else if(kind == 20) "variant"
   else "symbol"
 
-export def readItems(output: String): Array<Candidate> = {
+export def lspBodies(output: String): Array<String> = {
   mutable data = output
+  val bodies: Array<String> = Array#empty()
   while(data != "") {
     val splitAt = data.byteIndexOf("\r\n\r\n")
     if(splitAt < 0 || !startsWith(data, "Content-Length:")) __fail("Invalid LSP header")
     val size = trim(data.byteSlice(15, splitAt)).toIntOr(-1)
     val body = splitAt + 4
     if(size < 0 || size > data.byteLength() - body) __fail("Invalid LSP length")
-    val reply: Reply = decode(data.byteSlice(body, body + size))
+    bodies.push(data.byteSlice(body, body + size))
+    data = data.byteSlice(body + size, data.byteLength())
+  }
+  bodies
+}
+
+export def readItems(output: String): Array<Candidate> = {
+  foreach(body in lspBodies(output)) {
+    val reply: Reply = decode(body)
     if(reply.id == 2) {
       if(reply.error != null) __fail("Completion request failed")
       val items: Array<Candidate> = Array#empty()
@@ -106,7 +125,6 @@ export def readItems(output: String): Array<Candidate> = {
       }
       return items
     }
-    data = data.byteSlice(body + size, data.byteLength())
   }
   __fail("Missing LSP completion response")
 }
@@ -127,6 +145,6 @@ export def filterSymbols(pool: Array<Candidate>, start: Int, ignoreCase: Boolean
 }
 
 export def symbolMenu(ignoreCase: Boolean): Completion? = {
-  val pool = readItems(requestProcess(compiler(), ["lsp"], request(), 3000))
+  val pool = readItems(languageRequest("completion"))
   filterSymbols(pool, wordStart(line(), col), ignoreCase)
 }
