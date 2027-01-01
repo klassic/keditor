@@ -1,5 +1,6 @@
 module session
 
+import editor_version.{editorVersion}
 import std.math.{max, clamp}
 import screen.{render, renderPair, View, Frame, Segment, fitsPair, panePair}
 import document
@@ -121,7 +122,7 @@ export def startEditor(command: String, interactive: () => Unit, timed: Boolean 
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
-      println("keditor 0.4.0")
+      println("keditor " + editorVersion)
       return ()
     } else if(arg == "--headless") batch = true
     else if(arg == "--clean") { config = ""; bundled = false; rememberDesktop = false }

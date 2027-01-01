@@ -7,6 +7,7 @@ import std.dir.{deleteTree}
 import std.process.{startProcess}
 import std.test.{assertEquals}
 import std.time.{nowMillis}
+import editor_version.{editorVersion}
 
 val dir = temporaryDirectory("ke install ")
 {
@@ -22,7 +23,9 @@ val dir = temporaryDirectory("ke install ")
   if(contains(name, "macos-")) {
     val contents = home + "/gke.app/Contents/"
     assert(Dir#isFile(contents + "MacOS/gke"))
-    assert(contains(readAll(contents + "Info.plist"), "CFBundleIconFile"))
+    val plist = readAll(contents + "Info.plist")
+    assert(contains(plist, "CFBundleIconFile"))
+    assert(contains(plist, "<key>CFBundleShortVersionString</key>\n  <string>#{editorVersion}</string>"))
     assert(readBytes(contents + "Resources/icon.icns").size() > 0)
   }
   foreach(f in ["README.md", "README-ja.md", "LICENSE-UNICODE.txt", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_sdk.kl"])

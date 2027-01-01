@@ -1,4 +1,6 @@
 // From a checkout: klassic build.kl [--test] [--package] [--target NAME]
+import editor_version.{editorVersion}
+import std.regex.{regex}
 import std.archive.{ArchiveEntry, archiveFile, packZip, packTar}
 import std.bytes.{writeBytes}
 import std.compress.{gzip}
@@ -84,6 +86,12 @@ def build(): Unit = {
     if(gui && mac) {
       // The compiler emits a bundle. Keep the existing CLI entry point and
       // exec the actual app so arguments, exit status and signals pass through.
+      val plist = path + ".app/Contents/Info.plist"
+      val versionKey = "<key>CFBundleShortVersionString</key>"
+      val field = regex(versionKey + "\\s*<string>[^<]+</string>")
+      val info = FileInput#all(plist)
+      if(!field.isIn(info)) fail("Missing version in " + plist)
+      replaceFile(plist, field.replace(info, (_) => versionKey + "\n  <string>#{editorVersion}</string>"))
       foreach(item in ["Info.plist", "MacOS/gke", "Resources/icon.icns"]) {
         val part = "gke.app/Contents/" + item
         files.push(Output { path = prefix + dir + part; name = part; executable = item == "MacOS/gke" })
