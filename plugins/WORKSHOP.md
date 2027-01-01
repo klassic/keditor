@@ -51,11 +51,11 @@ Choose Plugins → Manage installed plugins or use `:manage`. Select a row and p
 
 ## Extending the editor
 
-The [desk example](desk/main.kl) implements `:Hello`, `:Stamp`, `:SelectLine`, `:FindTodo`, `:DeskHelp` and `:ToolVersion`. For the last command register desk separately and set `:pluginset desk compiler=/absolute/path/to/klassic`. It runs that executable with `--version` and sends no document to it. Enable only one copy of desk.
+The [desk example](desk.kl) implements `:Hello`, `:Stamp`, `:SelectLine`, `:FindTodo`, `:DeskHelp` and `:ToolVersion`. For the last command register desk separately and set `:pluginset desk compiler=/absolute/path/to/klassic`. It runs that executable with `--version` and sends no document to it. Enable only one copy of desk.
 
 - `setting(doc, key, fallback)` reads one string. `selectRange(first, from, last, to, mode)` returns a selection with inclusive endpoints. Use VISUAL, V-LINE or V-BLOCK. The default is VISUAL.
 - Return `diagnostics` as a list of `PluginDiagnostic { row; col; message }`. Press Enter on a row to jump. Use `items` for a read-only list of strings, `message` for the status line or `dialog` for a GUI alert. The terminal shows dialog text on its status line.
-- The [desk manifest](desk/desk.kplugin) shows how to supply completion words. The [format guide](FORMATS.md) covers syntax and file patterns. Declare a command in `commands`, map it with `keys` or set `hooks` to any of open, pre-write and post-write. For example, `"keys":{"NORMAL f10":"Stamp"}` maps F10. Use `"toolbar":["Stamp"]` for a GUI button. The GUI builds its Commands menu and toolbar at startup. Newly loaded commands work immediately from the command line.
+- The [desk manifest](desk.kplugin) shows how to supply completion words. The [format guide](FORMATS.md) covers syntax and file patterns. Declare a command in `commands`, map it with `keys` or set `hooks` to any of open, pre-write and post-write. For example, `"keys":{"NORMAL f10":"Stamp"}` maps F10. Use `"toolbar":["Stamp"]` for a GUI button. The GUI builds its Commands menu and toolbar at startup. Newly loaded commands work immediately from the command line.
 
 ## Distribution and updates
 

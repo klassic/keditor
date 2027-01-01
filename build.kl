@@ -88,7 +88,7 @@ def build(): Unit = {
   compile("src/main.kl", "build/", "ke", false)
   compile(if(mono) "tools/gke_mono.kl" else "src/gke.kl", "build/", "gke", true)
 
-  foreach(name in ["transform", "hygiene"]) {
+  foreach(name in ["transform", "hygiene", "desk"]) {
     val base = "plugins/" + name
     compile(base + ".kl", "plugins/", name, false)
     include(base + ".kplugin")

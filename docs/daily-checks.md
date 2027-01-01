@@ -45,6 +45,11 @@ Windows で同じ文書を 900 × 560 で比較。日本語の輪郭が滑らか
 
 ## 検証結果
 
+- 複数ファイル。Windows x64 で一時フォルダに東/main.kl と西/main.kl を作成。tests/desktop_test.kl でタブ名とドラッグ後の順番を確認。src/workspace_test.kl は `:Ex`、`:vs`、`:goto 2:2`、`:grep [.kl] 駅`、Enter、`:results`、j、Enter、`:back` の順に操作し、西の2行2文字目に戻った。タブ移動後も別ペインは東の1行目を保持。固定と再オープンも確認した。
+- クラウド CI での検索処理。0.17.0 のネイティブコンパイラはスレッドからのファイル情報取得を拒否したため、[Klassic #1044](https://github.com/klassic/klassic/issues/1044) に報告。ファイル単位で処理を分け、GUI のタイマーと端末の Enter で再開する。1ファイルの読み込み中は中断できない。対応版で報告中の Linux 向けビルドと各 OS の CI を再実行する。
+- Klassic の開発。tests/language_test.kl は一時フォルダの helper.kl と main.kl を開く。定義、シンボル、参照の順に移動。未保存の引数を整数に変えて `:Check` の診断から該当位置へ移動し、文字列に修正。`:Format` と再診断の後に元ファイルが未変更であることを確認。Ctrl-X Ctrl-O と Tab で greet を補完した。保存後の公式 `klassic check` は成功。診断は一定時間内に届かなければ再試行を案内する。
+- 配布物。開発版 db7aa93 の [CI](https://github.com/klassic/keditor/actions/runs/53112774898) は Windows x64、macOS Apple Silicon、Linux x64・ARM64 で成功。tests/package_test.kl は ZIP または tar.gz を一時フォルダに解凍し、ke の Upper で「hello 駅」を大文字にして保存。gke で ! を追記して保存し、分割した状態で3.5秒後にもプロセスが生存していることを確認。各 OS の GUI テストには実ウィンドウを使い、Linux では Xvfb を使用。macOS は install.sh からも起動。全環境とも自動試験で、各 OS の利用者が両言語の説明を初見で再現できるかは未確認。
+
 - 日本語の執筆。Windows 11 x64 の開発版 gke を自動操作。Ctrl-I で本文のカーソル位置に入力欄を開き、Google 日本語入力で ai、空白2回、上矢印で「アイ」から「愛」に戻し、Enter で変換確定。もう一度 Enter で本文に「愛」が1回入り、改行は増えなかった。候補一覧は入力位置の下に表示。Ctrl-H の検索・置換画面で愛を検索し、1/1 を確認して「愛知県」に置換。Ctrl-P から `w 一時フォルダ/日本語.txt` で保存し、ke で開くと「愛知県」と LF。UTF-8 のバイト列は `E6849BE79FA5E79C8C0A`。tests/desktop_test.kl は入力途中に Ctrl-I で閉じて変更が残らないことを検査する。自動的な IME 開始と他 OS の候補位置は未確認。
 - 0.17.0 でウィンドウのコールバックを直接保持する実験は [Klassic #1042](https://github.com/klassic/klassic/issues/1042) のエラーになり、採用していない。対応版で再度最小例を実行する。Windows ではパネルのサイズ変更通知が届かないため、ウィンドウのサイズからツールバーの高さを引いて補う。[Klassic #1043](https://github.com/klassic/klassic/issues/1043) の修正版でパネルの通知と高 DPI での位置を再検証する。
 - 保存とプラグインの停止。tests/plugin_test.kl で未保存の行末に空白2個を置き、保存前に空白を除去するプラグインの後で別のプラグインを500ミリ秒でタイムアウトさせた。修正前は2個とも消えた。修正後はエラー応答、タイムアウト、書き込み先ディレクトリがない場合も本文と元ファイルが残った。カーソル、Redo、外部変更の検知、別名保存も確認した。

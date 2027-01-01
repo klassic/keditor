@@ -15,7 +15,7 @@ import omni.{compiler}
 val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
 def exercise(dir: String): Unit = {
   assertEquals(restoreCatalog(), "")
-  val manifest = replaceAll(Dir#current(), "\\", "/") + "/plugins/desk/desk.kplugin"
+  val manifest = replaceAll(Dir#current(), "\\", "/") + "/plugins/desk.kplugin"
   openBuffer("")
   sendKeys("iHello<CR>駅 TODO<Esc>gg")
   val before = fileText()
