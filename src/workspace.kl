@@ -1,16 +1,17 @@
 module workspace
 
-import std.concurrent.{Channel, channel}
 import std.file.{fileInfo}
 import std.list.{sort}
 import std.result.{attempt}
-
-import std.bytes.{textOf, readBytes}
+import document.{readText}
 import std.math.{max}
 
 export record Hit { file: String; row: Int; col: Int; label: String }
-export record Matches { hits: Array<Hit>; skipped: Int }
-export record Scan { cancel: Channel<Int>; results: Channel<Matches> }
+export record Scan {
+  root: String; term: String; suffix: String; names: Boolean
+  pending: Array<String>; hits: Array<Hit>
+  skipped: Array<Int>
+}
 
 def fuzzy(name: String, pattern: String): Boolean = {
   val needle = toLowerCase(pattern)
@@ -22,62 +23,54 @@ def fuzzy(name: String, pattern: String): Boolean = {
   next == length(needle)
 }
 
-def walk(root: String, term: String, suffix: String, names: Boolean, stop: Channel<Int>): Matches = {
-  val pending = Array#fromList([root])
-  val hits: Array<Hit> = Array#empty()
-  mutable skipped = 0
-  while(!pending.isEmpty() && hits.size() < 5000 && !stop.isClosed()) {
-    val dir = pending.pop()
-    val entries = attempt(() => sort(Dir#list(dir))) match {
-      case Ok(list) => list
-      case Err(_) => { skipped += 1; [] }
-    }
-    val children: Array<String> = Array#empty()
-    foreach(item in entries) {
-      if(stop.isClosed() || hits.size() >= 5000) break
-      if(startsWith(item, ".")) continue
-      val file = dir.withoutSuffix("/") + "/" + item
-      val relative = file.drop(length(root.withoutSuffix("/")) + 1)
-      val info = attempt(() => fileInfo(file, false)).getOrElse(null)
-      if(info == null || info.isLink) { skipped += 1; continue }
-      if(info.isDirectory) { children.push(file); continue }
-      if(!info.isFile || !endsWith(item, suffix)) continue
-      if(names) {
-        if(fuzzy(relative, term)) hits.push(Hit { file; row = 0; col = 0; label = relative })
-        continue
-      }
-      // Do not capture the editor document module from a scan thread.
-      val body = attempt(() => textOf(readBytes(file))) match {
-        case Ok(value) => value
-        case Err(_) => { skipped += 1; continue }
-      }
-      if(contains(body, "\u0000")) { skipped += 1; continue }
-      mutable lineNo = 0
-      foreach(line in body.lines()) {
-        if(hits.size() >= 5000 || stop.isClosed()) break
-        val column = indexOf(line, term)
-        if(column >= 0) {
-          val context = line.drop(max(0, column - 30)).take(140)
-          hits.push(Hit { file; row = lineNo; col = column; label = "#{relative}:#{lineNo + 1}:#{column + 1}   " + context })
-        }
-        lineNo += 1
-      }
-    }
-    while(!children.isEmpty()) pending.push(children.pop())
-  }
-  Matches { hits; skipped }
-}
-
 export def searchFiles(root: String, arg: String, names: Boolean): Scan = {
   val splitAt = if(startsWith(arg, "[")) indexOf(arg, "] ") else -1
   val suffix = if(splitAt > 0) substring(arg, 1, splitAt) else ""
   val term = if(splitAt > 0) arg.drop(splitAt + 2) else arg
   if(term == "" && !names) __fail("Use :grep [.kl] text or :grep text")
-  val cancel: Channel<Int> = channel()
-  val results: Channel<Matches> = channel()
-  thread(() => {
-    val hits = walk(root, term, suffix, names, cancel)
-    if(!cancel.isClosed()) results.send(hits)
-  })
-  Scan { cancel; results }
+  Scan { root; term; suffix; names; pending = Array#fromList([root]); hits = Array#empty(); skipped = Array#fromList([0]) }
+}
+
+def visit(job: Scan, file: String): Unit = {
+  val info = fileInfo(file, false)
+  if(info == null || info.isLink) { job.skipped[0] += 1; return () }
+  if(info.isDirectory) {
+    val entries = Array#fromList(sort(Dir#list(file)))
+    while(!entries.isEmpty()) {
+      val item = entries.pop()
+      if(!startsWith(item, ".")) job.pending.push(file.withoutSuffix("/") + "/" + item)
+    }
+    return ()
+  }
+  if(!info.isFile || !endsWith(file, job.suffix)) return ()
+  val relative = file.drop(length(job.root.withoutSuffix("/")) + 1)
+  if(job.names) {
+    if(fuzzy(relative, job.term)) job.hits.push(Hit { file; row = 0; col = 0; label = relative })
+    return ()
+  }
+  val body = readText(file)
+  mutable lineNo = 0
+  foreach(line in body.lines()) {
+    if(job.hits.size() >= 5000) break
+    val column = indexOf(line, job.term)
+    if(column >= 0) {
+      val context = line.drop(max(0, column - 30)).take(140)
+      job.hits.push(Hit { file; row = lineNo; col = column; label = "#{relative}:#{lineNo + 1}:#{column + 1}   " + context })
+    }
+    lineNo += 1
+  }
+}
+
+// Yield between files. A discarded job holds no threads or file handles.
+export def advanceScan(job: Scan, millis: Int): Boolean = {
+  val until = Time#nowMillis() + long(millis)
+  while(!job.pending.isEmpty() && job.hits.size() < 5000) {
+    val file = job.pending.pop()
+    attempt(() => visit(job, file)) match {
+      case Ok(_) => ()
+      case Err(_) => job.skipped[0] += 1
+    }
+    if(Time#nowMillis() >= until) return false
+  }
+  true
 }

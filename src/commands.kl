@@ -105,8 +105,6 @@ mutable originId = -1
 mutable origin: Window? = null
 
 export def cancelScan(): Unit = {
-  val job = scan ?? return ()
-  job.cancel.close()
   scan = null
 }
 
@@ -134,16 +132,14 @@ export def presentHits(hits: Array<Hit>, description: String): Unit = {
 
 export def pollScan(wait: Int = 0): Boolean = {
   val job = scan ?? return false
-  if(wait == 0 && job.results.size() == 0) return false
-  job.results.receiveWithin(wait) match {
-    case None => false
-    case Some(batch) => {
-      scan = null
-      val note = if(batch.hits.size() >= 5000) "First 5000" else "#{batch.hits.size()}"
-      presentHits(batch.hits, note + "   skipped #{batch.skipped}")
-      true
-    }
+  if(!advanceScan(job, max(wait, 12))) {
+    panel[0] = "Found #{job.hits.size()}   Pending #{job.pending.size()}   Enter: continue    Esc: cancel"
+    return false
   }
+  scan = null
+  val note = if(job.hits.size() >= 5000) "First 5000" else "#{job.hits.size()}"
+  presentHits(job.hits, note + "   skipped #{job.skipped[0]}")
+  true
 }
 
 def startScan(arg: String, names: Boolean): Unit = {
