@@ -37,9 +37,25 @@ export def selection(): Span = {
   val b = if(block) max(col, anchorCol) else if(forward) col else anchorCol
   Span {
     start = Pos { row = first; col = a }
-    end = Pos { row = last; col = if(block) b + 1 else min(length(lines[last]), b + 1) }
+    end = Pos { row = last; col = if(mode == "V-SELECT") b else if(block) b + 1 else min(length(lines[last]), b + 1) }
     linewise = false
   }
+}
+
+export def selectTo(origin: Pos, dest: Pos): Unit = {
+  anchorRow = origin.row
+  anchorCol = origin.col
+  position(dest, true)
+  mode = if(origin == here()) "NORMAL" else "V-SELECT"
+}
+
+// The v1 plugin protocol and Vim row commands use inclusive endpoints.
+// A range ending at column zero doesn't include any text on that row.
+export def inclusiveEnd(): Pos = {
+  val end = selection().end
+  if(end.row == 0 && end.col == 0) return end
+  if(end.col > 0) Pos { row = end.row; col = end.col - 1 }
+  else Pos { row = end.row - 1; col = length(lines[end.row - 1]) }
 }
 
 export def visualMode(next: String): Unit = {
@@ -249,14 +265,7 @@ def singleKey(key: String): Unit = {
   }
   if(key == "left" || key == "right" || key == "home" || key == "end" || key == "up" || key == "down") {
     blockLast = -1
-    if(key == "left") col = max(0, col - 1)
-    if(key == "right") col = min(length(line()), col + 1)
-    if(key == "home") col = 0
-    if(key == "end") col = length(line())
-    if(key == "up" || key == "down") {
-      row = clamp(row + (if(key == "up") -1 else 1), 0, lines.size() - 1)
-      col = min(col, length(line()))
-    }
+    position(insertionMotion(lines, here(), key, false), true)
     return ()
   }
   if(pairs && mode == "INSERT" && length(key) == 1) {
@@ -272,7 +281,7 @@ def singleKey(key: String): Unit = {
   if(key == "backspace" || key == "ctrl-w" || key == "ctrl-u") {
     if(col > 0) {
       beginInsertEdit()
-      mutable a = col - 1
+      mutable a = insertionMotion(lines, here(), "left", false).col
       if(key == "ctrl-w") a = move(lines, here(), "b", 1, "", 1).col
       if(key == "ctrl-u") a = 0
       a = clamp(a, 0, col - 1)
@@ -289,7 +298,7 @@ def singleKey(key: String): Unit = {
   } else if(key == "delete") {
     if(col < length(line())) {
       beginInsertEdit()
-      lines[row] = line().take(col) + line().drop(col + 1)
+      lines[row] = line().take(col) + line().drop(insertionMotion(lines, here(), "right", false).col)
     } else if(row + 1 < lines.size()) {
       beginInsertEdit()
       val rest = lines.removeAt(row + 1)

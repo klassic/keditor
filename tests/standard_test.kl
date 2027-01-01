@@ -1,4 +1,5 @@
-import std.gui.{Widget, step, pressKey, close, clipboard, setClipboard}
+import desktop_grid.{caretX, caretY}
+import std.gui.{dragAt, Widget, step, pressKey, close, clipboard, setClipboard}
 import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
@@ -9,7 +10,7 @@ import desktop_search.{findDialog}
 import std.gui.{insertText, click, isEnabled, checkRow, isRowChecked}
 import desktop_preferences.{loadSettings, standard}
 import document
-import edit.{mode}
+import edit.{mode, visual}
 import keys.{failed, feed}
 import commands.{openDocument, execute, scanning, panel}
 
@@ -376,7 +377,7 @@ val tmp = temporaryDirectory("ke standard ")
     undoChange(true)
     assert(!dirty() && lines[1] == "駅" && lines[103] == "駅" && lines[239] == "駅")
     send("Ctrl+A")
-    assert(mode == "VISUAL" && row == 239)
+    assert(mode == "V-SELECT" && row == 239 && col == 1)
     findDialog(app.win, () => (), (ui) => {
       step(false)
       insertText(ui.pattern, "駅")
@@ -387,10 +388,56 @@ val tmp = temporaryDirectory("ke standard ")
       step(false)
     })
     assertEquals(row, 100)
-    assert(mode != "VISUAL" && !dirty())
+    assert(!visual() && !dirty())
+    foreach((original, atRow, atCol, keys, expected) in [
+      ("東京駅", 0, 1, ["Shift+Right", "Shift+Left"], "東z京駅"),
+      ("東京駅", 0, 2, ["Shift+Left", "Shift+Right"], "東京z駅"),
+      ("東京駅", 0, 3, ["Ctrl+A", "Left"], "z東京駅"),
+      ("東京駅", 0, 0, ["Ctrl+A", "Right"], "東京駅z"),
+      ("東京駅", 0, 1, ["Shift+End"], "東z"),
+      ("東京駅", 0, 0, ["Shift+Left"], "z東京駅"),
+      ("東京駅", 0, 3, ["Shift+Right"], "東京駅z"),
+      ("A🚃e\u0301B", 0, 4, ["Shift+Left"], "A🚃zB"),
+      ("A👩‍💻B", 0, 1, ["Shift+Right"], "AzB"),
+      ("A\nB", 0, 1, ["Shift+Right"], "AzB"),
+      ("A\nB", 1, 0, ["Shift+Left"], "AzB")
+    ]) {
+      execute("enew")
+      lines = Array#fromList(split(original, "\n"))
+      row = atRow
+      col = atCol
+      foreach(k in keys) send(k)
+      send("Z")
+      assertEquals(lines.join("\n"), expected)
+      send("Ctrl+Z")
+      assertEquals(lines.join("\n"), original)
+    }
+    execute("enew")
+    lines = Array#fromList(["A👩‍💻\t駅"])
+    send("Home")
+    send("Right")
+    val x = caretX
+    send("Right")
+    dragAt(app.paper, x + 1, caretY + 2, caretX + 1, caretY + 2)
+    step(false)
+    assert(visual())
+    send("Ctrl+C")
+    assertEquals(clipboard(), "👩‍💻")
+    send("Shift+Right")
+    send("Ctrl+V")
+    assertEquals(line(), "A👩‍💻駅")
+    assertEquals(col, 4)
+    send("Ctrl+Z")
+    assertEquals(line(), "A👩‍💻\t駅")
+    send("End")
+    send("Shift+Left")
+    send("Delete")
+    send("Z")
+    assertEquals(line(), "A👩‍💻\tz")
+    println("Standard selection, drag, paste, Delete and Undo passed")
     println("Cancelled preview, updated query and three checked pages with one Undo passed")
   } cleanup {
-    if(clipboard() == "hi") setClipboard(before)
+    if(clipboard() == "hi" || clipboard() == "👩‍💻") setClipboard(before)
     close(app.win)
   }
 } cleanup deleteTree(tmp)

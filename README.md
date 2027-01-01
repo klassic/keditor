@@ -37,6 +37,8 @@ Open a file with `ke notes.txt` or `gke notes.txt`. The installed editor loads t
 
 In the development build, start typing as soon as `gke` opens. Use Ctrl-A to select all, Ctrl-C to copy, Esc to clear the selection, End to go to the end of the line and Ctrl-V to paste. Ctrl-Z undoes the paste. Save with Ctrl-S and reopen with File → Reload from disk. Press F12 to switch between Standard and Vim. Explicit configuration files and startup commands prefer Vim. In Standard mode use Ctrl-P to enter a command.
 
+In Standard mode, drag or hold Shift and use the arrow keys to select text. Reverse direction to shrink the selection. Press Left or Right without Shift to go to the start or end. From the end of a line, Shift-Right selects just the line break. In both editors, Insert mode treats a letter with a combining accent or an emoji such as 👩‍💻 as one unit for Left, Right, Backspace and Delete.
+
 In View → Settings, adjust the text size (9–28 pt), extra line spacing (0–12 px) and theme. **Use system UI font for wide characters** is on by default. Clear it to use the fixed-pitch font for all text. You can also hold Ctrl and scroll to zoom, then press Ctrl-0 to return to 14 pt. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
 
 In Vim mode, the block cursor and the Replace mode underline span both cells of a wide character. Insert mode uses a thin vertical caret.

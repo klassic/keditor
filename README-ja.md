@@ -37,6 +37,8 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 開発版の `gke` は初回起動時から本文に入力できます。Ctrl-A で全選択、Ctrl-C でコピー、Esc で選択解除、End で行末に移動し、Ctrl-V で貼り付けます。Ctrl-Z で取り消し、Ctrl-S で保存、File → Reload from disk で再読み込みできます。F12 で Vim と標準編集を切り替えます。明示的な設定ファイルや起動時コマンドを使う場合は Vim 優先です。標準編集では Ctrl-P からコマンドを入力できます。
 
+標準編集では、ドラッグするか、Shift を押しながら矢印キーを押すと範囲を選べます。逆方向に戻すと選択範囲が縮みます。Shift を離して ← を押すと選択の先頭に、→ を押すと末尾に移ります。行末で Shift＋→ を押すと改行だけを選べます。`ke` と `gke` の挿入モードでは、結合文字を含む「が」や「👩‍💻」も、左右の移動と Backspace・Delete でひとまとまりとして扱います。
+
 View → Settings で文字サイズ（9〜28 pt）、行間の追加分（0〜12 px）、配色を選べます。初期設定では **Use system UI font for wide characters** がオンで、全角文字に OS の UI フォントを使います。オフにすると全文が等幅フォントになります。Ctrl を押しながらホイールを回すと拡大・縮小でき、Ctrl-0 で 14 pt に戻ります。設定と終了時のウィンドウサイズは `~/.keditor/desktop.json` に保存されます。`--clean` では画面設定を読み書きしません。
 
 Vim モードで全角文字にカーソルを合わせると、通常モードでは文字全体を枠で囲み、置換モードでは文字の幅いっぱいに下線を引きます。挿入位置は細い縦線で示します。

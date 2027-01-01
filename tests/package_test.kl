@@ -6,6 +6,7 @@ import std.file.{temporaryDirectory, readAll, write}
 import std.dir.{deleteTree}
 import std.process.{startProcess}
 import std.test.{assertEquals}
+import std.time.{nowMillis}
 
 val dir = temporaryDirectory("ke install ")
 {
@@ -19,7 +20,8 @@ val dir = temporaryDirectory("ke install ")
   val source = dir + "/日本語.txt"
   foreach(f in ["README.md", "README-ja.md", "LICENSE-UNICODE.txt", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_sdk.kl"])
     assert(Dir#isFile(home + "/" + f))
-  val env = %["KE_STATE_HOME": dir + "/private", "KEDITOR_HOME": home, "KE_CONFIG": ""]
+  val state = dir + "/設定"
+  val env = %["KE_STATE_HOME": state, "KEDITOR_HOME": home, "KE_CONFIG": ""]
   val options = ["--clean", "--plugin-dir", home + "/plugins"]
   write(source, "hello 駅\n")
   val cli = startProcess(home + "/ke" + ext, options + ["--headless", source, "--keys", "V:Upper<CR>:w<CR>"], environment = env, joinErrors = true)
@@ -31,5 +33,21 @@ val dir = temporaryDirectory("ke install ")
   gui.kill()
   gui.wait()
   assertEquals(readAll(source), "HELLO 駅!\n")
+
+  // Start outside the checkout so missing SDK files cannot be masked by src/.
+  val start = nowMillis()
+  val keys = ":pluginnew NumberLines<CR>:pluginbuild NumberLines<CR>:pluginsample NumberLines<CR>ggVj:NumberLines<CR>"
+  val build = startProcess(home + "/ke" + ext, ["--headless", "--keys", keys], environment = env, directory = dir, joinErrors = true)
+  val output = build.exchange("")
+  if(build.wait() != 0) __fail(output)
+  assertEquals(output, "1. Mercury\n2. Venus\nEarth\n")
+  println("Packaged ke built and ran NumberLines in #{nowMillis() - start} ms")
+  val sample = state + "/projects/NumberLines/sample.txt"
+  val reuse = startProcess(home + "/gke" + ext, ["-c", "pluginuse NumberLines", sample, "--keys", "ggVj:NumberLines<CR>u<C-r>:w<CR>"], environment = env, directory = dir, joinErrors = true)
+  if(reuse.waitWithin(3500L).isSome()) __fail("Packaged plugin GUI exited early. " + reuse.readAll())
+  reuse.kill()
+  reuse.wait()
+  assertEquals(readAll(sample), output)
+  println("Packaged gke reused NumberLines, undid, redid and saved the selection")
 } cleanup deleteTree(dir)
 println("Archive unpack, ke plugin save and gke edit, save and split launch passed")

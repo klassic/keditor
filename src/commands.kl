@@ -355,8 +355,12 @@ export def setOptions(text: String): Unit = {
   }
 }
 
-def context(name: String): PluginContext = PluginContext {
-  path = name; lines; row; col; mode; anchorRow; anchorCol
+def context(name: String): PluginContext = {
+  val c = PluginContext { path = name; lines; row; col; mode; anchorRow; anchorCol }
+  if(mode != "V-SELECT") return c
+  val end = inclusiveEnd()
+  if(here() == selection().end) c.copy(mode = "VISUAL", row = end.row, col = end.col)
+  else c.copy(mode = "VISUAL", anchorRow = end.row, anchorCol = end.col)
 }
 
 export mutable pluginDialog: String = ""
@@ -503,7 +507,7 @@ export record ExRange { first: Int; last: Int; rest: String; explicit: Boolean }
 def parseRange(text: String): ExRange = {
   if(startsWith(text, "%")) return ExRange { first = 0; last = lines.size() - 1; rest = text.drop(1); explicit = true }
   if(startsWith(text, "'<,'>")) return ExRange {
-    first = min(row, anchorRow); last = max(row, anchorRow)
+    first = min(row, anchorRow); last = if(mode == "V-SELECT") inclusiveEnd().row else max(row, anchorRow)
     rest = text.drop(5); explicit = true
   }
   mutable i = 0

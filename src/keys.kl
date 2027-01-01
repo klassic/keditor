@@ -541,9 +541,11 @@ def dispatch(key: String): Unit = {
     return ()
   }
   if(startsWith(key, "paste:") && !inserting()) {
+    // Replace a Standard selection and paste under the same checkpoint.
+    val standardSelection = mode == "V-SELECT"
     if(visual()) operate("c", selection()) else startInsert()
     insertKey(key)
-    finishInsert()
+    if(standardSelection) startInsert() else finishInsert()
     return clearPending()
   }
   if(awaiting == "" && operator == "" && key != "escape") {

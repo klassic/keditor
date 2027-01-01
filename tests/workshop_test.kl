@@ -43,6 +43,21 @@ def exercise(root: String): Unit = {
   val app = createDesktop()
   {
     step(false)
+    // Extend to the next line's first insertion point, then repeat backwards.
+    foreach(key in ["Shift+Down", "Shift+Up"]) {
+      pressKey(app.paper, key)
+      step(false)
+      pressKey(app.paper, "Ctrl+P")
+      step(false)
+      sendKeys("NumberLines<CR>")
+      step(false)
+      assertEquals(fileText(), "1) Mercury\nVenus\nEarth\n")
+      pressKey(app.paper, "Ctrl+Z")
+      step(false)
+      assertEquals(fileText(), "Mercury\nVenus\nEarth\n")
+      row = 1
+      col = 0
+    }
     pressKey(app.paper, "Ctrl+A")
     step(false)
     pressKey(app.paper, "Ctrl+P")

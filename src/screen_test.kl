@@ -230,3 +230,17 @@ def long_mixed_lines_keep_horizontal_coordinates() = {
   assertEquals(frame.left, 149992)
   assert(contains(withoutStyles(frame.text), "B東京e\u0301Z"))
 }
+@test
+def standard_selection_paints_only_the_selected_chars(): Unit = {
+  val v = sample().copy(mode = "V-SELECT", row = 0, col = 10, theme = "mono", syntax = false)
+  foreach(view in [v, v.copy(col = 4, anchorCol = 10)]) {
+    val frame = render(view, 92, 8)
+    assert(frame.text.contains("\u001b[7manswer\u001b"))
+    assert(frame.text.contains("6 chars"))
+  }
+  val nl = v.copy(lines = Array#fromList(["A", "B"]), anchorCol = 1, row = 1, col = 0, whitespace = true)
+  val frame = render(nl, 92, 8)
+  assert(frame.text.contains("1 char "))
+  assert(frame.text.contains("A\u001b[7m¶"))
+  assert(!frame.text.contains("\u001b[7mB"))
+}

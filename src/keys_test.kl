@@ -541,3 +541,18 @@ def utf8_validation_rejects_invalid_sequences_before_editing() = {
     }
   } cleanup delete(file)
 }
+@test
+def insert_keys_respect_graphemes(): Unit = {
+  fresh("A👩‍💻e\u0301\t京")
+  feed("i")
+  feed("right")
+  feed("right")
+  assertEquals(col, 4)
+  feed("delete")
+  assertEquals(line(), "A👩‍💻\t京")
+  feed("backspace")
+  assertEquals(line(), "A\t京")
+  feed("escape")
+  feed("u")
+  assertEquals(line(), "A👩‍💻e\u0301\t京")
+}

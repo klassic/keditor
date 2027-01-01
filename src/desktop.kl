@@ -11,7 +11,7 @@ import desktop_panels
 import composer
 import session.{editorFrame, screenRows}
 import screen.{gutterWidth, Pane, fitsPair, panePair}
-import motion.{Pos}
+import motion.{Pos, insertionMotion}
 import document
 import recovery.{protectDrafts, pollDrafts}
 import std.gui.{every, contextMenu, alert}
@@ -21,7 +21,7 @@ import plugins.{toolCommands, pluginCommands, pluginHas}
 import commands
 import keys.{feed, resetInput, failed, prompt, pollOpen, pollSave, interactiveFiles}
 import desktop_input.{Decision, inputString, decide, paletteChoice}
-import edit.{startInsert, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
+import edit.{startInsert, anchorRow, anchorCol, selectTo, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
 export record Desktop { win: Widget; paper: Widget; area: EditorArea; face: CodeFont?; actions: Array<(String, Widget)> }
 
@@ -239,11 +239,16 @@ def requestClose(app: Desktop): Unit = interact(app, () => visitDirty(app, true)
 
 def selectAll(app: Desktop): Unit = interact(app, () => {
   resetDesktop()
-  row = 0
-  col = 0
-  visualMode("VISUAL")
-  row = lines.size() - 1
-  col = max(0, length(line()) - 1)
+  if(standard) {
+    val last = lines.size() - 1
+    selectTo(Pos { row = 0; col = 0 }, Pos { row = last; col = length(lines[last]) })
+  } else {
+    row = 0
+    col = 0
+    visualMode("VISUAL")
+    row = lines.size() - 1
+    col = max(0, length(line()) - 1)
+  }
 })
 
 def toggleMode(app: Desktop): Unit = interact(app, () => {
@@ -267,7 +272,8 @@ def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
     operate("d", span)
   }
   resetInput()
-  if(standard && !cut && startsWith(oldMode, "V")) { mode = oldMode; position(oldPos) }
+  if(standard && !cut && startsWith(oldMode, "V")) { mode = oldMode; position(oldPos, true) }
+  if(standard && cut && oldMode == "V-SELECT") position(span.start, true)
 })
 
 def pasteText(app: Desktop): Unit = interact(app, () => {
@@ -280,6 +286,19 @@ def findText(app: Desktop): Unit = interact(app, () => {
   if(!visual()) resetDesktop()
   findDialog(app.win, () => redraw(app))
 })
+
+def selectionOrigin(): Pos =
+  if(mode == "V-SELECT") Pos { row = anchorRow; col = anchorCol } else here()
+
+def moveSelection(key: String, extend: Boolean): Unit = {
+  val origin = selectionOrigin()
+  val cursor = here()
+  val collapse = visual() && !extend && (key == "left" || key == "right")
+  val dest = if(collapse) (if(key == "left") selection().start else selection().end)
+    else insertionMotion(lines, cursor, key, true)
+  resetInput()
+  if(extend) selectTo(origin, dest) else position(dest, true)
+}
 
 def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   stayOnDocument()
@@ -302,21 +321,18 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
     if(key == "ctrl-f" || key == "ctrl-h") return findText(app)
     if(key == "ctrl-p") return interact(app, () => { if(!visual()) resetDesktop(); feed(":") })
     if(key == "escape") return interact(app, () => resetDesktop())
-    if(event.shift && ["left", "right", "up", "down", "home", "end"].contains(key)) {
-      if(!visual()) {
-        resetDesktop()
-        if(key == "left" && col > 0) { col -= 1; visualMode("VISUAL"); return redraw(app) }
-        if(key == "right" && col < length(line())) { visualMode("VISUAL"); return redraw(app) }
-        position(here())
-        visualMode("VISUAL")
-      }
-      feed(key)
-      return redraw(app)
+    if(["left", "right", "up", "down", "home", "end"].contains(key)) {
+      val cross = key == "left" && col == 0 || key == "right" && col == length(line())
+      if(event.shift || visual() || cross) return interact(app, () => moveSelection(key, event.shift))
     }
     if(visual()) {
-      if(key == "delete" || key == "backspace") return interact(app, () => operate("d", selection()))
-      if(length(key) == 1 || key == "enter" || key == "tab" || length(event.text) > 1) operate("c", selection())
-      else if(["left", "right", "up", "down", "home", "end"].contains(key)) resetDesktop()
+      if(key == "delete" || key == "backspace") return interact(app, () => {
+        val span = selection()
+        val exact = mode == "V-SELECT"
+        operate("d", span)
+        if(exact) position(span.start, true)
+      })
+      if(length(event.text) <= 1 && (length(key) == 1 || key == "enter" || key == "tab")) operate("c", selection())
     }
     typingMode()
   }
@@ -436,8 +452,13 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
   val target = if(part == null) clamp(top + physical, 0, lines.size() - 1) else part.row
   val offset = if(part == null) left else part.left
   val dest = Pos { row = target; col = columnAt(lines[target], offset + max(0, cx - pane.x - gutter), tabstop) }
-  if(press) {
-    val keepInsert = inserting()
+  if(standard && ((!press && mode != "V-LINE") || (press && event.shift && cx - pane.x >= gutter))) {
+    val origin = selectionOrigin()
+    resetInput()
+    selectTo(origin, dest)
+    dragging = true
+  } else if(press) {
+    val keepInsert = standard || inserting()
     resetInput()
     if(event.shift) visualMode("VISUAL")
     position(dest, keepInsert)

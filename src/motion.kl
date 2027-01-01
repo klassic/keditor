@@ -1,6 +1,6 @@
 module motion
 
-import std.unicode.{codePoints, isDigits, isLetters, isSpaces}
+import std.unicode.{graphemes, codePoints, isDigits, isLetters, isSpaces}
 import std.string.{codePoint, fromCodePoint}
 
 // Row and column count lines and Unicode scalar values, starting at zero.
@@ -27,6 +27,57 @@ def rows(a: Int, b: Int): Span =
 def chars(start: Pos, end: Pos): Span = Span { start; end; linewise = false }
 
 def before(a: Pos, b: Pos): Boolean = a.row < b.row || a.row == b.row && a.col < b.col
+
+// Keep insertion positions in code points, but move over a complete grapheme.
+// Grow the window only when a cluster touches a cut edge. Regional indicator
+// pairs depend on the parity of the whole run to the left.
+def regional(ch: String): Boolean = codePoint(ch) >= 127462 && codePoint(ch) <= 127487
+
+export def clusterAt(text: String, index: Int): (Int, Int) = {
+  val n = length(text)
+  if(index < 0) return (0, 0)
+  if(index >= n) return (n, n)
+  if(text.byteLength() == n) return (index, index + 1)
+  mutable radius = 16
+  while(true) {
+    mutable a = max(0, index - radius)
+    val b = min(n, index + radius)
+    if(regional(text[index])) {
+      while(a > 0 && regional(text[a])) a -= 1
+    }
+    mutable start = a
+    foreach(cluster in graphemes(substring(text, a, b))) {
+      val end = start + length(cluster)
+      if(index < end) {
+        if((a == 0 || start > a) && (b == n || end < b)) return (start, end)
+        break
+      }
+      start = end
+    }
+    radius *= 2
+  }
+  (index, index + 1)
+}
+
+export def insertionMotion(lines: Array<String>, from: Pos, key: String, cross: Boolean): Pos = {
+  val r = from.row
+  val s = lines[r]
+  if(key == "left") {
+    if(cross && from.col == 0 && r > 0) return pos(r - 1, length(lines[r - 1]))
+    val (start, _) = clusterAt(s, from.col - 1)
+    return pos(r, start)
+  }
+  if(key == "right") {
+    if(cross && from.col == length(s) && r + 1 < lines.size()) return pos(r + 1, 0)
+    val (_, end) = clusterAt(s, from.col)
+    return pos(r, end)
+  }
+  if(key == "home") return pos(r, 0)
+  if(key == "end") return pos(r, length(s))
+  val target = clamp(r + (if(key == "up") -1 else 1), 0, lines.size() - 1)
+  val (at, _) = clusterAt(lines[target], from.col)
+  pos(target, at)
+}
 
 // Search each line just once, apart from the starting line. A backwards
 // search accepts matches that start before the cursor and overlap it.
