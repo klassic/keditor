@@ -128,6 +128,7 @@ def build(): Unit = {
   if(archive) {
     foreach(f in ["README.md", "README-ja.md", "NOTICE", "LICENSE-UNICODE.txt", "examples/ke.conf", "examples/timetable.kl",
       "plugins/README.md", "plugins/FORMATS.md", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_api.kl", "src/plugin_sdk.kl",
+      "src/filetype.kl", "docs/screens/after/plugin-run.png",
       "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",
       "docs/completion.png", "docs/symbols.png", "docs/formats.png", "docs/gke.png"]) include(f)
     foreach(f in sort(Dir#list("src"))) if(startsWith(f, "format_") && endsWith(f, ".kl")) include("src/" + f)

@@ -20,6 +20,17 @@ val dir = temporaryDirectory("ke install ")
   val source = dir + "/日本語.txt"
   foreach(f in ["README.md", "README-ja.md", "LICENSE-UNICODE.txt", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_sdk.kl"])
     assert(Dir#isFile(home + "/" + f))
+  // Every local link in the plugin guides must also work offline.
+  foreach(guide in ["WORKSHOP.md", "WORKSHOP-ja.md", "README.md", "FORMATS.md"]) {
+    val parts = split(readAll(home + "/plugins/" + guide), "](")
+    foreach(part in parts.drop(1)) {
+      val target = split(split(part, ")")[0], "#")[0]
+      if(target == "" || contains(target, "://")) continue
+      val link = home + "/plugins/" + target
+      if(!Dir#isFile(link) && !Dir#isDirectory(link))
+        __fail(guide + " links to a missing file: " + target)
+    }
+  }
   val state = dir + "/設定"
   val env = %["KE_STATE_HOME": state, "KEDITOR_HOME": home, "KE_CONFIG": ""]
   val options = ["--clean", "--plugin-dir", home + "/plugins"]
