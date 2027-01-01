@@ -1,0 +1,20 @@
+module terminal_posix
+
+import std.terminal.{readKey}
+import terminal_app.{launch}
+
+// Klassic #1044 prevents running readKey on another thread on Unix.
+// Watch standard input for POLLIN without consuming bytes from the next
+// keystroke or bypassing the terminal's paste and escape sequence parser.
+export def runPosix(poll: (Long, Int, Int) => Int, allocate: (Long, Long) => Long, free: (Long) => Unit): Unit = {
+  def waitForKey(advance: () => Boolean): String? = {
+    val event = allocate(1L, 8L)
+    if(event == 0L) __fail("Cannot allocate terminal input descriptor")
+    {
+      __pokeWord(event, 1L << 32)
+      while(poll(event, 1, 15) <= 0 && advance()) {}
+    } cleanup free(event)
+    readKey()
+  }
+  launch(waitForKey)
+}

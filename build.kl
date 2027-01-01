@@ -85,7 +85,8 @@ def build(): Unit = {
   if(requireMono && !mono) fail("Release builds need std.gui with drawMonoText and monoTextWidth")
   Dir#mkdirs(prefix + "build")
   Dir#mkdirs(prefix + "plugins")
-  compile("src/main.kl", "build/", "ke", false)
+  val console = if(windows) "windows" else if(startsWith(target, "macos")) "macos" else "linux"
+  compile("tools/ke_" + console + ".kl", "build/", "ke", false)
   val gui = if(!mono) "src/gke.kl" else if(windows) "tools/gke_windows.kl" else "tools/gke_mono.kl"
   compile(gui, "build/", "gke", true)
 

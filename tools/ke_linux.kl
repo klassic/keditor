@@ -1,0 +1,7 @@
+import terminal_posix.{runPosix}
+
+extern "libc.so.6" def poll(fds: Long, count: Int, timeout: Int): Int
+extern "libc.so.6" def calloc(count: Long, size: Long): Long
+extern "libc.so.6" def free(bytes: Long): Unit
+
+runPosix(poll, calloc, free)

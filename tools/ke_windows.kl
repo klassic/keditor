@@ -1,0 +1,11 @@
+import std.terminal.{readKey}
+import std.concurrent.{task}
+import terminal_app.{launch}
+
+def waitForKey(advance: () => Boolean): String? = {
+  val input = task(() => readKey())
+  while(!input.isDone() && advance()) sleep(15)
+  input.await()
+}
+
+launch(waitForKey)

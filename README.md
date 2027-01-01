@@ -81,7 +81,7 @@ Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path
 
 Press Ctrl-S in either editor to save the current version. For named documents of about 512 KiB or more, you can keep typing during conversion. Later edits stay marked as unsaved. While **Saving…** is visible, press Ctrl-G or choose File → Cancel save to leave the original file untouched. Wait for completion or cancel before closing the file or starting another large save.
 
-The final disk check and replacement still run on the editor thread. Save as, Save all, Ex commands such as `:w`, scripts and files with matching save hooks use synchronous saves.
+Use the packaged programs or build with `klassic build.kl` for timed terminal input. The portable `klassic build` entry point saves synchronously and advances background searches on each keypress. The final disk check and replacement still run on the editor thread. Save as, Save all, Ex commands such as `:w`, scripts and files with matching save hooks use synchronous saves.
 
 File → Save all saves documents in tab order. If you cancel, earlier saves remain on disk. When quitting, each unsaved document gets a Save, Discard or Cancel prompt. A later Cancel keeps even the tabs you marked for discard open. When a file appears on disk after you started editing a new document, saving opens the same comparison as an external change. For a deleted file, choose Save as or Overwrite to recreate it at its original path.
 
@@ -287,7 +287,7 @@ The last example prints `Goodbye world`. With `--headless`, the editor writes th
 
 | Files | Responsibilities |
 | --- | --- |
-| [main.kl](src/main.kl) and [session.kl](src/session.kl) | Terminal mode restoration, command-line arguments, startup, and panes |
+| [terminal_app.kl](src/terminal_app.kl) and [session.kl](src/session.kl) | Terminal mode restoration, command-line arguments, startup, and panes |
 | [desktop.kl](src/desktop.kl) and [desktop_grid.kl](src/desktop_grid.kl) | Desktop menus, tabs, mouse input, and text rendering |
 | [keys.kl](src/keys.kl) | Modes, counts, operators, macros, and repeating changes with `.` |
 | [completion.kl](src/completion.kl) and [omni.kl](src/omni.kl) | Word suggestions, communication with the Klassic language server, and type-aware completion |

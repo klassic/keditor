@@ -1,0 +1,61 @@
+module terminal_app
+
+import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, readKey, withRawTerminal}
+import document.{saving}
+import std.result.{attempt}
+import session.{startEditor, editorFrame}
+import edit.{mode}
+import recovery.{protectDrafts}
+import commands.{running, mappings, searchInBackground, pollScan}
+import keys.{feed, pollSave, interactiveSaves}
+import plugins.{pluginKey}
+
+val csi = "\u001b["
+
+// Let the platform wait for a key while this thread publishes completed
+// saves and advances background searches. No polling when idle.
+def pending(): Boolean = saving() || searchInBackground()
+
+def advance(): Boolean = {
+  val written = pollSave()
+  val results = searchInBackground() && pollScan()
+  if(written) protectDrafts()
+  if(written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
+  pending()
+}
+
+def interactive(wait: ((() => Boolean) => String?)?): Unit = {
+  if(!isInputTerminal() || !isTerminal()) __fail("Interactive mode needs a terminal. Use --headless --keys for scripts.")
+  withRawTerminal(() => {
+    {
+      print(csi + "?1049h" + csi + "?2004h" + csi + "?7l")
+      print(editorFrame(terminalColumns(), terminalRows()).text)
+      interactiveSaves = wait != null
+      while(running) {
+        val key = if(wait != null && pending()) wait(advance) else readKey()
+        if(key == null) break
+        // Unix terminals combine a fast Esc followed by a letter into Alt.
+        if(startsWith(key, "alt-") && pluginKey(mode, key) == "" && !mappings.containsKey(key)) {
+          feed("escape")
+          feed(key.drop(4))
+        } else feed(key)
+        if(running) protectDrafts()
+        if(running && searchInBackground()) { pollScan(); () }
+        if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
+      }
+      while(saving()) {
+        if(!pollSave()) sleep(15)
+      }
+    } cleanup {
+      print(csi + "0m" + csi + "0 q" + csi + "?25h" + csi + "?7h" + csi + "?2004l" + csi + "?1049l")
+    }
+  })
+}
+
+export def launch(wait: ((() => Boolean) => String?)? = null): Unit = attempt(() => startEditor("ke", () => interactive(wait))) match {
+  case Ok(_) => ()
+  case Err(error) => {
+    printlnError("ke: " + error)
+    Process#exit(1)
+  }
+}

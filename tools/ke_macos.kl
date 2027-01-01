@@ -1,0 +1,7 @@
+import terminal_posix.{runPosix}
+
+extern "/usr/lib/libSystem.B.dylib" def poll(fds: Long, count: Int, timeout: Int): Int
+extern "/usr/lib/libSystem.B.dylib" def calloc(count: Long, size: Long): Long
+extern "/usr/lib/libSystem.B.dylib" def free(bytes: Long): Unit
+
+runPosix(poll, calloc, free)

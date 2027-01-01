@@ -66,6 +66,10 @@ Windows 11 Pro x64、Ryzen 9 5900X、公式 Klassic 0.17.0。変更前の 6e1f50
 
 tests/standard_test.kl では変更前に Ctrl-S から戻った時点で元ファイルが置き換わり、キャンセルできなかった。変更後は Ctrl-G で中止し、保存をやり直して追加入力、Undo、Redo を確認した。変換中に別の内容を書き込むと比較画面が開き、Cancel 後も両方の内容が残った。末尾の絵文字を変換できない場合も元ファイルを維持。src/keys_test.kl では別タブに移動しても保存先と履歴を維持し、実行中の再読み込み、別の上書き、閉じる操作を拒否する。端末の試験では1万行の文書に X を入力し、Ctrl-S の後に次のキーを押さずにディスクへの反映を確認する。
 
+### 端末で入力を待つ間の処理
+
+公式 0.17.0 で readKey を別スレッドに渡した版は [Linux と macOS のビルド](https://github.com/klassic/keditor/actions/runs/53123822724)で失敗した。[Klassic #1044 の追加報告](https://github.com/klassic/klassic/issues/1044#issuecomment-8278704958)に最小例を掲載。build.kl では Linux と macOS で標準入力を poll し、Windows でだけ readKey を別スレッドから呼ぶ。保存と検索がどちらも動いていないときは直接キー入力を待つ。対応版では全ターゲットで追加報告の再現例をビルドし、端末の貼り付け、Ctrl-S 後の無入力時の保存、終了時のモード復元を再確認する。
+
 ## 変更前の状態
 
 Windows 11 Pro x64 10.0.26300、Ryzen 9 5900X、712527a、公式配布版 klassic 0.17.0。PATH の先頭と KLASSIC を同じ build/toolchain/klassic.exe に設定。README.md、README-ja.md、plugins/README.md、開発ガイドを確認した。以下は作業開始時点の判定。テストには一時フォルダを使う。
