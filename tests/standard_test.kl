@@ -1,5 +1,5 @@
-import desktop_grid.{caretX, caretY}
-import std.gui.{dragAt, Widget, step, pressKey, close, clipboard, setClipboard}
+import desktop_grid.{caretX, caretY, caretHeight}
+import std.gui.{pressAt, dragAt, Widget, step, pressKey, close, clipboard, setClipboard}
 import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
@@ -14,7 +14,8 @@ import std.gui.{canvasSize, windowSize, setWindowSize}
 import document
 import edit.{mode, visual}
 import keys.{failed, feed}
-import commands.{openDocument, execute, scanning, panel}
+import commands.{openDocument, execute, scanning, panel, panelTitle, panelRow}
+import klassic_tools.{toolRunning, stopTool}
 
 val tmp = temporaryDirectory("ke standard ")
 {
@@ -504,6 +505,28 @@ val tmp = temporaryDirectory("ke standard ")
     send("Delete")
     send("Z")
     assertEquals(line(), "A👩‍💻\tz")
+    assert(!controls("Run", false).isEmpty())
+    val example = tmp + "/hello.kl"
+    write(example, "println(\"こんにちは\")\nprintln(\"x\".repeat(400))\nprintln(\"end\")\n")
+    execute("e " + example)
+    send("Home")
+    click(controls("Run", true)[0])
+    step(false)
+    val deadline = Time#nowMillis() + 30000L
+    while(toolRunning() && Time#nowMillis() < deadline) { sleep(15); step(false) }
+    if(toolRunning()) { stopTool(); __fail("Run timed out") }
+    assert(contains(panelTitle, "exit 0"))
+    assertEquals(panel[0], "こんにちは")
+    send("Escape")
+    assert(standard && mode == "INSERT" && panel.isEmpty())
+    click(controls("Output", true)[0])
+    step(false)
+    assertEquals(panel[0], "こんにちは")
+    // The third screen row is a continuation of the second output line.
+    pressAt(app.paper, caretX + 5, caretY + caretHeight * 2 + 1)
+    step(false)
+    assertEquals(panelRow, 1)
+    send("Escape")
     println("Standard selection, drag, paste, Delete and Undo passed")
   } cleanup {
     if(["hi", "hi\n", "hi\r\n", "preserve", "👩‍💻"].contains(clipboard())) setClipboard(before)

@@ -17,6 +17,7 @@ import help
 import explorer
 import workspace
 import language
+import klassic_tools
 import catalog
 import recent
 import std.path.{dirname}
@@ -126,6 +127,49 @@ export def showPanel(title: String, content: Array<String>): Unit = {
   panelTitle = title
 }
 
+export def klassicCommand(cmd: String): Boolean = {
+  val space = indexOf(cmd, " ")
+  ["Run", "Test", "Kdoc"].contains(if(space < 0) cmd else cmd.take(space))
+}
+
+export def outputOpen(): Boolean = !panel.isEmpty() && startsWith(panelTitle, "Klassic  ")
+
+def showOutput(): Unit = {
+  if(toolRows.isEmpty()) __fail("No Klassic output yet")
+  showPanel("Klassic  " + toolTitle, toolRows)
+  panelRow = toolSelection
+}
+
+export def pollTool(): Boolean = {
+  if(!advanceTool()) return false
+  if(outputOpen()) {
+    panel = toolRows
+    panelTitle = "Klassic  " + toolTitle
+    panelRow = if(toolSelection > 0 && panelRow == 0) toolSelection else min(panelRow, panel.size() - 1)
+  } else if(!toolRunning()) status = toolTitle + "  :Output"
+  true
+}
+
+export def cancelTool(): Unit = {
+  stopTool()
+  if(outputOpen()) showOutput()
+  status = toolTitle
+}
+
+def runTool(op: String, arg: String, interactive: Boolean): Unit = {
+  startTool(op, arg)
+  showOutput()
+  if(interactive) return ()
+  val deadline = Time#nowMillis() + 120000L
+  while(toolRunning()) {
+    if(Time#nowMillis() >= deadline) {
+      cancelTool()
+      __fail("Klassic timed out")
+    }
+    if(!pollTool()) sleep(10)
+  }
+}
+
 export def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
 
 mutable scan: Scan? = null
@@ -223,6 +267,19 @@ def startScan(arg: String, names: Boolean, hidden: Boolean): Unit = {
   viewResults()
   pollScan(50)
   ()
+}
+
+export def followOutput(background: Boolean): Unit = {
+  val hit = toolHit(panelRow)
+  if(hit != null) {
+    val previous = windowHere()
+    val uid = bufferAt(active).uid
+    requestOpen(hit.file, background, target = Pos { row = hit.row; col = hit.col })
+    origin = previous
+    originId = uid
+    toolSelection = panelRow
+    status = ":Output  list    :back  previous position"
+  }
 }
 
 export def chooseResult(background: Boolean = false): Unit = {
@@ -673,6 +730,12 @@ export def execute(text: String, interactive: Boolean = false, insertCaret: Bool
   val op = if(force) verb.take(length(verb) - 1) else verb
   val arg = if(space == -1) "" else trimLeft(cmd.drop(space + 1))
   val name = if(arg == "") path else filePath(arg)
+  if(klassicCommand(op)) return runTool(op, arg, interactive)
+  if(op == "Output") return showOutput()
+  if(op == "Stop") {
+    if(!toolRunning()) __fail("No Klassic job running")
+    return cancelTool()
+  }
   if(op == "preview") return previewCommand(arg, r.explicit, interactive)
   if(op == "previewstop") {
     cancelPreview()

@@ -2,10 +2,11 @@ import std.file.{temporaryDirectory, readAll, write}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
 import document
-import commands.{execute, panel}
+import commands.{execute, panel, panelRow, panelTitle, pollTool}
+import klassic_tools.{toolRunning}
 import session.{sendKeys}
 import keys.{feed}
-import omni.{compiler}
+import std.result.{attempt}
 
 val root = temporaryDirectory("editor language ")
 {
@@ -44,8 +45,74 @@ val root = temporaryDirectory("editor language ")
   sendKeys("Go gre<C-x><C-o><Tab><Esc>")
   assert(contains(line(), "greet"))
   sendKeys("u")
+  attempt(() => execute("Run")) match {
+    case Err(reason) => assert(contains(reason, ":w"))
+    case Ok(_) => __fail("Ran a stale copy")
+  }
   execute("w")
-  val result = Process#run(compiler(), ["check", main])
-  if(result.exitCode != 0) __fail(result.stderr + result.stdout)
+  write(helper, lib + "// changed\n")
+  attempt(() => execute("Run")) match {
+    case Err(reason) => assert(contains(reason, ":diskdiff"))
+    case Ok(_) => __fail("Ran an externally changed module")
+  }
+  write(helper, lib)
+  sendKeys("<F10>")
+  assertEquals(panel[0], "abc")
+  assert(contains(panelTitle, "exit 0"))
+  feed("escape")
+  sendKeys("ggj0")
+  sendKeys("K")
+  assert(contains(panel[0], "def println("))
+  feed("escape")
+  sendKeys("ggj0ccprintln(missing)<Esc>:w<CR>:Run<CR>")
+  assert(contains(panel[panelRow], "undefined variable"))
+  feed("enter")
+  assertEquals(row, 1)
+  assertEquals(col, 8)
+  sendKeys("ciwgreet(\"42\")<Esc>:w<CR>:Run<CR>")
+  assertEquals(panel[0], "42")
+  sendKeys("q:Output<CR>")
+  assertEquals(panel[0], "42")
+  feed("escape")
+
+  val suite = root + "/挨拶_test.kl"
+  write(suite, "import std.test.{assertEquals}\n@test\ndef example() = {\n  assertEquals(1, 2)\n}\n")
+  openBuffer(suite)
+  sendKeys("<F11>")
+  assert(contains(panel.join("\n"), "1 failed"))
+  feed("enter")
+  assertEquals(row, 3)
+  sendKeys("0f2r1:w<CR>:Test<CR>")
+  assert(contains(panel.join("\n"), "1 passed"))
+  feed("escape")
+  execute("Test .")
+  assert(contains(panel.join("\n"), "1 passed"))
+  feed("escape")
+
+  val slow = root + "/wait.kl"
+  write(slow, "println(\"ready\")\nsleep(30000)\n")
+  openBuffer(slow)
+  execute("Run", true)
+  val deadline = Time#nowMillis() + 15000L
+  while(toolRunning() && panel[0] != "ready" && Time#nowMillis() < deadline) {
+    if(!pollTool()) sleep(10)
+  }
+  assertEquals(panel[0], "ready")
+  feed("escape")
+  sendKeys("gg0i// <Esc>")
+  feed("ctrl-g")
+  assert(!toolRunning() && panel.isEmpty() && dirty())
+  execute("Output")
+  assert(contains(panelTitle, "stopped"))
+  feed("escape")
+  sendKeys("u")
+
+  val flood = root + "/large.kl"
+  write(flood, "foreach(i in range(0, 9000)) println(\"0123456789\")\n")
+  openBuffer(flood)
+  execute("Run")
+  assert(contains(panel.join("\n"), "[output truncated]"))
+  assert(contains(panelTitle, "exit 0"))
+  feed("escape")
 } cleanup deleteTree(root)
-println("Klassic completion, navigation, diagnostics, format and corrected check passed")
+println("Klassic completion, navigation, diagnostics, format, run, error navigation and tests passed")

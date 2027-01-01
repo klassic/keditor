@@ -5,6 +5,7 @@ import recovery.{recoverDraft}
 import recent.{recentCp932, rememberFile}
 import edit
 import commands
+import klassic_tools.{toolRunning}
 import plugins
 import catalog.{managedName, managedPath}
 import motion
@@ -204,6 +205,7 @@ def panelKey(key: String): Unit = {
     requestOpen(name, interactiveFiles && depth == 0, recentCp932(name))
   }
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
+    if(key == "enter" && outputOpen()) followOutput(interactiveFiles && depth == 0)
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
     if(key == "enter" && panelTitle == "Outline") chooseOutline()
     if(key == "enter" && panelTitle == "Diagnostics") chooseDiagnostic()
@@ -522,6 +524,7 @@ def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
 def dispatch(key: String): Unit = {
   if(key == "ctrl-g" && opening()) return cancelOpen()
   if(key == "ctrl-g" && saving()) return cancelSave()
+  if(key == "ctrl-g" && toolRunning()) return cancelTool()
   val shown = menu
   val extended = ctrlX
   ctrlX = false
@@ -552,10 +555,13 @@ def dispatch(key: String): Unit = {
   }
   if(awaiting == "" && operator == "" && key != "escape") {
     val mapped = if(mode == "NORMAL" || visual()) mappings.getOrElse(key, "") else ""
-    val cmd = if(mapped != "") mapped else pluginKey(mode, key)
+    val bound = if(mapped != "") mapped else pluginKey(mode, key)
+    val cmd = if(bound != "" || !endsWith(path, ".kl")) bound
+      else if(key == "f10") "Run" else if(key == "f11") "Test"
+      else if(key == "K" && mode == "NORMAL") "Kdoc" else ""
     if(cmd != "") {
       sequence.clear()
-      execute(if(visual() && mapped != "") "'<,'>" + cmd else cmd)
+      execute(if(visual() && mapped != "") "'<,'>" + cmd else cmd, interactiveFiles && depth == 0 && klassicCommand(cmd))
       if(visual() && !pluginSelected) mode = "NORMAL"
       return clearPending()
     }

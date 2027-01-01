@@ -154,6 +154,16 @@ OPTIONS
   :set theme=light   Other choices are dark and mono
   :source file       Load settings, mappings and plugin paths
 
+KLASSIC DEVELOPMENT
+  :Check  :Format    Check or format the current draft
+  :Kdoc [name]       Search the standard library. K looks up the cursor word
+  :w  :wa            Save this file or all changed files before running
+  :Run   F10         Build and run a trusted .kl file in its own directory
+  :Test  F11         Run tests in this file. :Test . tests its directory
+  Enter              Jump from a compiler error or failing test to source
+  q  :Output         Hide output to keep editing, reopen the last output
+  Ctrl-G  :Stop      Stop the active Klassic job
+
 FILETYPE PLUGINS
   :Filetype  :ft     Show detected type and available actions
   :Check  :Format    Validate or reformat where supported

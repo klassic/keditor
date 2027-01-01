@@ -230,7 +230,7 @@ def fromDisk(raw: String, legacy: Boolean, newFile: Boolean = false): Revision =
 
 // Compare absolute lexical names without changing the path given to the
 // filesystem. This catches ./file and dir/../file as aliases of file.
-def identityPath(name: String): String = {
+export def identityPath(name: String): String = {
   val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
   val absolute = startsWith(name, "/") || windows && length(name) > 2 && name[1] == ":"
   val full = if(absolute) name else Dir#current() + "/" + name
