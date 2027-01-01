@@ -34,7 +34,10 @@ export def fitGlyph(ch: String, size: Int, bold: Boolean, space: Int): Glyph = {
     points -= 1
     pixels = textWidth(ch, points, bold)
   }
-  val glyph = Glyph { size = points; width = pixels }
+  // Some systems draw a missing character as a fixed-size box even at
+  // the minimum size. Use a cell-bounded outline in that case.
+  val glyph = if(pixels > space) Glyph { size = 0; width = max(0, space - 4) }
+    else Glyph { size = points; width = pixels }
   widths = widths.put(id, glyph)
   glyph
 }
@@ -182,7 +185,8 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
           val glyph = fitGlyph(ch, grid.font, bold, width * dx)
           val offset = (width * dx - glyph.width) / 2
           val top = y + 1 + leading / 2 + (grid.font - glyph.size) * 2 / 3
-          drawText(canvas, x + offset, top, ch, glyph.size, fg, bold)
+          if(glyph.size > 0) drawText(canvas, x + offset, top, ch, glyph.size, fg, bold)
+          else if(glyph.width > 1) drawRect(canvas, x + offset, y + dy / 4, glyph.width, dy / 2, 1, fg)
         }
       }
       x += width * dx
