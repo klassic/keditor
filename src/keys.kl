@@ -142,14 +142,15 @@ def promptKey(key: String): Unit = {
     clearPending()
   } else if(key == "up" || key == "ctrl-p") recall(-1)
   else if(key == "down" || key == "ctrl-n") recall(1)
-  else if(key == "left") caret = max(1, caret - 1)
-  else if(key == "right") caret = min(length(prompt), caret + 1)
+  else if(key == "left") caret = max(1, clusterStart(prompt, caret - 1))
+  else if(key == "right") caret = clusterEnd(prompt, caret)
   else if(key == "home" || key == "ctrl-b") caret = 1
   else if(key == "end" || key == "ctrl-e") caret = length(prompt)
   else if(key == "backspace" && caret > 1) {
-    prompt = prompt.take(caret - 1) + prompt.drop(caret)
-    caret -= 1
-  } else if(key == "delete" && caret < length(prompt)) prompt = prompt.take(caret) + prompt.drop(caret + 1)
+    val start = max(1, clusterStart(prompt, caret - 1))
+    prompt = prompt.take(start) + prompt.drop(caret)
+    caret = start
+  } else if(key == "delete" && caret < length(prompt)) prompt = prompt.take(caret) + prompt.drop(clusterEnd(prompt, caret))
   else if(key == "ctrl-u") {
     prompt = prompt[0] + prompt.drop(caret)
     caret = 1
@@ -264,9 +265,10 @@ def doMotion(key: String, arg: String): Unit = {
 def replaceChar(key: String): Unit = {
   if(length(key) != 1 && key != "enter" && key != "tab") return ()
   val n = countOrOne()
-  if(col + n > length(line())) return ()
+  val end = stepClusters(line(), col, n, true)
+  if(end < 0) return ()
   checkpoint()
-  lines[row] = line().take(col) + line().drop(col + n)
+  lines[row] = line().take(col) + line().drop(end)
   if(key == "enter") insertText("\n")
   else {
     insertText((if(key == "tab") "\t" else key).repeat(n))
@@ -378,7 +380,7 @@ def normalKey(key: String): Unit = {
   if(key == ";" || key == ",") {
     if(lastFind == "") __fail("No previous character search")
     val repeatKey = if(key == ";") lastFind else if(lastFind == "f") "F" else if(lastFind == "F") "f" else if(lastFind == "T") "t" else "T"
-    val adjacent = col + (if(repeatKey == "t") 1 else -1)
+    val adjacent = if(repeatKey == "t") clusterEnd(line(), col) else if(col == 0) -1 else clusterStart(line(), col - 1)
     if((repeatKey == "t" || repeatKey == "T") && adjacent >= 0 && adjacent < length(line()) && line()[adjacent] == lastTarget) {
       digits = n + 1
       multiplier = 0
@@ -406,18 +408,18 @@ def normalKey(key: String): Unit = {
     digits = 0
     return ()
   } else if(key == "i" || key == "a" || key == "I" || key == "A" || key == "R" || key == "insert") {
-    if(key == "a") col = min(length(line()), col + 1)
+    if(key == "a") col = clusterEnd(line(), col)
     if(key == "A") col = length(line())
     if(key == "I") col = length(indentation(line()))
     startInsert(key == "R")
   } else if(key == "o" || key == "O") openLine(key == "o")
   else if(key == "x" || key == "delete" || key == "s" || key == "X" || key == "~") {
-    val a = if(key == "X") max(0, col - n) else col
-    val b = if(key == "X") col else min(length(line()), col + n)
+    val a = if(key == "X") stepClusters(line(), col, -n) else col
+    val b = if(key == "X") col else stepClusters(line(), col, n)
     if(a < b) {
       operate(if(key == "s") "c" else if(key == "~") "~" else "d",
         Span { start = Pos { row; col = a }; end = Pos { row; col = b }; linewise = false })
-      if(key == "~") col = min(b, length(line()) - 1)
+      if(key == "~") position(Pos { row; col = b })
     } else if(key == "s") startInsert()
   } else if(key == "D" || key == "C") {
     operator = if(key == "D") "d" else "c"

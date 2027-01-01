@@ -49,7 +49,7 @@ Ctrl-Z で2行とも元に戻ります。Ctrl-Y でやり直し、もう一度 C
 | `serve(handler)` | リクエストを読み取り、関数の戻り値を返信します。例外はエラーとして返します。 |
 | `selectedRows(doc)` | 選択の先頭と末尾の行番号を0始まりで返します。選択がなければ両方とも現在行です。 |
 | `mapLines(doc, (n, line) => text)` | 各行全体を書き換えます。n は選択範囲内で1から始まります。 |
-| `mapSelection(doc, (text) => changed)` | 各行の選択部分を変換します。矩形選択にも対応します。 |
+| `mapSelection(doc, (text) => changed)` | 各行の選択部分を変換します。矩形の端が結合文字や絵文字の途中にかかると、その文字全体が関数に渡ります。 |
 | `insertAtCursor(doc, text)` | カーソル位置に改行を含めた文字列を挿入し、末尾へ移動します。 |
 
 `doc.lines` は改行を除いた編集中の全文です。`row`、`col`、`anchorRow`、`anchorCol` は0始まりで、列は Unicode コードポイント数です。`event`、`command`、`arguments`、`path`、`mode` も取得できます。`PluginReply` に `lines`、`row`、`col`、`message`、`options` のうち必要なフィールドを指定します。中止するときは `error` を返します。本文には1行以上が必要で、各行には LF と NUL を含められません。

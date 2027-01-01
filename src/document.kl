@@ -1,6 +1,6 @@
 module document
 
-import motion.{Pos}
+import motion.{Pos, clusterStart}
 import std.file.{fileInfo, replaceFile, readAll, rename}
 import std.math.{clamp, max, min}
 import std.bytes.{textOf, readBytes, rawText}
@@ -102,6 +102,7 @@ export def bufferDirty(i: Int): Boolean =
 export def position(p: Pos, inserting: Boolean = false): Unit = {
   row = clamp(p.row, 0, lines.size() - 1)
   col = clamp(p.col, 0, max(0, length(line()) - (if(inserting) 0 else 1)))
+  if(!inserting) col = clusterStart(line(), col)
 }
 
 def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf; bom; cp932 }

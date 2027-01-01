@@ -244,3 +244,15 @@ def standard_selection_paints_only_the_selected_chars(): Unit = {
   assert(frame.text.contains("A\u001b[7m¶"))
   assert(!frame.text.contains("\u001b[7mB"))
 }
+
+@test
+def selection_highlights_and_counts_whole_graphemes(): Unit = {
+  val v = sample().copy(lines = Array#fromList(["abc", "A👩‍💻B", "Aか\u3099B", "abc"]),
+    mode = "V-BLOCK", row = 3, col = 2, anchorCol = 2, theme = "mono", syntax = false)
+  val frame = render(v, 92, 8)
+  assert(frame.text.contains("\u001b[7m👩‍💻\u001b"))
+  assert(frame.text.contains("\u001b[7mか\u3099\u001b"))
+  assert(frame.text.contains("4 chars"))
+  val select = v.copy(mode = "V-SELECT", row = 1, col = 4, anchorRow = 1, anchorCol = 1)
+  assert(render(select, 92, 8).text.contains("1 char "))
+}

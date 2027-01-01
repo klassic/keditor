@@ -49,7 +49,7 @@ The project includes [plugin_sdk.kl](../src/plugin_sdk.kl) and [plugin_api.kl](.
 | `serve(handler)` | Decodes one request and sends the handler's reply. A thrown error becomes an error reply. |
 | `selectedRows(doc)` | Inclusive zero-based row pair. Without a selection both rows are the cursor row. |
 | `mapLines(doc, (n, line) => text)` | Replaces whole lines. Numbering starts at one within the selection. |
-| `mapSelection(doc, (text) => changed)` | Transforms the selected portion of each line, including rectangles. |
+| `mapSelection(doc, (text) => changed)` | Transforms the selected part of each line. If a rectangle crosses part of a combined character, the callback receives the whole character. |
 | `insertAtCursor(doc, text)` | Inserts text and moves the cursor. Newlines are allowed. |
 
 `doc.lines` contains the entire unsaved document without line endings. `row`, `col`, `anchorRow` and `anchorCol` start at zero. Columns count Unicode code points. The request also includes `event`, `command`, `arguments`, `path` and `mode`. Return a `PluginReply` with `lines`, `row`, `col`, `message` or `options`, or return `error` to reject the operation. Keep at least one line. Lines cannot contain LF or NUL.

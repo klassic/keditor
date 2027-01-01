@@ -649,3 +649,96 @@ def insert_keys_respect_graphemes(): Unit = {
   feed("u")
   assertEquals(line(), "A👩‍💻e\u0301\t京")
 }
+
+@test
+def normal_edit_keeps_combining_marks_and_emoji_intact(): Unit = {
+  val original = "Aか\u3099👩‍💻\t駅"
+  foreach((keys, expected) in [
+    ("lx", "A👩‍💻\t駅"), ("l2x", "A\t駅"), ("3l2X", "A\t駅"),
+    ("ldl", "A👩‍💻\t駅"), ("2ldh", "A👩‍💻\t駅"), ("ld2l", "A\t駅"),
+    ("2lrZ", "Aか\u3099Z\t駅"), ("l2rZ", "AZZ\t駅"), ("2l4rZ", original),
+    ("2lRZ\u001b", "Aか\u3099Z\t駅"), ("2lsZ\u001b", "Aか\u3099Z\t駅"),
+    ("2la!\u001b", "Aか\u3099👩‍💻!\t駅"), ("lvld", "A\t駅"), ("2lvhd", "A\t駅"),
+    ("2lvyP", "Aか\u3099👩‍💻👩‍💻\t駅"), ("lyllp", "Aか\u3099👩‍💻か\u3099\t駅")
+  ]) {
+    fresh(original)
+    typeKeys(keys)
+    if(failed || line() != expected) __fail(keys + " produced " + line() + " instead of " + expected)
+    if(expected != original) {
+      feed("u")
+      assertEquals(line(), original)
+      feed("ctrl-r")
+      assertEquals(line(), expected)
+    }
+  }
+}
+
+@test
+def normal_cursor_is_at_the_start_of_the_displayed_character(): Unit = {
+  fresh("A👩‍💻か\u3099")
+  typeKeys("2l")
+  assertEquals(col, 4)
+  typeKeys("lh")
+  assertEquals(col, 1)
+  typeKeys("$")
+  assertEquals(col, 4)
+  typeKeys("A🇯🇵\u001b")
+  assertEquals(col, 6)
+  typeKeys("x")
+  assertEquals(line(), "A👩‍💻か\u3099")
+  assertEquals(col, 4)
+  fresh("0123\nA👩‍💻B\n0123")
+  typeKeys("3lj")
+  assertEquals(col, 1)
+  typeKeys("j")
+  assertEquals(col, 3)
+}
+
+@test
+def block_and_multiple_cursors_do_not_split_clusters(): Unit = {
+  fresh("abc\nA👩‍💻B\nAか\u3099B\nabc")
+  typeKeys("ll")
+  feed("ctrl-v")
+  typeKeys("3jd")
+  assertEquals(lines.join("\n"), "ab\nAB\nAB\nab")
+  feed("u")
+  execute("%cursors")
+  typeKeys("!\u001b")
+  assertEquals(lines.join("\n"), "ab!c\nA!👩‍💻B\nA!か\u3099B\nab!c")
+}
+
+@test
+def prompt_edits_whole_graphemes(): Unit = {
+  fresh("東京")
+  typeKeys("/か\u3099👩‍💻駅")
+  feed("left")
+  feed("backspace")
+  assertEquals(prompt, "/か\u3099駅")
+  feed("left")
+  assertEquals(caret, 1)
+  feed("delete")
+  assertEquals(prompt, "/駅")
+  feed("escape")
+}
+
+@test
+def block_insert_and_change_follow_each_rows_cluster_edges(): Unit = {
+  foreach((action, middle) in [("I", "A!👩‍💻B"), ("A", "A👩‍💻!B"), ("c", "A!B")]) {
+    fresh("abc\nA👩‍💻B\nabc")
+    typeKeys("ll")
+    feed("ctrl-v")
+    typeKeys("2j" + action + "!\u001b")
+    assertEquals(lines[1], middle)
+    feed("u")
+    assertEquals(lines.join("\n"), "abc\nA👩‍💻B\nabc")
+  }
+}
+
+@test
+def replace_mode_consumes_one_character_per_typed_cluster(): Unit = {
+  fresh("甲乙丙丁")
+  typeKeys("Rか\u3099👩‍💻\u001b")
+  assertEquals(line(), "か\u3099👩‍💻丙丁")
+  feed("u")
+  assertEquals(line(), "甲乙丙丁")
+}

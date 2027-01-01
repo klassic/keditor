@@ -27,6 +27,8 @@ GKE STANDARD EDITING
 VIM AND TERMINAL
   Japanese (Windows) Turn the IME on while typing. Confirm a candidate once
   Ctrl-I             Pause automatic IME or open the manual input field
+  h  l  x  r         Move, delete or replace one whole character
+                     Combining marks stay with their base letter
   i                  Start typing at the cursor
   Esc                Return to Normal mode
   :w notes.txt       Write to a file. Press Enter to run a command

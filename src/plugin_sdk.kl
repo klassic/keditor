@@ -4,6 +4,7 @@ import plugin_api
 import std.json.{decode, encode}
 import std.math.{min, max}
 import std.result.{attempt}
+import std.unicode.{graphemes}
 
 // One invocation, one immutable request envelope, one validated reply.
 export def serve(handler: (PluginRequest) => PluginReply): Unit = {
@@ -46,8 +47,19 @@ export def mapSelection(doc: PluginRequest, change: (String) => String): PluginR
   foreach(i in range(first, last + 1)) {
     val line = lines[i]
     val size = length(line)
-    val a = min(size, if(block) min(doc.col, doc.anchorCol) else if(chars && i == first) (if(forward) doc.anchorCol else doc.col) else 0)
-    val b = min(size, if(block) max(doc.col, doc.anchorCol) + 1 else if(chars && i == last) (if(forward) doc.col else doc.anchorCol) + 1 else size)
+    mutable a = min(size, if(block) min(doc.col, doc.anchorCol) else if(chars && i == first) (if(forward) doc.anchorCol else doc.col) else 0)
+    mutable b = min(size, if(block) max(doc.col, doc.anchorCol) + 1 else if(chars && i == last) (if(forward) doc.col else doc.anchorCol) + 1 else size)
+    // A v1 block only carries its two corners. Expand a partially
+    // covered character independently on every intervening row.
+    if(block && a < b && line.byteLength() != size) {
+      mutable at = 0
+      foreach(g in graphemes(line)) {
+        val next = at + length(g)
+        if(at < a && a < next) a = at
+        if(b <= next) { b = next; break }
+        at = next
+      }
+    }
     lines[i] = line.take(a) + change(substring(line, a, b)) + line.drop(b)
   }
   PluginReply { lines }

@@ -2,7 +2,7 @@ module screen
 
 import completion.{Completion}
 import document.{splitPercent}
-import motion.{Pos, matching}
+import motion.{Pos, matching, clusterStart, clusterEnd}
 import preview.{Preview, firstChange}
 import plugins.{languageFor}
 import filetype.{Language}
@@ -305,10 +305,10 @@ def token(line: String, start: Int, lang: String, words: String, p: Palette): To
   Token { end = i; color = "" }
 }
 
-def selected(v: View, row: Int, col: Int): Boolean = {
+def selected(v: View, row: Int, col: Int, size: Int = 1): Boolean = {
   if(row < min(v.row, v.anchorRow) || row > max(v.row, v.anchorRow)) return false
   if(v.mode == "V-LINE") return true
-  if(v.mode == "V-BLOCK") return col >= min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
+  if(v.mode == "V-BLOCK") return col + size > min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
   if(v.mode != "VISUAL" && v.mode != "V-SELECT") return false
   val extra = if(v.mode == "VISUAL") 1 else 0
   if(v.row == v.anchorRow) return col >= min(v.col, v.anchorCol) && col < max(v.col, v.anchorCol) + extra
@@ -393,7 +393,7 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
       val color =
         if(marks != null && marks.contains((row, col))) p.selection
         else if(foundMatch) p.matchBg
-        else if(visual && selected(v, row, col)) p.selection
+        else if(visual && selected(v, row, col, length(ch))) p.selection
         else if(start < hitEnd) p.matchBg
         else if(partner != null && partner.row == row && partner.col == col) p.matchBg
         else span.color
@@ -443,13 +443,27 @@ def selectedCount(v: View): String = {
   val last = min(v.lines.size() - 1, max(v.row, v.anchorRow))
   if(last - first > 10000) return " #{last - first + 1} lines"
   mutable count = if(v.mode == "V-BLOCK") 0 else last - first
+  mutable points = count
+  mutable budget = 65536
   val forward = v.row > v.anchorRow || v.row == v.anchorRow && v.col >= v.anchorCol
   foreach(r in range(first, last + 1)) {
-    val n = length(v.lines[r])
-    val a = if(v.mode == "V-BLOCK") min(v.col, v.anchorCol) else if((v.mode == "VISUAL" || v.mode == "V-SELECT") && r == first) (if(forward) v.anchorCol else v.col) else 0
-    val b = if(v.mode == "V-BLOCK") max(v.col, v.anchorCol) + 1 else if((v.mode == "VISUAL" || v.mode == "V-SELECT") && r == last) (if(forward) v.col else v.anchorCol) + (if(v.mode == "VISUAL") 1 else 0) else n
-    count += max(0, min(b, n) - a)
+    val text = v.lines[r]
+    val n = length(text)
+    val block = v.mode == "V-BLOCK"
+    val chars = v.mode == "VISUAL" || v.mode == "V-SELECT"
+    val a = if(block) clusterStart(text, min(v.col, v.anchorCol)) else if(chars && r == first) (if(forward) v.anchorCol else v.col) else 0
+    val end = if(block) max(v.col, v.anchorCol) else if(forward) v.col else v.anchorCol
+    val b = if(block || v.mode == "VISUAL" && r == last) clusterEnd(text, end) else if(v.mode == "V-SELECT" && r == last) min(n, end) else n
+    val size = max(0, b - a)
+    points += size
+    if(text.byteLength() == n) count += size
+    else if(size > 0) {
+      // Bound the work on each redraw when selecting a large document.
+      budget -= size
+      if(budget >= 0) count += graphemes(substring(text, a, b)).size()
+    }
   }
+  if(budget < 0) return " #{points} code points"
   if(count == 1) " 1 char" else " #{count} chars"
 }
 

@@ -1,7 +1,19 @@
 import plugins
+import plugin_api.{PluginRequest}
+import plugin_sdk.{mapSelection}
 import std.dir.{deleteTree}
 import std.file.{write, temporaryDirectory}
 import std.test.{assertEquals}
+
+@test
+def plugin_block_edits_use_whole_graphemes(): Unit = {
+  val doc = PluginRequest { version = 1; event = "command"; command = "Wrap"; arguments = ""; path = ""
+    lines = Array#fromList(["abc", "A👩‍💻B", "Aか\u3099B", "abc"])
+    row = 3; col = 2; anchorRow = 0; anchorCol = 2; mode = "V-BLOCK" }
+  val result = mapSelection(doc, (s) => "[" + s + "]")
+  val out = result.lines ?? __fail("No reply")
+  assertEquals(out.join("\n"), "ab[c]\nA[👩‍💻]B\nA[か\u3099]B\nab[c]")
+}
 
 @test
 def filetypeValidationAndReload(): Unit = {

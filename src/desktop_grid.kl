@@ -1,7 +1,7 @@
 module desktop_grid
 
 import std.gui.{Widget, KeyEvent, drawText, textWidth, drawRect, fillRect}
-import std.unicode.{graphemes, displayWidth}
+import std.unicode.{graphemes, displayWidth, nfc}
 import std.math.{max}
 import screen.{Frame, seekDisplay}
 import desktop_preferences.{leading, fallback}
@@ -173,8 +173,11 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
         continue
       }
     }
-    foreach(ch in (if(ascii) split(run, "") else graphemes(run))) {
-      val width = if(ascii) 1 else displayWidth(ch)
+    foreach(cluster in (if(ascii) split(run, "") else graphemes(run))) {
+      // Some fallback fonts draw a standalone mark beside its base.
+      // Compose for painting only. Keep the original grid and file text.
+      val width = if(ascii) 1 else displayWidth(cluster)
+      val ch = if(!ascii && length(cluster) > 1) nfc(cluster) else cluster
       if(ch == "│") fillRect(canvas, x + dx / 2, y, 1, dy, shade("243"))
       else if(ch != " ") {
         if(face != null && (width == 1 || !fallback)) {

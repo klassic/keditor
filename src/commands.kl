@@ -365,9 +365,9 @@ export def setOptions(text: String): Unit = {
 
 def context(name: String): PluginContext = {
   val c = PluginContext { path = name; lines; row; col; mode; anchorRow; anchorCol }
-  if(mode != "V-SELECT") return c
+  if(mode != "V-SELECT" && mode != "VISUAL") return c
   val end = inclusiveEnd()
-  if(here() == selection().end) c.copy(mode = "VISUAL", row = end.row, col = end.col)
+  if(row > anchorRow || row == anchorRow && col >= anchorCol) c.copy(mode = "VISUAL", row = end.row, col = end.col)
   else c.copy(mode = "VISUAL", anchorRow = end.row, anchorCol = end.col)
 }
 

@@ -2,7 +2,8 @@
 // binaries and exercise the host against this binary as a disposable plugin.
 import plugins
 import plugin_api
-import std.json.{decode}
+import plugin_sdk.{mapSelection}
+import std.json.{decode, encode}
 import std.file.{write, temporaryFile}
 import std.bytes.{printBytes}
 import std.test.{assertEquals, assertFails}
@@ -23,6 +24,7 @@ def fixture(): Unit = {
   else if(request.event == "pre-write") println("""{"error":"write veto","lines":["bad"]}""")
   else if(request.event == "post-write") println("""{"message":"file saved"}""")
   else if(request.arguments == "timeout") sleep(5000)
+  else if(request.arguments == "wrap") println(encode(mapSelection(request, (s) => "[" + s + "]")))
   else if(request.arguments == "crash") Process#exit(13)
   else if(request.arguments == "malformed") println("[")
   else if(request.arguments == "encoding") printBytes(Array#fromList([255B]))
@@ -61,6 +63,8 @@ def samples(): Unit = {
   assertEquals(pluginRun(back, "Upper", "").lines.toList(), ["héLLO  ", "WORld", "日本語 abc\t"])
   val rect = base.copy(mode = "V-BLOCK", anchorRow = 2, anchorCol = 1)
   assertEquals(pluginRun(rect, "Upper", "").lines.toList(), ["hÉLlo  ", "wORld", "日本語 abc\t"])
+  val accents = rect.copy(lines = Array#fromList(["abc", "Ae\u0301B", "abc"]), anchorCol = 2)
+  assertEquals(pluginRun(accents, "Upper", "").lines.toList(), ["abC", "AE\u0301B", "abC"])
   val whole = base.copy(mode = "V-LINE", anchorRow = 2)
   assertEquals(pluginRun(whole, "Lower", "").lines[1], "world")
   val trim = pluginEvent(base, "hygiene", "pre-write")
@@ -135,6 +139,13 @@ def errors(path: String): Unit = {
   assert(!pluginHas("Fixture"))
   write(path, manifest)
   assertEquals(pluginLoad(path), "Loaded fixture")
+  openBuffer("")
+  sendKeys("iA👩‍💻か\u3099B<Esc>0lv:Fixture wrap<CR>")
+  assertEquals(fileText(), "A[👩‍💻]か\u3099B\n")
+  sendKeys("u02lvh:Fixture wrap<CR>")
+  assertEquals(fileText(), "A[👩‍💻か\u3099]B\n")
+  sendKeys("u")
+  assertEquals(fileText(), "A👩‍💻か\u3099B\n")
   assertEquals(pluginHooks("pre-write"), ["hygiene", "fixture"])
   assertEquals(pluginEvent(base, "fixture", "open").options, ["number", "tabstop=2"])
   assertEquals(pluginEvent(base, "fixture", "post-write").message, "file saved")

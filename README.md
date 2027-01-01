@@ -39,6 +39,8 @@ In the development build, start typing as soon as `gke` opens. Use Ctrl-A to sel
 
 In Standard mode, drag or hold Shift and use the arrow keys to select text. Reverse direction to shrink the selection. Press Left or Right without Shift to go to the start or end. From the end of a line, Shift-Right selects just the line break. In both editors, Insert mode treats a letter with a combining accent or an emoji such as 👩‍💻 as one unit for Left, Right, Backspace and Delete.
 
+In Vim mode, `h`, `l`, `x`, `r` and visual selections also work with whole characters. For example, in `Aが👩‍💻B`, press `0l2x` to leave `AB`, then `u` to restore the original text. A block selection includes any character it intersects on each line. The GUI draws a kana and its combining mark together when possible. This does not change the file's spelling or encoding. Column numbers still count Unicode code points.
+
 In Standard mode, Ctrl-X cuts the selection. With nothing selected, Ctrl-C and Ctrl-X leave the text and clipboard alone. Check the bottom line for the shortcuts you can use now, or press F1 for the full guide. The Edit menu also lists shortcuts that work in both modes.
 
 When the window is narrow, some toolbar buttons disappear. As you zoom in, the shortcut hints at the bottom show fewer commands to fit the available space. Press F1 for the keyboard guide.
