@@ -4,11 +4,11 @@ import std.regex.{Match, regex}
 
 // A successful command returns a new line array. The caller can commit it
 // as a single edit, even if the replacement added several lines.
-record Substitution { lines: Array<String>; row: Int; count: Int; pattern: String }
+export record Substitution { lines: Array<String>; row: Int; count: Int; pattern: String }
 
 // An escaped delimiter belongs to the field. Keep the backslash until
 // the regex or replacement parser sees it, including in e.g. s|a\|b|x|.
-private def delimiterAt(spec: String, delimiter: String, from: Int): Int = {
+def delimiterAt(spec: String, delimiter: String, from: Int): Int = {
   val n = length(spec)
   mutable i = from
   while(i < n) {
@@ -22,7 +22,7 @@ private def delimiterAt(spec: String, delimiter: String, from: Int): Int = {
   n
 }
 
-private def expand(m: Match, replacement: String): String = {
+def expand(m: Match, replacement: String): String = {
   val parts: Array<String> = Array#empty()
   val n = length(replacement)
   mutable i = 0
@@ -54,7 +54,7 @@ private def expand(m: Match, replacement: String): String = {
 
 // first and last are inclusive, zero-based. spec starts at the "s";
 // the command parser has already resolved %, marks and line numbers.
-def substitute(lines: Array<String>, first: Int, last: Int, spec: String, previous: String, ignoreCase: Boolean): Substitution = {
+export def substitute(lines: Array<String>, first: Int, last: Int, spec: String, previous: String, ignoreCase: Boolean): Substitution = {
   if(first < 0 || first > last || last >= lines.size()) __fail("Invalid line range")
   val n = length(spec)
   if(n < 3 || spec[0] != "s") __fail("Expected s/pattern/replacement/[giI]")

@@ -6,7 +6,7 @@ import std.result.{attempt, fail}
 
 // Format commands work on complete lines. Compute the full result before
 // returning a single change. A failed parser never sends partial edits.
-private def run(request: PluginRequest, operation: (String, String) => String): PluginReply = {
+def run(request: PluginRequest, operation: (String, String) => String): PluginReply = {
   if(request.version != 1 || request.event != "command") fail("Expected a command request")
   if(request.arguments != "") fail("This command takes no arguments")
   val selected = startsWith(request.mode, "V")
@@ -30,7 +30,7 @@ private def run(request: PluginRequest, operation: (String, String) => String): 
   PluginReply { lines = result; row; message = request.command + " applied" }
 }
 
-def serve(operation: (String, String) => String): Unit = {
+export def serve(operation: (String, String) => String): Unit = {
   val request: PluginRequest = decode(stdin())
   val reply = attempt(() => run(request, operation)) match {
     case Ok(result) => result

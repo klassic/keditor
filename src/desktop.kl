@@ -16,23 +16,23 @@ import keys.{feed, resetInput, failed, prompt}
 import desktop_input.{inputString}
 import edit.{mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
-record Desktop { win: Widget; paper: Widget; face: CodeFont?; actions: Array<(String, Widget)> }
+export record Desktop { win: Widget; paper: Widget; face: CodeFont?; actions: Array<(String, Widget)> }
 
-private mutable zoom = 12
-private mutable grid = gridSize(1000, 600, 11)
-private mutable tabsFrom = 0
-private mutable tabCount = 0
-private mutable tabWidth = 178
-private mutable dragging = false
-private mutable title = ""
-private mutable currentTheme = ""
+mutable zoom = 12
+mutable grid = gridSize(1000, 600, 11)
+mutable tabsFrom = 0
+mutable tabCount = 0
+mutable tabWidth = 178
+mutable dragging = false
+mutable title = ""
+mutable currentTheme = ""
 
-private def labelFor(i: Int): String = {
+def labelFor(i: Int): String = {
   val name = bufferPath(i)
   if(name == "") "Untitled #{i + 1}" else basename(replaceAll(name, "\\", "/"))
 }
 
-private def tabs(paper: Widget, light: Boolean): Unit = {
+def tabs(paper: Widget, light: Boolean): Unit = {
   val strip = if(light) "#E3E9F1" else "#10141C"
   val muted = if(light) "#58687F" else "#96A7BF"
   val text = if(light) "#14213B" else "#E6ECF4"
@@ -56,7 +56,7 @@ private def tabs(paper: Widget, light: Boolean): Unit = {
   drawIcon(paper, "add", tabWidth * tabCount + 10, 10, 18, muted)
 }
 
-private def redraw(app: Desktop): Unit = {
+def redraw(app: Desktop): Unit = {
   if(!isOpen(app.win)) return ()
   if(!running) return close(app.win)
   val light = theme == "light"
@@ -77,7 +77,7 @@ private def redraw(app: Desktop): Unit = {
   paintFrame(app.paper, grid, editorFrame(grid.cols, grid.rows), light, app.face)
 }
 
-private def interact(app: Desktop, work: () => Unit): Unit = {
+def interact(app: Desktop, work: () => Unit): Unit = {
   failed = false
   status = ""
   attempt(work) match {
@@ -88,14 +88,14 @@ private def interact(app: Desktop, work: () => Unit): Unit = {
   redraw(app)
 }
 
-private def command(app: Desktop, cmd: String): Unit = interact(app, () => {
+def command(app: Desktop, cmd: String): Unit = interact(app, () => {
   val range = visual() && filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype"
   if(!range) resetInput()
   execute(if(range) "'<,'>" + cmd else cmd)
   if(range) resetInput()
 })
 
-private def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
+def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
   resetInput()
   foreach(item in files) {
     val name = filePath(item)
@@ -103,7 +103,7 @@ private def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, (
   }
 })
 
-private def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
+def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
   resetInput()
   if(!saveAs && path != "") saveDocument(path, false, false)
   else saveFile(app.win, [], if(path == "") "" else labelFor(active)) match {
@@ -118,19 +118,19 @@ private def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () 
   }
 })
 
-private def closeTab(app: Desktop): Unit = {
+def closeTab(app: Desktop): Unit = {
   if(!dirty() || confirmDanger(app.win, "Discard the changes to " + labelFor(active) + "?", "The changes have not been saved.", "Discard"))
     command(app, "bd!")
 }
 
-private def requestClose(app: Desktop): Unit = {
+def requestClose(app: Desktop): Unit = {
   val unsaved = range(0, bufferCount()).filter((i) => bufferDirty(i)).map((i) => labelFor(i))
   if(unsaved.isEmpty() || confirmDanger(app.win, "Discard all unsaved changes?", join(unsaved, "\n"), "Discard and close"))
     close(app.win)
   else focus(app.paper)
 }
 
-private def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
+def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
   if(!visual()) resetInput()
   val span = if(visual()) selection() else rowSpan(row, row)
   operate("y", span)
@@ -143,13 +143,13 @@ private def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
   resetInput()
 })
 
-private def pasteText(app: Desktop): Unit = interact(app, () => {
+def pasteText(app: Desktop): Unit = interact(app, () => {
   val text = clipboard()
   if(contains(text, "\u0000")) __fail("Cannot paste NUL")
   if(text != "") feed("paste:" + text)
 })
 
-private def keyPressed(app: Desktop, event: KeyEvent): Unit = {
+def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   val key = keyName(event)
   if(key == "ctrl-v" && (inserting() || prompt != "")) return pasteText(app)
   if(key == "ctrl-c" && visual()) return copyText(app, false)
@@ -160,12 +160,12 @@ private def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   redraw(app)
 }
 
-private def resizeText(app: Desktop, delta: Int): Unit = {
+def resizeText(app: Desktop, delta: Int): Unit = {
   zoom = if(delta == 0) 12 else clamp(zoom + delta, 9, 22)
   redraw(app)
 }
 
-private def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
+def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
   if(other == null || !fitsPair(grid.cols, grid.rows, vertical))
     return Pane { x = 0; y = 0; width = grid.cols; height = grid.rows - 1 }
   val (first, second) = panePair(grid.cols, grid.rows, vertical)
@@ -174,7 +174,7 @@ private def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
   if(activeFirst) first else second
 }
 
-private def pointAt(app: Desktop, event: MouseEvent): Unit = {
+def pointAt(app: Desktop, event: MouseEvent): Unit = {
   if(event.action == "release") { dragging = false; return () }
   if(event.action == "wheel") {
     if(event.ctrl) return resizeText(app, event.wheel)
@@ -234,7 +234,7 @@ private def pointAt(app: Desktop, event: MouseEvent): Unit = {
   redraw(app)
 }
 
-def createDesktop(face: CodeFont? = null): Desktop = {
+export def createDesktop(face: CodeFont? = null): Desktop = {
   setTheme(if(theme == "light") "light" else "dark")
   val win = window("keditor", 1060, 710).padding(0).spacing(0)
   val file = menu(win, "File")

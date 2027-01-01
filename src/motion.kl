@@ -5,32 +5,32 @@ import std.string.{codePoint, fromCodePoint}
 
 // Row and column count lines and Unicode scalar values, starting at zero.
 // Character spans are [start, end). A line span includes both named rows.
-record Pos { row: Int; col: Int }
-record Span { start: Pos; end: Pos; linewise: Boolean }
+export record Pos { row: Int; col: Int }
+export record Span { start: Pos; end: Pos; linewise: Boolean }
 
-private def pos(row: Int, col: Int): Pos = Pos { row; col }
+def pos(row: Int, col: Int): Pos = Pos { row; col }
 
-private def onLine(lines: Array<String>, row: Int, col: Int): Pos = {
+def onLine(lines: Array<String>, row: Int, col: Int): Pos = {
   val r = clamp(row, 0, lines.size() - 1)
   pos(r, clamp(col, 0, max(0, length(lines[r]) - 1)))
 }
 
-private def firstText(lines: Array<String>, row: Int): Pos = {
+def firstText(lines: Array<String>, row: Int): Pos = {
   val r = clamp(row, 0, lines.size() - 1)
   val s = lines[r]
   onLine(lines, r, length(s) - length(trimLeft(s)))
 }
 
-private def rows(a: Int, b: Int): Span =
+def rows(a: Int, b: Int): Span =
   Span { start = pos(min(a, b), 0); end = pos(max(a, b), 0); linewise = true }
 
-private def chars(start: Pos, end: Pos): Span = Span { start; end; linewise = false }
+def chars(start: Pos, end: Pos): Span = Span { start; end; linewise = false }
 
-private def before(a: Pos, b: Pos): Boolean = a.row < b.row || a.row == b.row && a.col < b.col
+def before(a: Pos, b: Pos): Boolean = a.row < b.row || a.row == b.row && a.col < b.col
 
 // Search each line just once, apart from the starting line. A backwards
 // search accepts matches that start before the cursor and overlap it.
-def search(lines: Array<String>, from: Pos, query: String, forward: Boolean, ignoreCase: Boolean): Pos? = {
+export def search(lines: Array<String>, from: Pos, query: String, forward: Boolean, ignoreCase: Boolean): Pos? = {
   if(query == "") return null
   val needle = if(ignoreCase) toLowerCase(query) else query
   mutable row = from.row
@@ -51,7 +51,7 @@ def search(lines: Array<String>, from: Pos, query: String, forward: Boolean, ign
 // A small word distinguishes identifiers from punctuation. A WORD
 // collects everything up to the next space. Scan decoded lines to avoid
 // walking a UTF-8 string from its beginning for every character.
-private def wordClass(code: Int, big: Boolean): Int = {
+def wordClass(code: Int, big: Boolean): Int = {
   if(code < 128) {
     if(code <= 32) return 0
     if(big || code == 95 || 48 <= code && code <= 57 || 65 <= code && code <= 90 || 97 <= code && code <= 122) return 1
@@ -61,23 +61,23 @@ private def wordClass(code: Int, big: Boolean): Int = {
   if(isSpaces(glyph)) 0 else if(big || isLetters(glyph) || isDigits(glyph)) 1 else 2
 }
 
-def wordCode(code: Int): Boolean = wordClass(code, false) == 1
+export def wordCode(code: Int): Boolean = wordClass(code, false) == 1
 
-private def runStart(codes: Array<Int>, col: Int, big: Boolean): Int = {
+def runStart(codes: Array<Int>, col: Int, big: Boolean): Int = {
   val kind = wordClass(codes[col], big)
   mutable i = col
   while(i > 0 && wordClass(codes[i - 1], big) == kind) i -= 1
   i
 }
 
-private def runEnd(codes: Array<Int>, col: Int, big: Boolean): Int = {
+def runEnd(codes: Array<Int>, col: Int, big: Boolean): Int = {
   val kind = wordClass(codes[col], big)
   mutable i = col + 1
   while(i < codes.size() && wordClass(codes[i], big) == kind) i += 1
   i
 }
 
-def wordAt(lines: Array<String>, from: Pos): String = {
+export def wordAt(lines: Array<String>, from: Pos): String = {
   val text = lines[from.row]
   val codes = codePoints(text)
   mutable i = from.col
@@ -86,7 +86,7 @@ def wordAt(lines: Array<String>, from: Pos): String = {
   substring(text, runStart(codes, i, false), runEnd(codes, i, false))
 }
 
-private def wordMotion(lines: Array<String>, from: Pos, key: String, steps: Int, operating: Boolean): Pos = {
+def wordMotion(lines: Array<String>, from: Pos, key: String, steps: Int, operating: Boolean): Pos = {
   val big = key == "W" || key == "E" || key == "B" || key == "gE" || key == "cW"
   val backwards = key == "b" || key == "B" || key == "ge" || key == "gE"
   val toEnd = key == "e" || key == "E" || key == "ge" || key == "gE"
@@ -139,7 +139,7 @@ private def wordMotion(lines: Array<String>, from: Pos, key: String, steps: Int,
   pos(row, i)
 }
 
-private def findChar(text: String, from: Pos, key: String, count: Int, arg: String): Pos? = {
+def findChar(text: String, from: Pos, key: String, count: Int, arg: String): Pos? = {
   if(length(arg) != 1) return null
   val wanted = codePoint(arg)
   val dir = if(key == "f" || key == "t") 1 else -1
@@ -156,7 +156,7 @@ private def findChar(text: String, from: Pos, key: String, count: Int, arg: Stri
   null
 }
 
-private def paragraph(lines: Array<String>, from: Pos, dir: Int, steps: Int): Pos = {
+def paragraph(lines: Array<String>, from: Pos, dir: Int, steps: Int): Pos = {
   mutable r = from.row
   mutable left = steps
   while(left > 0) {
@@ -171,7 +171,7 @@ private def paragraph(lines: Array<String>, from: Pos, dir: Int, steps: Int): Po
 
 // Search from a position for an unmatched closing bracket (or, in
 // reverse, an opening one). The start itself participates in the scan.
-private def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int, count: Int): Pos? = {
+def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int, count: Int): Pos? = {
   mutable r = start.row
   mutable depth = count
   while(0 <= r && r < lines.size()) {
@@ -190,7 +190,7 @@ private def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, oth
   null
 }
 
-private def matching(lines: Array<String>, from: Pos): Pos? = {
+def matching(lines: Array<String>, from: Pos): Pos? = {
   val cs = codePoints(lines[from.row])
   mutable i = from.col
   while(i < cs.size()) {
@@ -205,15 +205,15 @@ private def matching(lines: Array<String>, from: Pos): Pos? = {
   null
 }
 
-private val verticalKeys = %("j" "k" "up" "down" "gg" "G" "ctrl-d" "ctrl-u" "ctrl-f" "ctrl-b" "page up" "page down" "+" "-" "_" "enter")
-private val wordKeys = %("w" "b" "e" "W" "B" "E" "ge" "gE")
-private val findKeys = %("f" "F" "t" "T")
-private val otherKeys = %("h" "l" "left" "right" "backspace" " " "0" "^" "$" "home" "end" "g_" "|" "{" "}" "%")
+val verticalKeys = %("j" "k" "up" "down" "gg" "G" "ctrl-d" "ctrl-u" "ctrl-f" "ctrl-b" "page up" "page down" "+" "-" "_" "enter")
+val wordKeys = %("w" "b" "e" "W" "B" "E" "ge" "gE")
+val findKeys = %("f" "F" "t" "T")
+val otherKeys = %("h" "l" "left" "right" "backspace" " " "0" "^" "$" "home" "end" "g_" "|" "{" "}" "%")
 
-def isMotion(key: String): Boolean =
+export def isMotion(key: String): Boolean =
   Set#contains(verticalKeys, key) || Set#contains(wordKeys, key) || Set#contains(findKeys, key) || Set#contains(otherKeys, key)
 
-private def target(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int, operating: Boolean): Pos? = {
+def target(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int, operating: Boolean): Pos? = {
   val n = max(1, count)
   val r = from.row
   val c = from.col
@@ -255,10 +255,10 @@ private def target(lines: Array<String>, from: Pos, key: String, count: Int, arg
   null
 }
 
-def move(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int): Pos =
+export def move(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int): Pos =
   target(lines, from, key, count, arg, height, false) ?? from
 
-private def wordObject(text: String, from: Pos, around: Boolean, big: Boolean, steps: Int): Span? = {
+def wordObject(text: String, from: Pos, around: Boolean, big: Boolean, steps: Int): Span? = {
   val cs = codePoints(text)
   if(from.col >= cs.size()) return null
   mutable a = runStart(cs, from.col, big)
@@ -276,7 +276,7 @@ private def wordObject(text: String, from: Pos, around: Boolean, big: Boolean, s
   chars(pos(from.row, a), pos(from.row, b))
 }
 
-private def paragraphObject(lines: Array<String>, from: Pos, around: Boolean, steps: Int): Span = {
+def paragraphObject(lines: Array<String>, from: Pos, around: Boolean, steps: Int): Span = {
   val blank = lines[from.row] == ""
   mutable a = from.row
   mutable b = from.row
@@ -296,7 +296,7 @@ private def paragraphObject(lines: Array<String>, from: Pos, around: Boolean, st
   rows(a, b - 1)
 }
 
-private def quoted(text: String, from: Pos, around: Boolean, quote: Int): Span? = {
+def quoted(text: String, from: Pos, around: Boolean, quote: Int): Span? = {
   val cs = codePoints(text)
   mutable i = 0
   mutable open = -1
@@ -320,7 +320,7 @@ private def quoted(text: String, from: Pos, around: Boolean, quote: Int): Span? 
   null
 }
 
-private def objectRange(lines: Array<String>, from: Pos, around: Boolean, arg: String, steps: Int): Span? = {
+def objectRange(lines: Array<String>, from: Pos, around: Boolean, arg: String, steps: Int): Span? = {
   if(arg == "w" || arg == "W") return wordObject(lines[from.row], from, around, arg == "W", steps)
   if(arg == "p") return paragraphObject(lines, from, around, steps)
   if(arg == "\"" || arg == "'" || arg == "`") return quoted(lines[from.row], from, around || steps == 2, codePoint(arg))
@@ -345,7 +345,7 @@ private def objectRange(lines: Array<String>, from: Pos, around: Boolean, arg: S
 
 // Keep operator semantics separate from cursor clamping: dl at the last
 // character still removes one character, but l alone cannot leave the line.
-def motionRange(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int): Span? = {
+export def motionRange(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int): Span? = {
   if(key == "i" || key == "a") return objectRange(lines, from, key == "a", arg, max(count, 1))
   val to = target(lines, from, key, count, arg, height, true) ?? return null
   if(Set#contains(verticalKeys, key) || key == "%" && count > 0) {

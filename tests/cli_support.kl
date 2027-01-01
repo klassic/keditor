@@ -8,13 +8,13 @@ import std.result.{fail}
 
 // A worker gets its own empty working directory. This also lets us exercise
 // relative paths and an unavailable compiler without changing the parent.
-val root = if(args().isEmpty()) Dir#current() else getEnv("KEDITOR_TEST_ROOT")
-val plugins = root + "/plugins"
-val suffix = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
-val binary = root + "/build/ke" + suffix
-mutable passedCases = 0
+export val root: String = if(args().isEmpty()) Dir#current() else getEnv("KEDITOR_TEST_ROOT")
+export val plugins: String = root + "/plugins"
+export val suffix: String = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+export val binary: String = root + "/build/ke" + suffix
+export mutable passedCases: Int = 0
 
-def checkCase(name: String, test: () => Unit, offline: Boolean = false): Unit = {
+export def checkCase(name: String, test: () => Unit, offline: Boolean = false): Unit = {
   if(args().isEmpty()) {
     val dir = temporaryDirectory("ke cli ")
     {
@@ -37,7 +37,7 @@ def checkCase(name: String, test: () => Unit, offline: Boolean = false): Unit = 
   }
 }
 
-def ke(arguments: List<String>, error: String = ""): String = {
+export def ke(arguments: List<String>, error: String = ""): String = {
   val result = Process#run(binary, ["--clean", "--headless"] + arguments)
   if(error == "") {
     if(result.exitCode == 0 && result.stderr == "") return result.stdout

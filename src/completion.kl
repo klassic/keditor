@@ -6,8 +6,8 @@ import motion.{wordCode}
 import std.path.{fileExtension}
 import std.unicode.{codePoints, textOfCodePoints}
 
-record Candidate { word: String; kind: String; detail: String = "" }
-record Completion {
+export record Candidate { word: String; kind: String; detail: String = "" }
+export record Completion {
   start: Int
   items: Array<Candidate>
   // An automatic suggestion has no selection. Enter still inserts a newline.
@@ -15,18 +15,18 @@ record Completion {
   symbols: Array<Candidate>? = null
 }
 
-private val keywords = "axiom break case cleanup continue def else enum extension false foreach if import in instance match module mutable null private record return theorem true trust typeclass val where while".words()
-private val types = "Array Boolean Byte Double Float Float32 Float64 Int Int8 Int16 Int32 Int64 List Long Map Option Result Set String UInt8 UInt16 UInt32 UInt64 Unit".words()
-private val builtins = "println print printlnError printError args assert contains endsWith getEnv hasEnv indexOf join lastIndexOf length max min range replaceAll split startsWith substring toLowerCase toString toUpperCase trim trimLeft trimRight".words()
+val keywords = "axiom break case cleanup continue def else enum extension false foreach if import in instance match module mutable null private record return theorem true trust typeclass val where while".words()
+val types = "Array Boolean Byte Double Float Float32 Float64 Int Int8 Int16 Int32 Int64 List Long Map Option Result Set String UInt8 UInt16 UInt32 UInt64 Unit".words()
+val builtins = "println print printlnError printError args assert contains endsWith getEnv hasEnv indexOf join lastIndexOf length max min range replaceAll split startsWith substring toLowerCase toString toUpperCase trim trimLeft trimRight".words()
 
-def wordStart(text: String, cursor: Int): Int = {
+export def wordStart(text: String, cursor: Int): Int = {
   val codes = codePoints(text.take(cursor))
   mutable i = codes.size()
   while(i > 0 && wordCode(codes[i - 1])) i -= 1
   i
 }
 
-def cycle(menu: Completion, backwards: Boolean): Completion = {
+export def cycle(menu: Completion, backwards: Boolean): Completion = {
   val n = menu.items.size()
   val i = if(menu.selected < 0) (if(backwards) n - 1 else 0)
     else (menu.selected + (if(backwards) n - 1 else 1)) % n
@@ -35,7 +35,7 @@ def cycle(menu: Completion, backwards: Boolean): Completion = {
 
 // Automatic completion has a fixed work budget even on a large file.
 // Explicit requests can search farther, including other unsaved buffers.
-def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
+export def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
   if(!manual && (col < 2 || line().byteLength() > 8192)) return null
   val start = wordStart(line(), col)
   if(!manual && col - start < 2) return null

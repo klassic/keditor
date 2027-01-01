@@ -107,8 +107,8 @@ checkCase("binary and invalid UTF-8", () => {
     ke(["raw.txt", "-c", "w!"], reason)
     assertEquals(readBytes("raw.txt").toList(), data)
   }
-  reject([111BY, 110BY, 101BY, 0BY, 116BY, 119BY, 111BY], "Binary")
-  reject([255BY, 254BY], "UTF-8")
+  reject([111B, 110B, 101B, 0B, 116B, 119B, 111B], "Binary")
+  reject([255B, 254B], "UTF-8")
 })
 
 checkCase("search and range substitution", () => {

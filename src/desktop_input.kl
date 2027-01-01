@@ -4,7 +4,7 @@ import std.gui.{Widget, prompt}
 
 // A native entry field also accepts IME composition on backends whose
 // canvas only receives individual key events.
-def inputString(win: Widget): String = prompt(win, "Insert text at the cursor") match {
+export def inputString(win: Widget): String = prompt(win, "Insert text at the cursor") match {
   case None => ""
   case Some(value) => value
 }

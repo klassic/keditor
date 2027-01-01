@@ -7,18 +7,52 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: klassic/klassic@9fd6007fc1e8195727f1f81d5cbfdc4e50386403 # v0.15.0
+      - uses: klassic/klassic@1ee6b58a01881039c5d2ce7fa1b3bf08e87faf35 # v0.17.0
         with:
-          version: v0.15.0
+          version: v0.17.0
       - run: klassic --version
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y libgtk-3-0 xvfb xauth
-      - run: klassic build.kl --test --package
+      - name: Check out the matching AppKit canvas test
+        if: runner.os == 'macOS'
+        uses: actions/checkout@v4
+        with:
+          repository: klassic/klassic
+          ref: 1ee6b58a01881039c5d2ce7fa1b3bf08e87faf35
+          path: build/compiler
+          sparse-checkout: tests/gui/alone
+      - if: runner.os == 'macOS'
+        run: klassic --deny-warnings build/compiler/tests/gui/alone/canvas.kl
+      - run: klassic build.kl --test --require-mono --package
+      - name: Launch the installed macOS editor with no arguments and with split panes
+        if: runner.os == 'macOS'
+        run: |
+          (cd build && shasum -a 256 ke-macos-aarch64.tar.gz > SHA256SUMS)
+          export KEDITOR_PREFIX="$RUNNER_TEMP/keditor" KEDITOR_NO_PATH=1
+          KEDITOR_DIST_DIR="$PWD/build" sh install.sh
+          gke="$KEDITOR_PREFIX/bin/gke"
+          version=$("$gke" --version)
+          echo "$version"
+          test "$version" = "$(build/ke --version)"
+          test -d "$KEDITOR_PREFIX/share/keditor/v${version#keditor }"
+          check_startup() {
+            "$gke" "$@" &
+            editor=$!
+            sleep 5
+            if ! kill -0 "$editor" 2>/dev/null; then
+              wait "$editor"
+              exit 1
+            fi
+            kill "$editor"
+            wait "$editor" || test "$?" = 143
+          }
+          check_startup
+          check_startup plugins/json/example.json --keys '<F3>:vs plugins/yaml/example.yaml<CR><F3>'
       - uses: actions/upload-artifact@v4
         with:
           name: ke-${{ runner.os }}-${{ runner.arch }}

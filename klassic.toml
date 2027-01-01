@@ -1,6 +1,6 @@
 [package]
 # Klassic uses this field for the executable name of keditor.
 name = "ke"
-klassic = "0.15"
+klassic = "0.16"
 directory = "src"
 main = "src/main.kl"

@@ -3,11 +3,11 @@ module format_pairs
 import std.regex.{regex}
 import std.result.{fail}
 
-private val variable = regex("[A-Za-z_][A-Za-z_0-9]*")
+val variable = regex("[A-Za-z_][A-Za-z_0-9]*")
 
 // Inspect syntax only. Never read the environment, expand variables or echo
 // the value in a diagnostic. Use single-line dotenv assignments.
-private def checkValue(value: String, line: Int): Unit = {
+def checkValue(value: String, line: Int): Unit = {
   if(!startsWith(value, "\"") && !startsWith(value, "'") && !startsWith(value, "\u0060")) return ()
   val quote = value[0]
   mutable escaped = false
@@ -26,7 +26,7 @@ private def checkValue(value: String, line: Int): Unit = {
   fail("Unclosed quote on line #{line}")
 }
 
-private def delimiter(line: String, properties: Boolean): Int = {
+def delimiter(line: String, properties: Boolean): Int = {
   mutable i = 0
   while(i < line.byteLength()) {
     val b = line.byteAt(i)
@@ -41,7 +41,7 @@ private def delimiter(line: String, properties: Boolean): Int = {
   -1
 }
 
-def pairs(kind: String, cmd: String, text: String): String = {
+export def pairs(kind: String, cmd: String, text: String): String = {
   val env = kind == "env"
   val conf = kind == "conf"
   val props = kind == "properties"

@@ -6,7 +6,7 @@ import std.list.{distinct, range}
 
 // A filetype is declarative. Rendering, typing and changing buffers never
 // start a subprocess. Only an explicit plugin command runs its program.
-record FileType {
+export record FileType {
   patterns: List<String>
   syntax: String
   words: String
@@ -17,9 +17,9 @@ record FileType {
   sensitive: Boolean?
 }
 
-record Language { name: String; spec: FileType }
+export record Language { name: String; spec: FileType }
 
-def validateType(spec: FileType, commands: List<String>): Unit = {
+export def validateType(spec: FileType, commands: List<String>): Unit = {
   if(spec.patterns.isEmpty()) fail("empty filename patterns")
   if(distinct(spec.patterns).size() != spec.patterns.size()) fail("duplicate filename pattern")
   foreach(mask in spec.patterns) {
@@ -41,19 +41,19 @@ def validateType(spec: FileType, commands: List<String>): Unit = {
 }
 
 // Exact filenames take priority, then the most specific wildcard.
-def matchScore(name: String, mask: String): Int = {
+export def matchScore(name: String, mask: String): Int = {
   val star = indexOf(mask, "*")
   if(star < 0) return if(name == mask) length(name) + 2 else 0
   if(length(name) >= length(mask) - 1 && startsWith(name, mask.take(star)) && endsWith(name, mask.drop(star + 1))) length(mask) else 0
 }
 
-def typeCommands(spec: FileType): List<String> = {
+export def typeCommands(spec: FileType): List<String> = {
   val actions = spec.actions
   val aliases = if(actions == null) [] else Map#keys(actions)
   aliases + (if(spec.comment != "") ["Comment"] else []) + (if(spec.outline != null) ["Outline"] else [])
 }
 
-def toggled(lines: Array<String>, first: Int, last: Int, spec: FileType): Array<String> = {
+export def toggled(lines: Array<String>, first: Int, last: Int, spec: FileType): Array<String> = {
   val prefix = spec.comment
   if(prefix == "") fail("This filetype has no comment marker")
   val suffix = spec.closing ?? ""

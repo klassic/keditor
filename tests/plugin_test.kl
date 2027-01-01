@@ -15,7 +15,7 @@ def fixture(): Unit = {
   else if(request.arguments == "timeout") sleep(5000)
   else if(request.arguments == "crash") Process#exit(13)
   else if(request.arguments == "malformed") println("[")
-  else if(request.arguments == "encoding") printBytes(Array#fromList([255BY]))
+  else if(request.arguments == "encoding") printBytes(Array#fromList([255B]))
   else if(request.arguments == "type") println("""{"lines":[3]}""")
   else if(request.arguments == "empty") println("""{"lines":[]}""")
   else if(request.arguments == "newline") println("""{"lines":["x\ny"]}""")

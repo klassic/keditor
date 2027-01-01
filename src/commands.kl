@@ -12,41 +12,41 @@ import help
 import explorer
 import std.path.{dirname}
 
-mutable running = true
-mutable numbering = true
-mutable relative = false
-mutable syntax = true
-mutable ignoreCase = false
-mutable autocomplete = true
-mutable highlight = true
-mutable theme = if(hasEnv("NO_COLOR")) "mono" else "dark"
-mutable query = ""
-mutable forward = true
-mutable hideMatches = false
-mutable mappings: Map<String, String> = %[]
-mutable panel: Array<String> = Array#empty()
-mutable panelRow = 0
-mutable panelTop = 0
-mutable panelTitle = ""
-mutable readOnly = false
-private mutable directory = ""
-private mutable paths: Array<String> = Array#empty()
-private mutable showHidden = false
-private val outlineRows: Array<Int> = Array#empty()
+export mutable running: Boolean = true
+export mutable numbering: Boolean = true
+export mutable relative: Boolean = false
+export mutable syntax: Boolean = true
+export mutable ignoreCase: Boolean = false
+export mutable autocomplete: Boolean = true
+export mutable highlight: Boolean = true
+export mutable theme: String = if(hasEnv("NO_COLOR")) "mono" else "dark"
+export mutable query: String = ""
+export mutable forward: Boolean = true
+export mutable hideMatches: Boolean = false
+export mutable mappings: Map<String, String> = %[]
+export mutable panel: Array<String> = Array#empty()
+export mutable panelRow: Int = 0
+export mutable panelTop: Int = 0
+export mutable panelTitle: String = ""
+export mutable readOnly: Boolean = false
+mutable directory = ""
+mutable paths: Array<String> = Array#empty()
+mutable showHidden = false
+val outlineRows: Array<Int> = Array#empty()
 
-def filetypeCommands(): List<String> = {
+export def filetypeCommands(): List<String> = {
   val lang = languageFor(path)
   ["Filetype"] + (if(lang == null) [] else typeCommands(lang.spec))
 }
 
-private def action(op: String): String = {
+def action(op: String): String = {
   if(pluginHas(op)) return op
   val lang = languageFor(path) ?? return op
   val actions = lang.spec.actions ?? return op
   actions.getOrElse(op, op)
 }
 
-private def showOutline(): Unit = {
+def showOutline(): Unit = {
   val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
   val pattern = lang.spec.outline ?? __fail("No outline for " + lang.name)
   val re = regex(pattern)
@@ -67,12 +67,12 @@ private def showOutline(): Unit = {
   else showPanel("Outline", labels)
 }
 
-def chooseOutline(): Unit = {
+export def chooseOutline(): Unit = {
   row = outlineRows[panelRow]
   firstNonblank()
 }
 
-private def commentRows(first: Int, last: Int): Unit = {
+def commentRows(first: Int, last: Int): Unit = {
   val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
   val updated = toggled(lines, first, last, lang.spec)
   foreach(i in range(first, last + 1)) if(updated[i] != lines[i]) {
@@ -83,23 +83,23 @@ private def commentRows(first: Int, last: Int): Unit = {
   }
 }
 
-def showPanel(title: String, content: Array<String>): Unit = {
+export def showPanel(title: String, content: Array<String>): Unit = {
   panel = content
   panelRow = 0
   panelTop = 0
   panelTitle = title
 }
 
-def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
+export def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
 
-def explore(folder: String): Unit = {
+export def explore(folder: String): Unit = {
   val page = browse(if(folder == "") "." else folder, showHidden)
   paths = page.paths
   directory = page.directory
   showPanel("Files  " + directory, page.labels)
 }
 
-def chooseFile(key: String): Unit = {
+export def chooseFile(key: String): Unit = {
   if(key == ".") {
     showHidden = !showHidden
     explore(directory)
@@ -113,7 +113,7 @@ def chooseFile(key: String): Unit = {
   }
 }
 
-def splitWindow(sideBySide: Boolean, file: String): Unit = {
+export def splitWindow(sideBySide: Boolean, file: String): Unit = {
   if(other != null) __fail("Two panes already open. Use :only first")
   val before = windowHere()
   if(file != "") openDocument(file)
@@ -122,14 +122,14 @@ def splitWindow(sideBySide: Boolean, file: String): Unit = {
   vertical = sideBySide
 }
 
-def filePath(name: String): String = {
+export def filePath(name: String): String = {
   val text = if(getEnvOrEmpty("OS") == "Windows_NT") replaceAll(name, "\\", "/") else name
   if(startsWith(text, "~/")) Dir#home() + text.drop(1) else text
 }
 
-private def getEnvOrEmpty(name: String): String = if(hasEnv(name)) getEnv(name) else ""
+def getEnvOrEmpty(name: String): String = if(hasEnv(name)) getEnv(name) else ""
 
-def findNext(text: String, direction: Boolean, times: Int): Unit = {
+export def findNext(text: String, direction: Boolean, times: Int): Unit = {
   if(text == "") __fail("No previous search")
   query = text
   hideMatches = false
@@ -142,7 +142,7 @@ def findNext(text: String, direction: Boolean, times: Int): Unit = {
   status = (if(direction) "/" else "?") + query
 }
 
-def setOptions(text: String): Unit = {
+export def setOptions(text: String): Unit = {
   if(text == "") {
     status = "ts=#{tabstop} theme=#{theme} " + (if(crlf) "dos" else "unix") + (if(eol) " eol" else " noeol")
     return ()
@@ -178,11 +178,11 @@ def setOptions(text: String): Unit = {
   }
 }
 
-private def context(name: String): PluginContext = PluginContext {
+def context(name: String): PluginContext = PluginContext {
   path = name; lines; row; col; mode; anchorRow; anchorCol
 }
 
-def applyEffect(effect: PluginEffect): Unit = {
+export def applyEffect(effect: PluginEffect): Unit = {
   if(!effect.ok) __fail(effect.message)
   foreach(option in effect.options) setOptions(option)
   if(effect.changed) {
@@ -193,17 +193,17 @@ def applyEffect(effect: PluginEffect): Unit = {
   if(effect.message != "") status = effect.message
 }
 
-def hooks(event: String, name: String): Unit = {
+export def hooks(event: String, name: String): Unit = {
   foreach(plugin in pluginHooks(event)) applyEffect(pluginEvent(context(name), plugin, event))
 }
 
-def openDocument(name: String, reload: Boolean = false): Unit = {
+export def openDocument(name: String, reload: Boolean = false): Unit = {
   val fresh = findBuffer(name) < 0 || reload
   openBuffer(name, reload)
   if(fresh) hooks("open", path)
 }
 
-def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
+export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
   hooks("pre-write", name)
@@ -211,7 +211,7 @@ def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
   hooks("post-write", name)
 }
 
-private def saveAll(force: Boolean): Unit = {
+def saveAll(force: Boolean): Unit = {
   val previous = active
   {
     foreach(i in range(0, bufferCount())) if(bufferDirty(i)) {
@@ -221,7 +221,7 @@ private def saveAll(force: Boolean): Unit = {
   } cleanup switchBuffer(previous)
 }
 
-private def quit(force: Boolean, all: Boolean): Unit = {
+def quit(force: Boolean, all: Boolean): Unit = {
   if(!all && other != null) {
     focusOther()
     return singleWindow()
@@ -236,7 +236,7 @@ private def quit(force: Boolean, all: Boolean): Unit = {
   running = false
 }
 
-private def showBuffers(): Unit = {
+def showBuffers(): Unit = {
   val list: Array<String> = Array#empty()
   foreach(i in range(0, bufferCount())) {
     val name = if(bufferPath(i) == "") "[No Name]" else bufferPath(i)
@@ -246,7 +246,7 @@ private def showBuffers(): Unit = {
   panelRow = active
 }
 
-private def showRegisters(): Unit = {
+def showRegisters(): Unit = {
   val list: Array<String> = Array#empty()
   foreach((key, clip) in registers) {
     list.push("\"" + (if(key == "") "\"" else key) + "   " + replaceAll(clip.text.take(256), "\n", "^J"))
@@ -254,7 +254,7 @@ private def showRegisters(): Unit = {
   if(list.size() == 0) status = "No registers yet" else showPanel("Registers", list)
 }
 
-private def readBelow(name: String): Unit = {
+def readBelow(name: String): Unit = {
   val data = replaceAll(readText(name), "\r\n", "\n").lines()
   if(data.isEmpty()) return ()
   checkpoint()
@@ -263,15 +263,15 @@ private def readBelow(name: String): Unit = {
   col = 0
 }
 
-private def rangeAddress(text: String): Int = {
+def rangeAddress(text: String): Int = {
   val n = if(text == ".") row else if(text == "$") lines.size() - 1 else text.toIntOr(0) - 1
   if(n < 0 || n >= lines.size()) __fail("Invalid range")
   n
 }
 
-record ExRange { first: Int; last: Int; rest: String; explicit: Boolean }
+export record ExRange { first: Int; last: Int; rest: String; explicit: Boolean }
 
-private def parseRange(text: String): ExRange = {
+def parseRange(text: String): ExRange = {
   if(startsWith(text, "%")) return ExRange { first = 0; last = lines.size() - 1; rest = text.drop(1); explicit = true }
   if(startsWith(text, "'<,'>")) return ExRange {
     first = min(row, anchorRow); last = max(row, anchorRow)
@@ -287,7 +287,7 @@ private def parseRange(text: String): ExRange = {
   ExRange { first = a; last = b; rest = trimLeft(text.drop(i)); explicit = true }
 }
 
-private def replaceMatches(r: ExRange): Unit = {
+def replaceMatches(r: ExRange): Unit = {
   val result = substitute(lines, r.first, r.last, r.rest, query, ignoreCase)
   if(result.count == 0) __fail("Pattern not found")
   checkpoint()
@@ -299,7 +299,7 @@ private def replaceMatches(r: ExRange): Unit = {
   hideMatches = true
 }
 
-private def sortLines(r: ExRange, reverse: Boolean): Unit = {
+def sortLines(r: ExRange, reverse: Boolean): Unit = {
   val first = if(r.explicit) r.first else 0
   val last = if(r.explicit) r.last else lines.size() - 1
   val data: Array<String> = Array#empty()
@@ -312,14 +312,14 @@ private def sortLines(r: ExRange, reverse: Boolean): Unit = {
   col = 0
 }
 
-private def plugStatus(message: String): Unit = {
+def plugStatus(message: String): Unit = {
   if(startsWith(message, "Plugin error:")) __fail(message)
   status = message
 }
 
 // Only settings, mappings and explicit plugin paths are valid in config.
 // In particular, a startup file cannot silently execute a write command.
-def configure(file: String): Unit = {
+export def configure(file: String): Unit = {
   foreach(raw in readText(file).lines()) {
     val text = trim(raw)
     if(text != "" && !startsWith(text, "#")) {
@@ -330,7 +330,7 @@ def configure(file: String): Unit = {
   }
 }
 
-def execute(text: String): Unit = {
+export def execute(text: String): Unit = {
   val r = parseRange(trimLeft(text))
   val cmd = r.rest
   if(cmd == "") {

@@ -7,7 +7,7 @@ import edit
 import commands
 import keys
 
-def editorFrame(width: Int, height: Int): Frame = {
+export def editorFrame(width: Int, height: Int): Frame = {
   val overlay = panel.size() > 0
   val w = other
   pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
@@ -49,7 +49,7 @@ def editorFrame(width: Int, height: Int): Frame = {
   frame
 }
 
-def sendKeys(text: String): Unit = {
+export def sendKeys(text: String): Unit = {
   val chars = Array#fromList(text.chars())
   mutable i = 0
   while(i < chars.size() && running) {
@@ -74,7 +74,7 @@ def sendKeys(text: String): Unit = {
   }
 }
 
-def startEditor(command: String, interactive: () => Unit): Unit = {
+export def startEditor(command: String, interactive: () => Unit): Unit = {
   val argv = Array#fromList(args())
   val files: Array<String> = Array#empty()
   val startup: Array<String> = Array#empty()
@@ -94,7 +94,7 @@ def startEditor(command: String, interactive: () => Unit): Unit = {
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
-      println("keditor 0.2.0")
+      println("keditor 0.2.1")
       return ()
     } else if(arg == "--headless") batch = true
     else if(arg == "--clean") { config = ""; bundled = false }

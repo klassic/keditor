@@ -6,7 +6,7 @@ import desktop.{createDesktop}
 import desktop_grid.{CodeFont}
 import session.{startEditor}
 
-def launch(face: CodeFont? = null): Unit = attempt(() => startEditor("gke", () => { createDesktop(face); run() })) match {
+export def launch(face: CodeFont? = null): Unit = attempt(() => startEditor("gke", () => { createDesktop(face); run() })) match {
   case Ok(_) => ()
   case Err(error) => {
     printlnError("gke: " + error)
