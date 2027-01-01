@@ -7,7 +7,7 @@
 
 > **端末版 `ke` も GUI 版 `gke` も、初期設定では Vim の通常モードで起動します。** `i` で入力を始め、Esc で通常モードに戻ります。
 >
-> すぐに文字を入力したい場合は、開発版の `gke` で **F12** を押すか、**View → Switch Standard / Vim** を選んで標準編集に切り替えます。タイトルバーに現在のモードが表示されます。もう一度 F12 を押すと Vim に戻れます。
+> すぐに文字を入力したい場合は、`gke` v0.3.0 以降で **F12** を押すか、**View → Switch Standard / Vim** を選んで標準編集に切り替えます。タイトルバーに現在のモードが表示されます。もう一度 F12 を押すと Vim に戻れます。
 
 ![Windows Terminal で日本語を含む Klassic のコードを行選択している画面](docs/visual.png)
 
@@ -27,7 +27,7 @@ macOS で `gke` が起動時に `object cannot be nil (key: NSFont)` と表示�
 irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | iex
 ```
 
-[シェルスクリプト](install.sh) と [PowerShell スクリプト](install.ps1) はリリースの SHA-256 を照合し、ログイン中のユーザーに `ke` と `gke`、53本の形式別プラグインと2本の汎用プラグインをインストールします。コンパイラや管理者権限は不要です。Linux で GUI を使う場合は GTK 3 とディスプレイが必要です。
+[シェルスクリプト](install.sh) と [PowerShell スクリプト](install.ps1) はリリースの SHA-256 を照合し、ログイン中のユーザーに `ke` と `gke`、53本の形式別プラグインと3本の汎用プラグインをインストールします。コンパイラや管理者権限は不要です。Linux で GUI を使う場合は GTK 3 とディスプレイが必要です。
 
 - Linux と macOS では `~/.local/share/keditor` に本体を置き、`~/.local/bin` に起動スクリプトを作ります。必要に応じて bash・zsh・sh の設定に PATH を追記します。現在の端末では `~/.local/bin/ke` でも起動できます。
 - Windows では `%LOCALAPPDATA%\Programs\keditor` 以下に展開し、ユーザーの PATH と `KEDITOR_HOME` を設定します。
@@ -39,7 +39,7 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 ![gke で Klassic のコードを開き、入力した pri に対する候補を表示](docs/gke.png)
 
-開発版の `gke` は前回選んだモードを記憶します。`hjkl` が文字として入力され、タイトルバーに **Standard** と表示されている場合は、**F12** で Vim に戻れます。`--clean` では設定を読み書きせず、Vim で起動します。設定ファイルや起動時コマンドを指定した場合も Vim で起動します。
+`gke` は前回選んだモードを記憶します。`hjkl` が文字として入力され、タイトルバーに **Standard** と表示されている場合は、**F12** で Vim に戻れます。`--clean` では設定を読み書きせず、Vim で起動します。設定ファイルや起動時コマンドを指定した場合も Vim で起動します。
 
 標準編集では Ctrl-A で全選択、Ctrl-C でコピー、Esc で選択解除、End で行末に移動し、Ctrl-V で貼り付けます。Ctrl-Z で取り消し、Ctrl-S で保存、File → Reload from disk で再読み込みできます。Ctrl-P からコマンドを入力できます。
 
@@ -143,7 +143,7 @@ File → Save all はタブ順に保存します。途中でキャンセルし�
 | バッファの切り替え | タブをクリック、Ctrl-Tab / Ctrl-Shift-Tab |
 | 選択 | マウスでドラッグ、ダブルクリックで単語、行番号をクリックして行選択 |
 | クリップボード | Ctrl-Shift-C / X / V。通常モードの Ctrl-V は Vim の矩形選択です |
-| 日本語の入力 | Windows 開発版では標準編集または Vim の挿入モードで日本語 IME をオンにします。候補を選んで確定すると、そのまま本文に入ります。Google 日本語入力では、別のウィンドウに移ると入力が確定することがあります。取り消すときは切り替える前に Esc を押します。Ctrl-I で自動入力を一時停止し、IME をオフにしてからオンにすると再開します |
+| 日本語の入力 | Windows では標準編集または Vim の挿入モードで日本語 IME をオンにします。候補を選んで確定すると、そのまま本文に入ります。Google 日本語入力では、別のウィンドウに移ると入力が確定することがあります。取り消すときは切り替える前に Esc を押します。Ctrl-I で自動入力を一時停止し、IME をオフにしてからオンにすると再開します |
 | 手動で入力欄を開く | 自動入力がオフのときは、どの OS でも Ctrl-I でカーソル位置に入力欄が開きます。IME で候補を確定し、もう一度 Enter を押すと本文に入ります。取り消すには Ctrl-I、別画面で入力するには Ctrl-Shift-I を押します |
 | 文字サイズ | Ctrl とマウスホイール、または View メニュー。Ctrl-0 で初期値の14 pt に戻ります。英数字は等幅、日本語などの全角文字は OS の UI フォントで2セルの中央に表示します。6 pt に縮めても枠を超える文字は四角で示します。本文は変わりません |
 | プラグイン | Plugins メニューとツールバーから、現在のファイルに対応する操作を選べます |
@@ -232,7 +232,7 @@ Linux で IBus と Mozc を使う場合は Ctrl-I で入力欄を開きます。
 
 ## 設定とプラグイン
 
-開発版の標準編集では、Plugins → New plugin… で `NumberLines` と入力し、Build current plugin でビルドします。Open plugin sample でサンプルを開き、2行を選んで Run plugin command… から `NumberLines` を実行します。連番の書式を変える手順は [NumberLines の作り方と SDK リファレンス](plugins/WORKSHOP-ja.md) にあります。
+標準編集では、Plugins → New plugin… で `NumberLines` と入力し、Build current plugin でビルドします。Open plugin sample でサンプルを開き、2行を選んで Run plugin command… から `NumberLines` を実行します。連番の書式を変える手順は [NumberLines の作り方と SDK リファレンス](plugins/WORKSHOP-ja.md) にあります。
 
 `ke` と Vim モードでは `:pluginnew NumberLines`、`:pluginbuild NumberLines`、`:pluginsample NumberLines` の順に実行して2行を選び、`:NumberLines` を実行します。
 
@@ -296,7 +296,7 @@ klassic build.kl
 ./build/gke --config examples/ke.conf plugins/json/example.json
 ```
 
-v0.2.1 の配布版は [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0) でビルドしています。macOS では [等幅フォントの取得処理](https://github.com/klassic/klassic/pull/975) が Menlo を探し、見つからなければユーザーの固定幅フォント、システムフォントの順に試します。配布版と同じく `--require-mono` を指定すると、`std.gui.drawMonoText` と `monoTextWidth` が揃っていない環境ではビルドを中止します。
+v0.3.0 の配布版は [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0) でビルドしています。macOS では [等幅フォントの取得処理](https://github.com/klassic/klassic/pull/975) が Menlo を探し、見つからなければユーザーの固定幅フォント、システムフォントの順に試します。配布版と同じく `--require-mono` を指定すると、`std.gui.drawMonoText` と `monoTextWidth` が揃っていない環境ではビルドを中止します。
 
 ### テストと配布ファイルの作成
 

@@ -2,7 +2,7 @@
 
 **English** | [日本語](WORKSHOP-ja.md)
 
-Use a development build of keditor and [official Klassic](https://github.com/klassic/klassic/releases). Check `klassic --version`. We tested 0.17.0. Set `KLASSIC` to its absolute path if needed.
+Use keditor v0.3.0 or later and [official Klassic](https://github.com/klassic/klassic/releases). Check `klassic --version`. We tested 0.17.0. Set `KLASSIC` to its absolute path if needed.
 
 ## Number selected lines in Standard mode
 

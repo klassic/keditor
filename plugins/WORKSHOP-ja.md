@@ -2,7 +2,7 @@
 
 [English](WORKSHOP.md) | **日本語**
 
-keditor の開発版と [Klassic 公式配布版](https://github.com/klassic/klassic/releases) を使います。`klassic --version` で版を確認してください。検証には 0.17.0 を使いました。PATH にない場合は環境変数 `KLASSIC` に絶対パスを指定します。
+keditor v0.3.0 以降と [Klassic 公式配布版](https://github.com/klassic/klassic/releases) を使います。`klassic --version` で版を確認してください。検証には 0.17.0 を使いました。PATH にない場合は環境変数 `KLASSIC` に絶対パスを指定します。
 
 ## 標準編集で選んだ行に連番を付ける
 

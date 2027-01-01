@@ -7,7 +7,7 @@
 
 > **Both `ke` and `gke` start in Vim Normal mode by default.** Press `i` to type and Esc to return to Normal mode.
 >
-> Prefer to type right away? In the development build of `gke`, press **F12** or choose **View → Switch Standard / Vim**. The title bar shows the current mode. Press F12 again to switch back.
+> Prefer to type right away? In `gke` v0.3.0 or later, press **F12** or choose **View → Switch Standard / Vim**. The title bar shows the current mode. Press F12 again to switch back.
 
 ![Lines of Klassic code containing Japanese text selected in Windows Terminal](docs/visual.png)
 
@@ -27,7 +27,7 @@ If `gke` quits on macOS with `object cannot be nil (key: NSFont)`, rerun the com
 irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | iex
 ```
 
-The [shell installer](install.sh) and [PowerShell installer](install.ps1) verify the archive's SHA-256 checksum and install `ke`, `gke`, 53 file format plugins, and two general-purpose plugins for your user account. You don't need a compiler or administrator privileges. On Linux, `gke` requires GTK 3 and a display.
+The [shell installer](install.sh) and [PowerShell installer](install.ps1) verify the archive's SHA-256 checksum and install `ke`, `gke`, 53 file format plugins, and three general-purpose plugins for your user account. You don't need a compiler or administrator privileges. On Linux, `gke` requires GTK 3 and a display.
 
 - On **Linux and macOS**, the installer stores the editor in `~/.local/share/keditor` and puts launchers in `~/.local/bin`. The installer updates `PATH` in your bash, zsh, or sh startup file if needed. To start the editor in your current shell, run `~/.local/bin/ke`.
 - On **Windows**, the installer places the editor under `%LOCALAPPDATA%\Programs\keditor` and sets `PATH` and `KEDITOR_HOME` for your account.
@@ -143,7 +143,7 @@ For documents with 512 KiB or more of internal text, the packaged editors write 
 | Switch buffers | Click a tab, or use Ctrl-Tab and Ctrl-Shift-Tab |
 | Select text | Drag to select, double-click a word, or click a line number to select the line |
 | Copy, cut, and paste | Ctrl-Shift-C, Ctrl-Shift-X, and Ctrl-Shift-V. In Normal mode, Ctrl-V starts a rectangular selection |
-| Enter Japanese text | In the Windows development build, turn on the Japanese IME in Standard or Vim Insert mode. Select and confirm a candidate to insert it directly. To cancel, press Esc before switching windows. Google Japanese Input can commit text when focus moves to another window. Ctrl-I pauses automatic input until the IME is switched off and back on |
+| Enter Japanese text | On Windows, turn on the Japanese IME in Standard or Vim Insert mode. Select and confirm a candidate to insert it directly. To cancel, press Esc before switching windows. Google Japanese Input can commit text when focus moves to another window. Ctrl-I pauses automatic input until the IME is switched off and back on |
 | Compose manually | With automatic input off, Ctrl-I opens a field at the caret on all platforms. After confirming the candidate, press Enter again to insert the text or Ctrl-I to cancel. Ctrl-Shift-I opens a separate dialog |
 | Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets to 14 pt. Latin text uses a fixed-pitch face. Wide characters use the system UI font centered in two cells. A glyph too wide even at 6 pt appears as a box. Its text stays intact |
 | Run plugins | The Plugins menu and toolbar offer actions for the current file type |
@@ -238,7 +238,7 @@ The editor starts the compiler only when you request type-aware completion. It s
 
 ## Configuration and plugins
 
-Try the development build's [NumberLines tutorial and SDK reference](plugins/WORKSHOP.md). In Standard mode choose Plugins → New plugin…, enter `NumberLines` and choose Build current plugin. Open plugin sample, select two lines and use Run plugin command… to run `NumberLines`.
+Try the [NumberLines tutorial and SDK reference](plugins/WORKSHOP.md). In Standard mode choose Plugins → New plugin…, enter `NumberLines` and choose Build current plugin. Open plugin sample, select two lines and use Run plugin command… to run `NumberLines`.
 
 In `ke` or Vim mode, run `:pluginnew NumberLines`, `:pluginbuild NumberLines` and `:pluginsample NumberLines`. Select two lines and run `:NumberLines`.
 
@@ -305,7 +305,7 @@ klassic build.kl
 
 If `klassic` isn't on your `PATH`, set `KLASSIC` to its absolute path and use the same executable to run the build script. For example, run `"$KLASSIC" build.kl` in a shell or `& $env:KLASSIC build.kl` in PowerShell.
 
-The v0.2.1 binaries were built with [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0). On macOS, the [font lookup](https://github.com/klassic/klassic/pull/975) tries Menlo, then the user's fixed-pitch font, then the system font. To enforce the same font requirements as the release build, pass `--require-mono`. The build stops if either `std.gui.drawMonoText` or `monoTextWidth` is missing.
+The v0.3.0 binaries were built with [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0). On macOS, the [font lookup](https://github.com/klassic/klassic/pull/975) tries Menlo, then the user's fixed-pitch font, then the system font. To enforce the same font requirements as the release build, pass `--require-mono`. The build stops if either `std.gui.drawMonoText` or `monoTextWidth` is missing.
 
 ### Tests and packaging
 
