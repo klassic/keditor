@@ -20,7 +20,14 @@ val tmp = temporaryDirectory("ke standard ")
   loadSettings(false, false)
   val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
   mutable ime = 0
-  val app = if(windows) createDesktop(null, () => ime) else createDesktop()
+  mutable compared = false
+  val app = createDesktop(null, if(windows) () => ime else null, (ui) => {
+    assert(contains(ui.detail, "external"))
+    assert(ui.buttons.containsKey("Save as…") && ui.buttons.containsKey("Overwrite"))
+    compared = true
+    click(ui.buttons["Cancel"])
+    step(false)
+  })
   val before = clipboard()
   {
     def send(key: String): Unit = {
@@ -208,6 +215,44 @@ val tmp = temporaryDirectory("ke standard ")
     assert(warned && dirty())
     assertEquals(fileText(), "あｶxy\r\n")
     assertEquals(readBytes(japanese).toList(), [130B])
+    val large = tmp + "/大原稿.txt"
+    write(large, "A\n")
+    execute("e ++enc=cp932 " + large)
+    checkpoint()
+    lines = Array#new(40000, "あ".repeat(64))
+    send("Ctrl+S")
+    assert(readAll(large) == "A\n")
+    send("Ctrl+G")
+    assert(!saving() && dirty() && readAll(large) == "A\n")
+    def waitForSave(): Unit = {
+      val until = Time#nowMillis() + 30000L
+      while(saving() && Time#nowMillis() < until) {
+        sleep(10)
+        step(false)
+      }
+      assert(!saving())
+    }
+    send("Ctrl+S")
+    send("X")
+    waitForSave()
+    assert(!failed && dirty() && lines[0] == "x" + "あ".repeat(64))
+    assert(readAll(large).byteLength() == 40000 * 129)
+    send("Ctrl+Z")
+    assert(!dirty() && lines[0] == "あ".repeat(64))
+    send("Ctrl+Y")
+    assert(dirty())
+    send("Ctrl+S")
+    write(large, "external")
+    waitForSave()
+    assert(compared && dirty() && readAll(large) == "external")
+    assert(lines[0] == "x" + "あ".repeat(64))
+    checkpoint()
+    lines[lines.size() - 1] = "😀"
+    send("Ctrl+S")
+    waitForSave()
+    assert(failed && contains(status, "CP932 cannot encode") && dirty())
+    assert(readAll(large) == "external")
+    println("Cancel save, type during save, Undo, Redo and concurrent external write passed")
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)

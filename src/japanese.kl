@@ -11,7 +11,7 @@ import cp932_table.{packed}
 val forward: Array<Int> = Array#empty()
 val reverse: Array<Int> = Array#empty()
 
-def prepare(): Unit = {
+def prepareCp932(): Unit = {
   if(!forward.isEmpty()) return ()
   val data = fromBase64(packed)
   foreach(i in range(0, 65536)) {
@@ -48,7 +48,7 @@ export def decodeCp932(raw: String): String = decodeCp932Block(raw, true)._1
 // Return the number of input bytes consumed as well as the Unicode text.
 // A search can resume at a split lead byte without losing a character.
 export def decodeCp932Block(raw: String, finalBlock: Boolean): (String, Int) = {
-  prepare()
+  prepareCp932()
   val points: Array<Int> = Array#empty()
   mutable i = 0
   while(i < raw.byteLength()) {
@@ -68,12 +68,30 @@ export def decodeCp932Block(raw: String, finalBlock: Boolean): (String, Int) = {
 // Keep the buffer and the recovery journal in Unicode. Produce raw bytes
 // only at the disk boundary, before creating a replacement file.
 export def encodeCp932(text: String, original: String = "", firstLine: Int = 1): String = {
-  prepare()
+  prepareCp932()
+  encodeWith(text, original, firstLine, forward, reverse, null)
+}
+
+// Initialize the tables on the caller's thread. A worker only reads the
+// captured arrays, never a module binding (Klassic #1044).
+export def cp932Encoder(original: String, stopped: () => Boolean): (String) => String = {
+  prepareCp932()
+  val decode = forward
+  val encode = reverse
+  (text) => encodeWith(text, original, 1, decode, encode, stopped)
+}
+
+def encodeWith(text: String, original: String, firstLine: Int, decoded: Array<Int>, encoded: Array<Int>, stopped: (() => Boolean)?): String = {
   val data: Array<Byte> = Array#empty()
   mutable line = firstLine
   mutable col = 1
+  mutable checked = 0
   foreach(point in codePoints(text)) {
-    mutable key = if(point < reverse.size()) reverse[point] else 0
+    if(stopped != null && data.size() >= checked) {
+      if(stopped()) __fail("Save cancelled")
+      checked = data.size() + 16384
+    }
+    mutable key = if(point < encoded.size()) encoded[point] else 0
     if(key == 0) __fail("CP932 cannot encode '#{fromCodePoint(point)}' at #{line}:#{col}. Use :set fenc=utf-8")
     if(key > 255) {
       // Several vendor codes decode to the same character. Preserve an
@@ -81,7 +99,7 @@ export def encodeCp932(text: String, original: String = "", firstLine: Int = 1):
       val at = data.size()
       if(at + 1 < original.byteLength()) {
         val old = original.byteAt(at) * 256 + original.byteAt(at + 1)
-        if(forward[old] == point) key = old
+        if(decoded[old] == point) key = old
       }
       data.push(byte(key / 256))
     }

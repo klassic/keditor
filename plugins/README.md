@@ -115,6 +115,8 @@ println(encode(PluginReply { lines = req.lines; row = req.row + 1; message = "Du
 
 イベントに登録すると `event` に `open`、`pre-write`、`post-write` のいずれかが入り、`command` と `arguments` は空文字になります。保存を中止させるには `pre-write` で `{"error":"保存できない理由"}` を返します。保存完了後の `post-write` では書き込みを取り消せません。
 
+`"hookSuffixes":[".kl",".txt"]` を指定すると、パスの末尾が一致する場合だけイベントが届きます。大文字と小文字は区別します。空の配列と空文字は指定できません。省略するとすべてのパスが対象です。手動で実行するコマンドには影響しません。たとえば [hygiene](hygiene.kplugin) は保存時に .kl だけを受け取ります。
+
 ```json
 {
   "lines": ["//println(123)", "println(456)"],

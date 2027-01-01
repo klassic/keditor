@@ -1,13 +1,30 @@
-import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, eachKey, withRawTerminal}
+import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, readKey, withRawTerminal}
+import std.concurrent.{task}
+import document.{saving}
 import std.result.{attempt}
 import session.{startEditor, editorFrame}
 import edit.{mode}
 import recovery.{protectDrafts}
 import commands.{running, mappings, searchInBackground, pollScan}
-import keys.{feed}
+import keys.{feed, pollSave, interactiveSaves}
 import plugins.{pluginKey}
 
 val csi = "\u001b["
+
+// A completed save must reach disk even if no more keys are pressed.
+// Keep exactly one reader and do not poll while the editor is idle.
+def nextKey(): String? = {
+  if(!saving() && !searchInBackground()) return readKey()
+  val input = task(() => readKey())
+  while(!input.isDone() && (saving() || searchInBackground())) {
+    val written = pollSave()
+    val results = searchInBackground() && pollScan()
+    if(written) protectDrafts()
+    if(written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
+    sleep(15)
+  }
+  input.await()
+}
 
 def interactive(): Unit = {
   if(!isInputTerminal() || !isTerminal()) __fail("Interactive mode needs a terminal. Use --headless --keys for scripts.")
@@ -15,7 +32,10 @@ def interactive(): Unit = {
     {
       print(csi + "?1049h" + csi + "?2004h" + csi + "?7l")
       print(editorFrame(terminalColumns(), terminalRows()).text)
-      eachKey((key) => {
+      interactiveSaves = true
+      while(running) {
+        val key = nextKey()
+        if(key == null) break
         // Unix terminals combine a fast Esc followed by a letter into Alt.
         if(startsWith(key, "alt-") && pluginKey(mode, key) == "" && !mappings.containsKey(key)) {
           feed("escape")
@@ -24,8 +44,10 @@ def interactive(): Unit = {
         if(running) protectDrafts()
         if(running && searchInBackground()) { pollScan(); () }
         if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
-        running
-      })
+      }
+      while(saving()) {
+        if(!pollSave()) sleep(15)
+      }
     } cleanup {
       print(csi + "0m" + csi + "0 q" + csi + "?25h" + csi + "?7h" + csi + "?2004l" + csi + "?1049l")
     }

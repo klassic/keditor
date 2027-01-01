@@ -4,7 +4,8 @@ import motion.{Pos}
 import std.file.{fileInfo, replaceFile, readAll, rename}
 import std.math.{clamp, max, min}
 import std.bytes.{textOf, readBytes, rawText}
-import japanese.{decodeCp932, encodeCp932}
+import japanese.{decodeCp932, encodeCp932, cp932Encoder}
+import std.concurrent.{task, Task, channel, Channel}
 
 // An active buffer has one mutable array of immutable strings. History
 // copies references once per change, not once per character in Insert.
@@ -190,7 +191,7 @@ export def bufferAt(i: Int): Buffer = if(i == active) park() else buffers[i]
 
 export def serialize(s: Revision): String = {
   val ending = if(s.crlf) "\r\n" else "\n"
-  (if(s.bom) signature else "") + s.lines.join(ending) + (if(s.eol) ending else "")
+  (if(s.bom) "\ufeff" else "") + s.lines.join(ending) + (if(s.eol) ending else "")
 }
 
 export def fileText(): String = serialize(snapshot())
@@ -276,6 +277,7 @@ export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = 
     if(legacy != null && legacy != bufferAt(found).diskCp932) __fail("Already open. Switch to the file and use :e ++enc=cp932 or :e ++enc=utf-8")
     return switchBuffer(found)
   }
+  if(reload) requireIdleBuffer()
   val present = name != "" && fileInfo(name) != null
   val encoding = legacy ?? (reload && found == active && diskCp932)
   val raw = if(present) readOriginal(name, encoding) else ""
@@ -394,6 +396,7 @@ export def moveTab(target: Int): Unit = {
 }
 
 export def closeBuffer(force: Boolean): Unit = {
+  requireIdleBuffer()
   if(pinned(active)) __fail("Pinned tab. Use :pin to unpin first")
   if(dirty() && !force) __fail("Unsaved changes (use :bd! to discard)")
   if(path != "" && existsOnDisk) {
@@ -417,6 +420,7 @@ export def validateSave(name: String, force: Boolean): Unit =
   checkDestination(name, name == path || findBuffer(name) == active, force)
 
 export def moveFile(target: String): Unit = {
+  requireIdleBuffer()
   if(path == "" || !existsOnDisk || target == "") __fail("Use :saveas for new files")
   validateSave(path, false)
   if(fileInfo(target, false) != null || findBuffer(target) >= 0) __fail("Destination already exists or is open")
@@ -435,15 +439,15 @@ export def trashFile(force: Boolean): Unit = {
   status = "Removed. Restore from " + backup
 }
 
-def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
+def checkDestination(name: String, same: Boolean, force: Boolean, present: Boolean = existsOnDisk, previous: String = original): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   val info = fileInfo(name, false)
   if(info != null) {
     if(info.isLink || !info.isFile) __fail("Refusing to replace a link or special file")
     if(!force && !same) __fail("File exists (use :w! to replace)")
     if(!force && info.permissions[1] != "w") __fail("Read-only file")
-    if(!force && (!existsOnDisk || readAll(name) != original)) __fail("File changed on disk. :diskdiff  :e! reload  :saveas file  :w! overwrite")
-  } else if(same && existsOnDisk && !force) __fail("File removed on disk (use :w! to recreate)")
+    if(!force && (!present || readAll(name) != previous)) __fail("File changed on disk. :diskdiff  :e! reload  :saveas file  :w! overwrite")
+  } else if(same && present && !force) __fail("File removed on disk (use :w! to recreate)")
   if(!same && findBuffer(name) >= 0) __fail("File already open in another buffer")
 }
 
@@ -458,7 +462,75 @@ export def writeRange(name: String, first: Int, last: Int, force: Boolean): Unit
   status = "#{name}  #{data.size()} lines written"
 }
 
+// Only the UI thread may publish bytes. Dropping a cancelled conversion
+// therefore also prevents a late result from overwriting a subsequent save.
+record SaveJob { source: Int; name: String; state: Revision; stop: Channel<Boolean>; work: Task<String> }
+mutable job: SaveJob? = null
+
+export def saving(): Boolean = job != null
+export def savingPath(): String = {
+  val current = job ?? return ""
+  current.name
+}
+
+export def requireIdleBuffer(): Unit = {
+  val current = job
+  if(current != null && current.source == uid) __fail("Save in progress. Ctrl+G to cancel")
+}
+
+export def cancelSave(): Unit = {
+  val current = job ?? return ()
+  current.stop.close()
+  job = null
+  status = "Save cancelled  " + current.name
+}
+
+export def startLargeSave(): Boolean = {
+  if(path == "") return false
+  mutable bytes = lines.size() - 1
+  mutable i = 0
+  while(i < lines.size() && bytes < 524288) {
+    bytes += lines[i].byteLength()
+    i += 1
+  }
+  if(bytes < 524288) return false
+  if(saving()) __fail("Save in progress. Ctrl+G to cancel")
+  val state = snapshot().copy(lines = lines.copy())
+  val previous = if(diskCp932) original else ""
+  val stop: Channel<Boolean> = channel()
+  val work = if(cp932) {
+    val convert = cp932Encoder(previous, () => stop.isClosed())
+    task(() => convert(serialize(state)))
+  } else task(() => serialize(state))
+  job = SaveJob { source = uid; name = path; state; stop; work }
+  true
+}
+
+export def finishSave(): String? = {
+  val current = job ?? return null
+  if(!current.work.isDone()) return null
+  job = null
+  val text = current.work.await()
+  val name = current.name
+  val i = findBuffer(name)
+  if(i < 0) __fail("Save cancelled. File closed")
+  val b = bufferAt(i)
+  if(b.uid != current.source || b.path != name) __fail("Save cancelled. File changed")
+  val s = current.state
+  checkDestination(name, true, false, b.existsOnDisk, b.original)
+  replaceFile(name, text)
+  if(i == active) {
+    saved = s.id
+    original = text
+    diskCp932 = s.cp932
+    existsOnDisk = true
+  } else buffers[i] = b.copy(saved = s.id, original = text, diskCp932 = s.cp932, existsOnDisk = true)
+  status = (if(b.state.id == s.id) "Saved  " else "Saved. Newer edits unsaved  ") + name
+  name
+}
+
 export def writeBuffer(name: String, force: Boolean, rename: Boolean): Unit = {
+  requireIdleBuffer()
   val same = name == path || findBuffer(name) == active
   val text = if(cp932) encodeCp932(fileText(), if(diskCp932) original else "") else fileText()
   // Another editor can write the file while we serialize a large buffer.

@@ -399,8 +399,12 @@ export def applyEffect(effect: PluginEffect): Unit = {
 }
 
 export def hooks(event: String, name: String): Unit = {
-  foreach(plugin in pluginHooks(event)) applyEffect(pluginEvent(context(name), plugin, event))
+  foreach(plugin in pluginHooks(event, name)) applyEffect(pluginEvent(context(name), plugin, event))
 }
+
+// Hooks may edit the document. Keep their existing synchronous transaction.
+export def deferSave(): Boolean =
+  !readOnly && pluginHooks("pre-write", path).isEmpty() && pluginHooks("post-write", path).isEmpty() && startLargeSave()
 
 export def openDocument(name: String, reload: Boolean = false, legacy: Boolean? = null): Unit = {
   val fresh = findBuffer(name) < 0 || reload
@@ -412,7 +416,8 @@ export def openDocument(name: String, reload: Boolean = false, legacy: Boolean? 
 export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
-  if(pluginHooks("pre-write").isEmpty()) writeBuffer(name, force, rename)
+  requireIdleBuffer()
+  if(pluginHooks("pre-write", name).isEmpty()) writeBuffer(name, force, rename)
   else {
     validateSave(name, force)
     withSaveRollback(() => {
@@ -439,6 +444,7 @@ def quit(force: Boolean, all: Boolean): Unit = {
     focusOther()
     return singleWindow()
   }
+  if(saving()) __fail("Save in progress. Ctrl+G to cancel")
   if(!all && dirty() && !force) __fail("Unsaved changes. Use :w or :q!")
   foreach(i in range(0, bufferCount())) {
     if(bufferDirty(i) && (all || i != active)) {

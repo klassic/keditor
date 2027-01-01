@@ -15,6 +15,42 @@ def fresh(text: String): Unit = {
 }
 
 @test
+def a_save_follows_its_buffer_across_tabs_and_preserves_new_edits(): Unit = {
+  val file = temporaryFile()
+  {
+    write(file, "before")
+    fresh("other")
+    val previous = active
+    openBuffer(file)
+    checkpoint()
+    lines = Array#new(10000, "あ".repeat(20))
+    crlf = true
+    bom = true
+    val snapshot = fileText()
+    assert(deferSave())
+    assertFails(() => execute("w!"))
+    assertFails(() => execute("bd!"))
+    assertFails(() => execute("e!"))
+    assertFails(() => execute("qa!"))
+    checkpoint()
+    lines[0] = "edited"
+    switchBuffer(previous)
+    val deadline = Time#nowMillis() + 10000L
+    while(!pollSave() && Time#nowMillis() < deadline) sleep(5)
+    assert(!saving() && !failed && line() == "other" && !dirty())
+    assert(readAll(file) == snapshot)
+    switchBuffer(findBuffer(file))
+    assert(dirty() && line() == "edited")
+    undoChange(true)
+    assert(!dirty() && fileText() == snapshot)
+    closeBuffer(false)
+  } cleanup {
+    cancelSave()
+    delete(file)
+  }
+}
+
+@test
 def selected_row_commands_share_history_and_insert_simultaneously() = {
   fresh("東京\nA\nB")
   typeKeys(":1,3cursors 2\n駅")

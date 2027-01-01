@@ -55,6 +55,7 @@ The [desk example](desk.kl) implements `:Hello`, `:Stamp`, `:SelectLine`, `:Find
 
 - `setting(doc, key, fallback)` reads one string. `selectRange(first, from, last, to, mode)` returns a selection with inclusive endpoints. Use VISUAL, V-LINE or V-BLOCK. The default is VISUAL.
 - Return `diagnostics` as a list of `PluginDiagnostic { row; col; message }`. Press Enter on a row to jump. Use `items` for a read-only list of strings, `message` for the status line or `dialog` for a GUI alert. The terminal shows dialog text on its status line.
+- Limit all automatic events to selected paths with `"hookSuffixes":[".kl",".txt"]`. Suffix matches are case-sensitive. Omit the field to receive events for every file. Manual commands still work on all paths.
 - The [desk manifest](desk.kplugin) shows how to supply completion words. The [format guide](FORMATS.md) covers syntax and file patterns. Declare a command in `commands`, map it with `keys` or set `hooks` to any of open, pre-write and post-write. For example, `"keys":{"NORMAL f10":"Stamp"}` maps F10. Use `"toolbar":["Stamp"]` for a GUI button. The GUI builds its Commands menu and toolbar at startup. Newly loaded commands work immediately from the command line.
 
 ## Distribution and updates

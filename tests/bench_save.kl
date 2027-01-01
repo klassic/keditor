@@ -1,0 +1,45 @@
+// Run once per version with the same row count, e.g. bench_save 100000.
+// Measure the GUI key path without a recovery journal or third-party plugins.
+import std.file.{temporaryDirectory, write, readAll}
+import std.dir.{deleteTree}
+import std.gui.{step, close, pressKey, focus}
+import std.time.{nowMillis}
+import desktop.{createDesktop}
+import desktop_preferences.{loadSettings}
+import document
+import keys.{failed}
+
+val tmp = temporaryDirectory("ke save ")
+{
+  val rows = args().head().toInt()
+  val name = tmp + "/原稿.txt"
+  write(name, "seed\r\n")
+  loadSettings(false, false)
+  openBuffer(name, false, true)
+  checkpoint()
+  lines = Array#new(rows, "あ".repeat(64))
+  val requested = bufferAt(active).state.id
+  val app = createDesktop()
+  {
+    focus(app.paper)
+    foreach(i in range(0, 8)) { sleep(20); step(false) }
+    val start = nowMillis()
+    pressKey(app.paper, "Ctrl+S")
+    step(false)
+    val returned = nowMillis()
+    pressKey(app.paper, "X")
+    step(false)
+    val typed = nowMillis()
+    val during = bufferAt(active).saved != requested
+    while(!failed && bufferAt(active).saved != requested && nowMillis() - start < 90000L) {
+      sleep(5)
+      step(false)
+    }
+    val end = nowMillis()
+    if(failed) __fail(status)
+    assert(bufferAt(active).saved == requested && dirty() && line() == "x" + "あ".repeat(64))
+    val bytes = readAll(name)
+    assert(bytes.byteLength() == rows * 130 && bytes.byteAt(0) == 130 && bytes.byteAt(1) == 160)
+    println("rows=#{rows} Ctrl-S=#{returned - start}ms typed=#{typed - start}ms during=#{during} observed=#{end - start}ms")
+  } cleanup close(app.win)
+} cleanup deleteTree(tmp)

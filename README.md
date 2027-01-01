@@ -63,7 +63,7 @@ View → Settings also controls wrapping, whitespace marks, indentation guides, 
 
 Choose File → Choose folder or run `:Ex directory`, then press Esc to return to the document. Use `:find mkl` to match those letters in order in relative paths. Use `:grep station` to search saved files, or `:grep [.kl] station` to filter by suffix. Searches skip hidden entries and links and stop at 5,000 matching lines. In the terminal press Enter to continue a long scan or Esc to cancel.
 
-To keep editing, press Tab while the search is running, or start with `:grep! station` or `:find! mkl`. The GUI continues automatically. In the terminal each key advances the search. Use `:results` to see progress or results, and File → Stop search or `:grepstop` to cancel. Searches read at most 64 KiB at a time. Files that change size or modification time between blocks are skipped.
+To keep editing, press Tab while the search is running, or start with `:grep! station` or `:find! mkl`. Both editors continue searching while waiting for input. Use `:results` to see progress or results, and File → Stop search or `:grepstop` to cancel. Searches read at most 64 KiB at a time. Files that change size or modification time between blocks are skipped.
 
 Press Enter on a result to jump there. Use `:results` for the list and `:back` for your original position. Use `:goto 12:4` for line 12, character 4. Drag a tab or run `:tabmove 2` to reorder it. Use `:pin` to toggle close protection and `:reopen` to reopen a closed file from disk.
 
@@ -78,6 +78,10 @@ Use `:recent` for recent files and folders. Use `:resume` to reopen files from d
 Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path. The editor sends the current .kl document and other open .kl files in the same directory to the local language server. Press Ctrl-X then Ctrl-O in Insert mode for completion. Use `:definition` to jump to a definition, `:references` for a reference list and `:Outline` for document symbols. Select a diagnostic from `:Check` and press Enter to jump to it. Use `:Format` before saving. Ctrl-N still offers word completion when the language server is unavailable.
 
 ### Saving and recovery
+
+Press Ctrl-S in either editor to save the current version. For named documents of about 512 KiB or more, you can keep typing during conversion. Later edits stay marked as unsaved. While **Saving…** is visible, press Ctrl-G or choose File → Cancel save to leave the original file untouched. Wait for completion or cancel before closing the file or starting another large save.
+
+The final disk check and replacement still run on the editor thread. Save as, Save all, Ex commands such as `:w`, scripts and files with matching save hooks use synchronous saves.
 
 File → Save all saves documents in tab order. If you cancel, earlier saves remain on disk. When quitting, each unsaved document gets a Save, Discard or Cancel prompt. A later Cancel keeps even the tabs you marked for discard open. When a file appears on disk after you started editing a new document, saving opens the same comparison as an external change. For a deleted file, choose Save as or Overwrite to recreate it at its original path.
 

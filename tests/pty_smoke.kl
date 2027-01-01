@@ -115,6 +115,12 @@ def exercise(api: Pty, driver: String, editor: String, folder: String, save: Boo
         keys("\u0003", "NORMAL")
         send("\u0013")
         waitFor("Ctrl-S save", () => readAll(file) == "日本😀\n  codes!eed\n")
+        val large = "abcdefghij".repeat(6) + "\n"
+        write(folder + "/large.txt", large.repeat(10000))
+        keys(":e ++enc=cp932 large.txt\r", "10000 lines")
+        keys("iX\u0013", "Saved  large.txt")
+        assert(readAll(folder + "/large.txt") == "X" + large.repeat(10000))
+        keys(":bp\r", "codes!eed")
         __pokeWord(window, 20L | (48L << 16))
         assertEquals(api.ioctl(slave, if(api.mac) 2148037735L else 21524L, window), 0)
         keys("\u0016", "V-BLOCK")

@@ -42,6 +42,7 @@ export record PluginManifest {
   commands: List<String>
   keys: Map<String, String>
   hooks: List<String>
+  hookSuffixes: List<String>?
   timeoutMs: Int?
   filetype: FileType?
   release: String?
@@ -116,9 +117,16 @@ export def pluginCommands(): List<String> = {
   names.toList()
 }
 
-export def pluginHooks(event: String): List<String> = {
+export def pluginHooks(event: String, path: String? = null): List<String> = {
   val names: Array<String> = Array#empty()
-  foreach(p in registry) if(contains(p.meta.hooks, event)) names.push(p.meta.name)
+  foreach(p in registry) if(contains(p.meta.hooks, event)) {
+    val suffixes = p.meta.hookSuffixes
+    if(path == null || suffixes == null) names.push(p.meta.name)
+    else foreach(suffix in suffixes) if(endsWith(path, suffix)) {
+      names.push(p.meta.name)
+      break
+    }
+  }
   names.toList()
 }
 
@@ -186,6 +194,8 @@ export def readPlugin(path: String): LoadedPlugin = {
   foreach(event in meta.hooks) {
     if(!contains(["open", "pre-write", "post-write"], event)) fail("unknown event: " + event)
   }
+  val suffixes = meta.hookSuffixes
+  if(suffixes != null && (suffixes.isEmpty() || suffixes.contains(""))) fail("expected non-empty hook suffixes")
   foreach((binding, cmd) in meta.keys) {
     val at = indexOf(binding, " ")
     if(at < 1 || at + 1 == length(binding)) fail("expected a key such as NORMAL f6")

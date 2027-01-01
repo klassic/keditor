@@ -167,6 +167,15 @@ def exercise(editor: String): Unit = {
     // Opening the file before replacement completes can block Windows saves.
     waitFor("B written")
     assertEquals(readAll(path), "日本😀\r\nabcs!eed\r\n")
+    val large = "abcdefghij".repeat(6) + "\n"
+    write("large.txt", large.repeat(10000))
+    keys(input, ":e ++enc=cp932 large.txt\r")
+    waitFor("10000 lines")
+    keys(input, "iX\u0013")
+    waitFor("Saved  large.txt")
+    assert(readAll("large.txt") == "X" + large.repeat(10000))
+    keys(input, ":bp\r")
+    waitFor("abcs!eed")
     keys(input, "A?\u001b:wq\r")
     assertEquals(waitForExit(child, 8000), 0)
     assertEquals((mode(input), mode(output)), before)

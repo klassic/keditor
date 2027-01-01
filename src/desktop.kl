@@ -19,7 +19,7 @@ import desktop_preferences
 import desktop_search.{findDialog}
 import plugins.{toolCommands, pluginCommands, pluginHas}
 import commands
-import keys.{feed, resetInput, failed, prompt}
+import keys.{feed, resetInput, failed, prompt, pollSave}
 import desktop_input.{Decision, inputString, decide, paletteChoice}
 import edit.{startInsert, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
@@ -100,6 +100,7 @@ export def redraw(app: Desktop): Unit = {
   val available = filetypeCommands()
   foreach((name, item) in app.actions) setEnabled(item, name match {
     case "grepstop" => scanning()
+    case "cancelSave" => saving()
     case "set fenc=cp932" => !cp932
     case "set fenc=utf-8" => cp932
     case "set bomb" => !cp932 && !bom
@@ -164,29 +165,37 @@ def saveOne(app: Desktop, saveAs: Boolean, ready: ((Decision) => Unit)? = null):
     case Ok(_) => ()
     case Err(message) => {
       if(contains(message, "CP932 cannot encode")) __fail(message)
-      if(!startsWith(message, "File changed on disk") && !startsWith(message, "File removed on disk"))
-        __fail(message + "  Try Save as…")
-      // An external editor may have changed the file encoding, or left a
-      // partial write. Never offer to discard either copy without a diff.
-      val choice = attempt(() => diskDiff().join("\n")) match {
-        case Ok(diff) => {
-          val choices = if(Dir#isFile(path)) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
-          decide(app.win, "File changed on disk", path, choices, diff, ready)
-        }
-        case Err(reason) => decide(app.win, "Cannot compare with disk", path, ["Save as…"], reason, ready)
-      }
-      if(choice == "Reload from disk" && Dir#isFile(path)) openDocument(path, true)
-      else if(choice == "Save as…") return saveOne(app, true, ready)
-      else if(choice == "Overwrite") saveDocument(path, true, false)
-      else return false
+      if(!diskConflict(message)) __fail(message + "  Try Save as…")
+      return resolveConflict(app, ready)
     }
   }
   !dirty()
 }
 
+def diskConflict(message: String): Boolean =
+  startsWith(message, "File changed on disk") || startsWith(message, "File removed on disk")
+
+def resolveConflict(app: Desktop, ready: ((Decision) => Unit)?): Boolean = {
+  // An external editor may have changed the file encoding, or left a
+  // partial write. Never offer to discard either copy without a diff.
+  val choice = attempt(() => diskDiff().join("\n")) match {
+    case Ok(diff) => {
+      val choices = if(Dir#isFile(path)) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
+      decide(app.win, "File changed on disk", path, choices, diff, ready)
+    }
+    case Err(reason) => decide(app.win, "Cannot compare with disk", path, ["Save as…"], reason, ready)
+  }
+  if(choice == "Reload from disk" && Dir#isFile(path)) openDocument(path, true)
+  else if(choice == "Save as…") return saveOne(app, true, ready)
+  else if(choice == "Overwrite") saveDocument(path, true, false)
+  else return false
+  !dirty()
+}
+
 def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
   resetDesktop()
-  saveOne(app, saveAs)
+  requireIdleBuffer()
+  if(saveAs || !deferSave()) saveOne(app, saveAs)
   ()
 })
 
@@ -198,6 +207,7 @@ def canClose(app: Desktop, ready: ((Decision) => Unit)? = null): Boolean = {
 }
 
 def closeTab(app: Desktop): Unit = interact(app, () => {
+  requireIdleBuffer()
   resetDesktop()
   if(pinned(active)) __fail("Use File > Pin / unpin tab before closing")
   if(canClose(app)) closeBuffer(true)
@@ -205,6 +215,7 @@ def closeTab(app: Desktop): Unit = interact(app, () => {
 
 // Postpone all discards until every prompt has been answered.
 export def visitDirty(app: Desktop, quitting: Boolean, ready: ((Decision) => Unit)? = null): Unit = {
+  if(saving()) __fail("Save in progress. Ctrl+G to cancel")
   resetDesktop()
   val previous = active
   def visit(index: Int): Unit = {
@@ -270,6 +281,7 @@ def findText(app: Desktop): Unit = interact(app, () => {
 
 def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   val key = keyName(event)
+  if(key == "ctrl-g" && saving()) return interact(app, () => cancelSave())
   if(key == "f12") return toggleMode(app)
   if(key == "ctrl-space" && inserting() && prompt == "" && panel.isEmpty()) {
     feed("ctrl-x")
@@ -320,7 +332,7 @@ val toUtf8 = "Convert to UTF-8"
 def palette(app: Desktop): Unit = {
   val basic = ["New buffer", "Open file", "Save", "Save as", "Copy", "Cut", "Paste", "Select all", "Undo", "Redo", "Find and replace", "Find file", "Search folder", "Settings", "Switch Standard / Vim"]
   val more = ["duplicate", "moveup", "movedown", "sort", "recent", "resume", "pin", "reopen", "results", "back", "vs", "sp", "only", "wincmd", "buffers", "diskdiff", "recover", "plugins", "manage", "help"]
-  val choice = paletteChoice(app.win, basic + [openJapanese, if(cp932) toUtf8 else toJapanese] + (if(scanning()) ["Stop search"] else []) + more + filetypeCommands() + pluginCommands())
+  val choice = paletteChoice(app.win, basic + [openJapanese, if(cp932) toUtf8 else toJapanese] + (if(scanning()) ["Stop search"] else []) + (if(saving()) ["Cancel save"] else []) + more + filetypeCommands() + pluginCommands())
   if(choice == "New buffer") command(app, "enew")
   else if(choice == "Open file") loadFiles(app, openFiles(app.win))
   else if(choice == openJapanese) loadFiles(app, openFiles(app.win), true)
@@ -333,6 +345,7 @@ def palette(app: Desktop): Unit = {
   else if(choice == "Find and replace") findText(app)
   else if(choice == "Search folder" || choice == "Find file") folderQuery(app, choice == "Find file")
   else if(choice == "Stop search") interact(app, () => execute("grepstop"))
+  else if(choice == "Cancel save") interact(app, () => cancelSave())
   else if(choice == "Settings") interact(app, () => preferences(app.win))
   else if(choice == "Switch Standard / Vim") toggleMode(app)
   else if(choice != "") command(app, choice)
@@ -476,7 +489,7 @@ def nativeInput(app: Desktop, ime: () => Int, apply: (String) => Unit): Unit = {
   ()
 }
 
-export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desktop = {
+export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onConflict: ((Decision) => Unit)? = null): Desktop = {
   setTheme(if(theme == "light") "light" else "dark")
   val win = window("keditor", startWidth, startHeight).padding(0).spacing(0)
   if(rememberPlacement()) rememberWindow(win, "keditor")
@@ -523,9 +536,11 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desk
   menuItem(file, "Reopen closed file", () => command(app, "reopen"), "Ctrl+Shift+T")
   menuSeparator(file)
   menuItem(file, "Save", () => saveCurrent(app, false), "Ctrl+S").icon("save")
+  app.actions.push(("cancelSave", menuItem(file, "Cancel save", () => interact(app, () => cancelSave()))))
   menuItem(file, "Save as…", () => saveCurrent(app, true), "Ctrl+Shift+S")
   menuItem(file, "Reload from disk", () => interact(app, () => {
     if(path == "") __fail("Choose a file first")
+    requireIdleBuffer()
     if(!dirty() || confirmDanger(win, "Discard edits and reload?", path, "Reload")) {
       resetDesktop()
       openDocument(path, true)
@@ -645,6 +660,14 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desk
   onClose(win, () => requestClose(app))
   every(win, 750, () => protectDrafts())
   every(win, 20, () => {
+    if(pollSave()) {
+      if(failed && diskConflict(status)) interact(app, () => {
+        resetDesktop()
+        resolveConflict(app, onConflict)
+        ()
+      })
+      else redraw(app)
+    }
     if(scanning() && (pollScan() || !searchInBackground())) redraw(app)
   })
   every(win, 75, () => {
