@@ -44,7 +44,7 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 | 選択 | マウスでドラッグ、ダブルクリックで単語、行番号をクリックして行選択 |
 | クリップボード | Ctrl-Shift-C / X / V。通常モードの Ctrl-V は Vim の矩形選択です |
 | 日本語の入力 | Ctrl-Shift-I で OS の入力欄を開き、IME で変換を確定して挿入できます。キャンバスへの直接入力は OS と入力方式に依存します |
-| 文字サイズ | Ctrl とマウスホイール、または View メニュー。Ctrl-0 で初期値 |
+| 文字サイズ | Ctrl とマウスホイール、または View メニュー。Ctrl-0 で初期値の14 pt に戻ります。英数字は等幅、日本語などの全角文字は OS の UI フォントで2セルの中央に表示します |
 | プラグイン | Plugins メニューとツールバーから、現在のファイルに対応する操作を選べます |
 
 ## 手動で展開して使う

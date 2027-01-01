@@ -44,7 +44,7 @@ Open a file with `ke notes.txt` or `gke notes.txt`. The installed editor loads t
 | Select text | Drag to select, double-click a word, or click a line number to select the line |
 | Copy, cut, and paste | Ctrl-Shift-C, Ctrl-Shift-X, and Ctrl-Shift-V. In Normal mode, Ctrl-V starts a rectangular selection |
 | Enter Japanese text | Press Ctrl-Shift-I to open a native input field. Confirm the text with your IME to insert it. Direct input on the canvas depends on the OS and input method |
-| Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets the size |
+| Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets to 14 pt. Latin text uses a fixed-pitch face. Wide characters such as Japanese use the system UI font centered in two cells |
 | Run plugins | The Plugins menu and toolbar offer actions for the current file type |
 
 ## Manual installation

@@ -18,7 +18,7 @@ import edit.{mode, inserting, visual, visualMode, tabstop, registers, operate, s
 
 export record Desktop { win: Widget; paper: Widget; face: CodeFont?; actions: Array<(String, Widget)> }
 
-mutable zoom = 12
+mutable zoom = 14
 mutable grid = gridSize(1000, 600, 11)
 mutable tabsFrom = 0
 mutable tabCount = 0
@@ -161,7 +161,7 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
 }
 
 def resizeText(app: Desktop, delta: Int): Unit = {
-  zoom = if(delta == 0) 12 else clamp(zoom + delta, 9, 22)
+  zoom = if(delta == 0) 14 else clamp(zoom + delta, 9, 22)
   redraw(app)
 }
 

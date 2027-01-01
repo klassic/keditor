@@ -1,0 +1,23 @@
+// Wide glyphs must use a Japanese-capable face, even when Latin is a
+// single fixed-pitch run. The next character still starts on the grid.
+import std.gui.{window, canvas, show, close}
+import desktop_grid.{CodeFont, paintFrame, gridSize, columnAt, originX}
+import screen.{Frame}
+import std.test.{assertEquals}
+
+val win = window("Font routing", 400, 180)
+val paper = canvas(win, 360, 120)
+show(win)
+{
+  val latin: Array<String> = Array#empty()
+  val face = CodeFont {
+    measure = (s, size, bold) => length(s) * 10
+    draw = (widget, x, y, s, size, color, bold) => latin.push("#{x - originX} " + s)
+  }
+  val grid = gridSize(360, 120, 13, face)
+  paintFrame(paper, grid, Frame { text = "\u001b[1;1HA駅B"; top = 0; left = 0 }, false, face)
+  assertEquals(latin.toList(), ["0 A", "30 B"])
+  assertEquals(columnAt("A駅e\u0301\t🚃Z", 2, 4), 1)
+  assertEquals(columnAt("A駅e\u0301\t🚃Z", 9, 4), 5)
+  assertEquals(columnAt("A駅e\u0301\t🚃Z", 10, 4), 6)
+} cleanup close(win)

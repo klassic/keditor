@@ -156,7 +156,7 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
       val width = if(ascii) 1 else displayWidth(ch)
       if(ch == "│") fillRect(canvas, x + dx / 2, y, 1, dy, shade("243"))
       else if(ch != " ") {
-        if(face != null) {
+        if(face != null && width == 1) {
           val draw = face.draw
           draw(canvas, x, y + 2, ch, grid.font, fg, bold)
         }
