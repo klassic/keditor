@@ -11,6 +11,7 @@ import preview.{highlights}
 import std.result.{attempt}
 import edit
 import commands
+import klassic_tools.{toolRunning, stopTool}
 import keys
 
 export mutable preferVim: Boolean = false
@@ -29,6 +30,7 @@ export def editorFrame(width: Int, height: Int, idle: String = ""): Frame = {
   val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
     else if(panelTitle == "Previewing") "Tab  edit while preparing    Esc  cancel"
     else if(panelTitle == "Installed") "Enter  inspect    e  enable    d  disable    r  reload    x  unregister"
+    else if(outputOpen()) if(toolRunning()) "Ctrl-G  stop    q  edit while running    :Output  reopen" else "Enter  jump to source    q  close    :Output  reopen"
     else if(resultsOpen()) "Enter  jump    :results  return to list    :back  original position"
     else if(panelTitle == "Searching") "Enter  continue    Tab  edit while searching    Esc  cancel"
     else if(panelTitle == "Buffers") "Enter  switch    q  close"
@@ -48,7 +50,7 @@ export def editorFrame(width: Int, height: Int, idle: String = ""): Frame = {
     query = if(!overlay && highlight && !hideMatches) query else ""
     preview = if(overlay) null else highlights
     format = if(overlay) "" else formatLabel(bufferAt(active).state)
-    wrap = wrap && !overlay; whitespace = whitespace && !overlay; guides = guides && !overlay
+    wrap = if(overlay) outputOpen() else wrap; whitespace = whitespace && !overlay; guides = guides && !overlay
     mapping = screenRows; brackets
     cursors = if(!overlay && inserting() && !carets.isEmpty()) carets else null
     foldStart = if(!overlay && folded()) foldStart else -1; foldEnd
@@ -119,7 +121,7 @@ export def startEditor(command: String, interactive: () => Unit, timed: Boolean 
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
-      println("keditor 0.3.0")
+      println("keditor 0.4.0")
       return ()
     } else if(arg == "--headless") batch = true
     else if(arg == "--clean") { config = ""; bundled = false; rememberDesktop = false }
@@ -176,7 +178,7 @@ export def startEditor(command: String, interactive: () => Unit, timed: Boolean 
       case Ok(_) => protectDrafts(false)
       case Err(message) => status = "Recovery unavailable. Save a copy. " + message
     }
-    interactive()
+    { interactive() } cleanup stopTool()
     if(!running) { finishRecovery(); saveHistory() }
   }
 }

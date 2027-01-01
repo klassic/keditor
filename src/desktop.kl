@@ -20,6 +20,7 @@ import desktop_search.{findDialog}
 import plugins.{toolCommands, pluginCommands, pluginHas, hasPluginCommands}
 import workshop.{currentProject}
 import commands
+import klassic_tools.{toolRunning, toolRows}
 import keys.{feed, resetInput, failed, prompt, pollOpen, pollSave, interactiveFiles}
 import desktop_input.{DesktopCommand, description, Decision, PaletteDialog, inputString, decide, paletteChoice}
 import edit.{lastSelectedRow, startInsert, anchorRow, anchorCol, selectTo, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
@@ -32,6 +33,10 @@ def anyDirty(): Boolean = {
 def availableAction(action: DesktopCommand, current: Buffer, available: List<String>): Boolean = {
   if(action.language) return available.contains(action.id) || pluginHas(action.id)
   action.id match {
+    case "Run" | "Test" | "Test ." => endsWith(current.path, ".kl") && !toolRunning() && !saving()
+    case "Kdoc" => !toolRunning()
+    case "Output" => !toolRows.isEmpty()
+    case "Stop" => toolRunning()
     case "buildCurrentPlugin" => currentProject(current.path) != "" && !savingCurrent()
     case "pluginsample" => endsWith(current.path, "main.kl") && currentProject(current.path) != ""
     case "pluginsource" => endsWith(current.path, "sample.txt") && currentProject(current.path) != ""
@@ -201,7 +206,7 @@ def interact(app: Desktop, work: () => Unit): Unit = {
 def command(app: Desktop, cmd: String): Unit = interact(app, () => {
   val range = visual() && (["duplicate", "moveup", "movedown", "cursors", "fold", "sort", ">", "<"].contains(cmd) || pluginHas(cmd) || filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment"))
   if(!range) resetDesktop()
-  execute(if(range) "'<,'>" + cmd else cmd, insertCaret = standard)
+  execute(if(range) "'<,'>" + cmd else cmd, interactive = klassicCommand(cmd), insertCaret = standard)
   if(range && !pluginSelected && cmd != "cursors") resetInput()
 })
 
@@ -514,7 +519,7 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
   val cx = (event.x - originX) / grid.stepX
   val cy = (event.y - originY) / grid.stepY
   if(!panel.isEmpty()) {
-    panelRow = clamp(panelTop + cy, 0, panel.size() - 1)
+    panelRow = if(cy >= 0 && cy < screenRows.size()) screenRows[cy].row else clamp(panelTop + cy, 0, panel.size() - 1)
     if(event.clicks >= 2) feed("enter")
     return redraw(app)
   }
@@ -601,6 +606,7 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   val file = menu(win, "File")
   val editing = menu(win, "Edit")
   val view = menu(win, "View")
+  val klassic = menu(win, "Klassic")
   val plugins = menu(win, "Plugins")
   val help = menu(win, "Help")
   // A toolbar sized to all its buttons can prevent the window from
@@ -721,6 +727,13 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   add(view, "zoomReset", "Reset zoom", () => resizeText(app, 0), "Ctrl+0")
   add(view, "set theme=light", "Light theme", () => command(app, "set theme=light"))
   add(view, "set theme=dark", "Dark theme", () => command(app, "set theme=dark"))
+  add(klassic, "Run", "Run Klassic file", () => command(app, "Run"), "F10")
+  add(klassic, "Test", "Test Klassic file", () => command(app, "Test"), "F11")
+  add(klassic, "Test .", "Test folder", () => command(app, "Test ."))
+  menuSeparator(klassic)
+  add(klassic, "Kdoc", "Look up symbol under cursor", () => command(app, "Kdoc"))
+  add(klassic, "Output", "Show last output", () => command(app, "Output"))
+  add(klassic, "Stop", "Stop Klassic job", () => command(app, "Stop"))
   def projectCommand(op: String, name: String): Unit = {
     if(name == "") return ()
     interact(app, () => {
@@ -823,6 +836,7 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
     if(opening() && composing(app.area)) stayOnDocument()
     if(pollOpen()) redraw(app)
     if(pollPreview()) redraw(app)
+    if(pollTool()) redraw(app)
     val before = status
     pollDrafts()
     if(status != before) redraw(app)

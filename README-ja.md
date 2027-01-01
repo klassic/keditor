@@ -103,6 +103,24 @@ View → File tree で左のツリーを開閉します。フォルダ名をク�
 
 公式配布版の `klassic` を PATH に追加するか、環境変数 `KLASSIC` に絶対パスを設定します。編集中の .kl ファイルと、同じフォルダで開いている他の .kl ファイルをローカルの言語サーバーに渡します。挿入中の Ctrl-X、Ctrl-O で補完、`:definition` で定義へ移動、`:references` で参照一覧、`:Outline` でシンボル一覧を表示します。`:Check` の診断を選び Enter で移動し、修正後は `:Format` で整形してから保存できます。言語サーバーが使えないときも Ctrl-N で単語を補完できます。
 
+#### 書いたコードを実行して、エラーを直す
+
+`ke` または `gke` で `hello.kl` を開きます。`i` を押して `println("こんにちは")` と入力し、Esc を押して `:w` で保存します。**F10** を押すと「こんにちは」と終了コードが表示されます。`q` で編集に戻り、今度は `println(missing)` に書き換えて保存し、もう一度 F10 を押してみてください。エラーの行で Enter を押すと、カーソルが `missing` に移ります。修正して保存したら、F10 で結果を確かめられます。
+
+| 操作 | コマンド | キー |
+| --- | --- | --- |
+| 保存したファイルをビルドして実行 | `:Run` | F10 |
+| このファイルの `@test` を実行 | `:Test` | F11 |
+| このファイルがあるフォルダのテストを実行 | `:Test .` | |
+| 標準ライブラリを検索 | `:Kdoc println`。引数を省くとカーソル下の語を検索 | Vim のノーマルモードで K |
+| 出力を閉じて編集を続ける | 出力画面で `q` または Esc | |
+| 直前の出力をもう一度開く | `:Output` | |
+| 実行を停止 | `:Stop` | Ctrl-G |
+
+`gke` では **Klassic** メニューからも操作できます。出力画面で j/k を使い、同じフォルダのファイルを指すコンパイルエラーやテストの失敗箇所を選びます。Enter で該当箇所へ移動し、`:back` で元の位置に戻れます。
+
+**実行とテストには自分の権限が使われます。** 信頼できるコードだけを実行してください。同じフォルダで開いている `.kl` は先に保存します。`:wa` は変更した全バッファを保存します。作業フォルダは実行対象のファイルがある場所です。標準入力は閉じ、標準出力と標準エラーを合わせてプロセスごとに最大 64 KiB 表示します。配布版では実行中も編集できます。起動時のコマンド、マクロ、ヘッドレス実行、`klassic build` で作る簡易端末版では、完了まで最長 2 分待ちます。
+
 ### 大きなファイルを開く間も編集する
 
 512 KiB 以上のファイルを1つ開くと、読み込み中は **Opening…** と表示します。待っていれば新しい文書に切り替わります。元の原稿で入力や移動を続けると、そちらにフォーカスを残し、読み終えた文書を別のタブに追加します。起動直後に入力すると、入力した内容は無題の原稿に残ります。Ctrl-G または File → Cancel open で中止できます。読み込み中にファイルの変更を検出した場合は、内容を確認して開き直してください。
@@ -296,7 +314,7 @@ klassic build.kl
 ./build/gke --config examples/ke.conf plugins/json/example.json
 ```
 
-v0.3.0 の配布版は [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0) でビルドしています。macOS では [等幅フォントの取得処理](https://github.com/klassic/klassic/pull/975) が Menlo を探し、見つからなければユーザーの固定幅フォント、システムフォントの順に試します。配布版と同じく `--require-mono` を指定すると、`std.gui.drawMonoText` と `monoTextWidth` が揃っていない環境ではビルドを中止します。
+v0.4.0 の配布版は [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0) でビルドしています。macOS では [等幅フォントの取得処理](https://github.com/klassic/klassic/pull/975) が Menlo を探し、見つからなければユーザーの固定幅フォント、システムフォントの順に試します。配布版と同じく `--require-mono` を指定すると、`std.gui.drawMonoText` と `monoTextWidth` が揃っていない環境ではビルドを中止します。
 
 ### テストと配布ファイルの作成
 
@@ -322,6 +340,7 @@ klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 | [desktop.kl](src/desktop.kl) と [desktop_grid.kl](src/desktop_grid.kl) | GUI のメニュー、タブ、マウス操作、文字の描画 |
 | [keys.kl](src/keys.kl) | モード、回数指定、演算子、マクロ、ドットリピート |
 | [completion.kl](src/completion.kl) と [omni.kl](src/omni.kl) | 単語候補、Klassic の言語サーバーとの通信、型を使った補完 |
+| [klassic_tools.kl](src/klassic_tools.kl) | Klassic の実行とテスト、標準ライブラリの検索、出力とエラー位置の取得 |
 | [edit.kl](src/edit.kl) と [motion.kl](src/motion.kl) | 文字・行・矩形の編集、移動とテキストオブジェクト |
 | [document.kl](src/document.kl) | バッファごとの変更履歴、保存済み世代の判定、読み書き |
 | [commands.kl](src/commands.kl) と [substitute.kl](src/substitute.kl) | Ex コマンド、行範囲、正規表現置換 |

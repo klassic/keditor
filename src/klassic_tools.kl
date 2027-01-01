@@ -1,0 +1,185 @@
+module klassic_tools
+
+import document.{path, lines, here, bufferAt, bufferCount, bufferDirty, bufferPath, identityPath, readText, saving}
+import motion.{wordAt}
+import omni.{compiler}
+import workspace.{Hit}
+import std.concurrent.{task, Task, channel, Channel}
+import std.process.{startProcess, ChildProcess}
+import std.file.{temporaryDirectory}
+import std.dir.{deleteTree}
+import std.path.{basename, dirname}
+import std.result.{attempt}
+import std.regex.{regex}
+import std.bytes.{bytesOf, textOf, firstInvalid, slice}
+
+record Job {
+  child: ChildProcess
+  chunks: Channel<String>
+  reader: Task<Unit>
+  folder: String
+  temp: String
+  binary: String
+  building: Boolean
+}
+
+mutable current: Job? = null
+mutable title = ""
+mutable sourceFolder = ""
+mutable output = ""
+export mutable toolTitle: String = ""
+export mutable toolRows: Array<String> = Array#empty()
+export mutable toolSelection: Int = 0
+
+export def toolRunning(): Boolean = current != null
+
+// Drain even after reaching the display limit, or a full pipe can stall
+// the child. A read may divide a UTF-8 character between two chunks.
+def drain(child: ChildProcess, chunks: Channel<String>): Unit = {
+  mutable remaining = 65536
+  while(true) {
+    val part = child.readSome()
+    if(part == "") break
+    if(remaining > 0) {
+      if(part.byteLength() <= remaining) chunks.send(part)
+      else chunks.send(rawPrefix(part, remaining))
+    }
+    if(remaining >= 0) {
+      remaining -= part.byteLength()
+      if(remaining < 0) chunks.send("\n[output truncated]")
+    }
+  }
+}
+
+def rawPrefix(part: String, count: Int): String = {
+  val bytes = slice(bytesOf(part), 0, count)
+  val invalid = firstInvalid(bytes)
+  textOf(if(invalid < 0) bytes else slice(bytes, 0, invalid))
+}
+
+def spawn(program: String, args: List<String>, folder: String, temp: String, binary: String, building: Boolean): Job = {
+  val child = startProcess(program, args, directory = folder, joinErrors = true)
+  child.closeInput()
+  val chunks: Channel<String> = channel()
+  Job { child; chunks; reader = task(() => drain(child, chunks)); folder; temp; binary; building }
+}
+
+def requireSaved(folder: String): Unit = {
+  if(!endsWith(path, ".kl")) __fail("Open a Klassic file or use :w name.kl")
+  if(saving()) __fail("Wait for the save to finish")
+  val dir = identityPath(folder)
+  foreach(i in range(0, bufferCount())) {
+    val name = bufferPath(i)
+    if(!endsWith(name, ".kl") || identityPath(dirname(name)) != dir) continue
+    val doc = bufferAt(i)
+    if(bufferDirty(i) || !doc.existsOnDisk) __fail("Save first with :w or :wa  " + name)
+    if(doc.diskCp932) __fail("Klassic needs UTF-8  " + name)
+    if(readText(name) != doc.original) __fail("File changed on disk. Review with :diskdiff  " + name)
+  }
+}
+
+export def startTool(op: String, arg: String): Unit = {
+  if(toolRunning()) __fail("Klassic is busy. Use :Output or :Stop")
+  val doc = op == "Kdoc"
+  if(!doc && arg != "" && !(op == "Test" && arg == ".")) __fail("Use :Run, :Test or :Test .")
+  val term = if(doc && arg == "") wordAt(lines, here()) else arg
+  if(doc && (term == "" || startsWith(term, "-"))) __fail("Use :Kdoc name")
+  val folder = if(doc || dirname(path) == "") "." else dirname(path)
+  if(!doc) requireSaved(folder)
+  val program = compiler()
+  val source = "./" + basename(path)
+  val build = op == "Run"
+  val temp = if(build) temporaryDirectory("ke-run-") else ""
+  val binary = temp + (if(hasEnv("OS") && getEnv("OS") == "Windows_NT") "/run.exe" else "/run")
+  val args = if(doc) ["doc", "--search", term] else if(build) ["build", source, "-o", binary]
+  else ["test", if(arg == ".") "." else source]
+  current = attempt(() => spawn(program, args, folder, temp, binary, build)) match {
+    case Ok(job) => job
+    case Err(reason) => {
+      if(temp != "") deleteTree(temp)
+      __fail(reason)
+    }
+  }
+  sourceFolder = if(doc) "" else folder
+  title = op + "  " + (if(doc) term else if(arg == ".") folder else basename(path))
+  toolTitle = title + (if(build) "  building" else "  running")
+  output = ""
+  toolRows = Array#fromList(["…"])
+  toolSelection = 0
+}
+
+// Never interpret arbitrary program output as a path to open. Recognise
+// only direct .kl neighbours in compiler errors and test stack frames.
+val location = regex("^([^/\\\\:]+[.]kl):([0-9]+):([0-9]+)")
+export def toolHit(index: Int): Hit? = {
+  if(sourceFolder == "" || index < 0 || index >= toolRows.size() || !contains(toolRows[index], ".kl:")) return null
+  val label = toolRows[index]
+  val text = trimLeft(label).withoutPrefix("at ").withoutPrefix("./")
+  location.find(text) match {
+    case None => null
+    case Some(m) => {
+      val name = sourceFolder + "/" + m.group(1).getOrElse("")
+      if(!Dir#isFile(name)) return null
+      Hit { file = name; row = m.group(2).getOrElse("").toIntOr(1) - 1; col = m.group(3).getOrElse("").toIntOr(1) - 1; label }
+    }
+  }
+}
+
+def collect(job: Job): Boolean = {
+  if(job.chunks.size() == 0) return false
+  val parts = Array#fromList([output])
+  while(job.chunks.size() > 0) parts.push(job.chunks.receive().getOrElse(""))
+  output = parts.join("")
+  val bytes = bytesOf(output)
+  val invalid = firstInvalid(bytes)
+  val safe = if(invalid < 0) output else textOf(slice(bytes, 0, invalid)) + "…"
+  toolRows = Array#fromList(split(replaceAll(safe, "\r\n", "\n").withoutSuffix("\n"), "\n"))
+  if(toolRows.isEmpty()) toolRows.push("")
+  true
+}
+
+def finish(job: Job, result: String): Unit = {
+  current = null
+  toolTitle = title + "  " + result
+  if(output == "") toolRows = Array#fromList(["[" + result + "]"])
+  if(job.temp != "") deleteTree(job.temp)
+}
+
+export def stopTool(): Unit = {
+  val job = current ?? return ()
+  if(job.child.isRunning()) job.child.kill()
+  job.child.wait()
+  finish(job, "stopped")
+}
+
+def advance(job: Job): Boolean = {
+  if(!job.reader.isDone()) return collect(job)
+  job.reader.await()
+  val changed = collect(job)
+  if(job.child.isRunning()) return changed
+  val code = job.child.wait()
+  if(job.building && code == 0) {
+    current = spawn(job.binary, [], job.folder, job.temp, job.binary, false)
+    toolTitle = title + "  running"
+    sourceFolder = ""
+  } else {
+    finish(job, "exit #{code}")
+    if(code != 0 && sourceFolder != "") {
+      foreach(i in range(0, toolRows.size())) if(!contains(toolRows[i], ": warning:") && toolHit(i) != null) { toolSelection = i; break }
+    }
+  }
+  true
+}
+
+export def advanceTool(): Boolean = {
+  val job = current ?? return false
+  attempt(() => advance(job)) match {
+    case Ok(changed) => changed
+    case Err(reason) => {
+      stopTool()
+      toolTitle = title + "  failed"
+      toolRows = Array#fromList([reason])
+      true
+    }
+  }
+}

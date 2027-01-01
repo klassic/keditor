@@ -103,6 +103,24 @@ The editor records paths and view settings in `~/.keditor/session.json` on exit.
 
 Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path. The editor sends the current .kl document and other open .kl files in the same directory to the local language server. Press Ctrl-X then Ctrl-O in Insert mode for completion. Use `:definition` to jump to a definition, `:references` for a reference list and `:Outline` for document symbols. Select a diagnostic from `:Check` and press Enter to jump to it. Use `:Format` before saving. Ctrl-N still offers word completion when the language server is unavailable.
 
+#### Run a file and fix an error
+
+Open `hello.kl` in `ke` or `gke`. Press `i`, type `println("Hello")`, press Esc and save with `:w`. Press **F10** to see `Hello` and the exit code. Press `q` to return to the code. Try changing the line to `println(missing)`, saving and pressing F10 again. Press Enter on the error to land on `missing`. Fix it, save and run again.
+
+| Action | Command | Shortcut |
+| --- | --- | --- |
+| Build and run the saved file | `:Run` | F10 |
+| Run the file’s `@test` functions | `:Test` | F11 |
+| Run tests in the file’s directory | `:Test .` | |
+| Search the standard library | `:Kdoc println` or `:Kdoc` for the word under the cursor | K in Vim Normal mode |
+| Hide output and keep editing | `q` or Esc in the panel | |
+| Reopen the last output | `:Output` | |
+| Stop the active command | `:Stop` | Ctrl-G |
+
+These actions are also in the **Klassic** menu in `gke`. In the output panel, use j/k to select a compiler message or test stack frame for a file in the same directory. Press Enter to jump there and `:back` to return.
+
+**Run and Test execute local code with your permissions.** Only use them on trusted files. Save open `.kl` files in the same directory first (`:wa` saves all changed buffers). The program runs in the file’s directory with standard input closed. The panel shows up to 64 KiB of combined output per process. The packaged editors can keep editing during a run. Startup commands, macros, headless mode and the portable `klassic build` terminal wait up to two minutes.
+
 ### Keep editing while a large file opens
 
 When you open one file of 512 KiB or more, **Opening…** appears. Wait to switch to the new file automatically. If you type or move around in your current draft, it keeps focus and the incoming file opens in a separate tab. Typing during startup leaves your text in an untitled draft. Press Ctrl-G or choose File → Cancel open to stop. If the editor detects a change on disk during loading, check the file and open it again.
@@ -305,7 +323,7 @@ klassic build.kl
 
 If `klassic` isn't on your `PATH`, set `KLASSIC` to its absolute path and use the same executable to run the build script. For example, run `"$KLASSIC" build.kl` in a shell or `& $env:KLASSIC build.kl` in PowerShell.
 
-The v0.3.0 binaries were built with [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0). On macOS, the [font lookup](https://github.com/klassic/klassic/pull/975) tries Menlo, then the user's fixed-pitch font, then the system font. To enforce the same font requirements as the release build, pass `--require-mono`. The build stops if either `std.gui.drawMonoText` or `monoTextWidth` is missing.
+The v0.4.0 binaries were built with [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0). On macOS, the [font lookup](https://github.com/klassic/klassic/pull/975) tries Menlo, then the user's fixed-pitch font, then the system font. To enforce the same font requirements as the release build, pass `--require-mono`. The build stops if either `std.gui.drawMonoText` or `monoTextWidth` is missing.
 
 ### Tests and packaging
 
@@ -333,6 +351,7 @@ The last example prints `Goodbye world`. With `--headless`, the editor writes th
 | [desktop.kl](src/desktop.kl) and [desktop_grid.kl](src/desktop_grid.kl) | Desktop menus, tabs, mouse input, and text rendering |
 | [keys.kl](src/keys.kl) | Modes, counts, operators, macros, and repeating changes with `.` |
 | [completion.kl](src/completion.kl) and [omni.kl](src/omni.kl) | Word suggestions, communication with the Klassic language server, and type-aware completion |
+| [klassic_tools.kl](src/klassic_tools.kl) | Run and test files, look up symbols, and collect output and diagnostic locations |
 | [edit.kl](src/edit.kl) and [motion.kl](src/motion.kl) | Character, line, and block edits, cursor motions, and text objects |
 | [document.kl](src/document.kl) | Per-buffer undo history, tracking unsaved changes, and file I/O |
 | [commands.kl](src/commands.kl) and [substitute.kl](src/substitute.kl) | Ex commands, line ranges, and regular expression substitutions |
