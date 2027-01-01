@@ -6,7 +6,7 @@ Use a development build of keditor and [official Klassic](https://github.com/kla
 
 ## Number selected lines in Standard mode
 
-If the `gke` title shows Standard, use the Plugins menu to number just the first two lines of a sample file.
+Open `gke`. If the title bar says Vim, press F12 to switch to Standard. Use the Plugins menu to number just the first two lines of a sample file.
 
 1. Choose **Plugins → New plugin…** and enter `NumberLines`. The generated `main.kl` already contains the numbering code.
 2. Choose **Plugins → Build current plugin**. When the status line says `Loaded NumberLines`, choose **Plugins → Open plugin sample**.

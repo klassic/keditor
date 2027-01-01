@@ -5,6 +5,10 @@
 
 **keditor** is a text editor with Vim keybindings, written in Klassic. Run `ke` in a terminal or `gke` in a desktop window. Both share the same editing commands, completion, split panes, file browser, and plugins. The build and packaging tools are written in Klassic too.
 
+> **Both `ke` and `gke` start in Vim Normal mode by default.** Press `i` to type and Esc to return to Normal mode.
+>
+> Prefer to type right away? In the development build of `gke`, press **F12** or choose **View → Switch Standard / Vim**. The title bar shows the current mode. Press F12 again to switch back.
+
 ![Lines of Klassic code containing Japanese text selected in Windows Terminal](docs/visual.png)
 
 ## Installation
@@ -35,7 +39,9 @@ Open a file with `ke notes.txt` or `gke notes.txt`. The installed editor loads t
 
 ![The gke desktop editor suggesting completions for pri in a Klassic file](docs/gke.png)
 
-In the development build, start typing as soon as `gke` opens. Use Ctrl-A to select all, Ctrl-C to copy, Esc to clear the selection, End to go to the end of the line and Ctrl-V to paste. Ctrl-Z undoes the paste. Save with Ctrl-S and reopen with File → Reload from disk. Press F12 to switch between Standard and Vim. Explicit configuration files and startup commands prefer Vim. In Standard mode use Ctrl-P to enter a command.
+`gke` remembers your choice of Vim or Standard. If the title says **Standard** and `hjkl` types letters, press **F12** to return to Vim. `--clean` starts in Vim without reading or saving preferences. A configuration file or startup commands also start `gke` in Vim.
+
+In Standard mode, use Ctrl-A to select all, Ctrl-C to copy, Esc to clear the selection, End to go to the end of the line and Ctrl-V to paste. Ctrl-Z undoes the paste. Save with Ctrl-S and reopen with File → Reload from disk. Use Ctrl-P to enter a command.
 
 In Standard mode, drag or hold Shift and use the arrow keys to select text. Reverse direction to shrink the selection. Press Left or Right without Shift to go to the start or end. From the end of a line, Shift-Right selects just the line break. In both editors, Insert mode treats a letter with a combining accent or an emoji such as 👩‍💻 as one unit for Left, Right, Backspace and Delete.
 

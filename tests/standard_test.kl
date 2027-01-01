@@ -52,6 +52,15 @@ val tmp = temporaryDirectory("ke standard ")
 
     step(false)
 
+    // Both editors start in Vim Normal mode. Moving on an empty line
+    // must not insert a literal h, j, k or l.
+    assert(!standard && mode == "NORMAL")
+    foreach(key in ["H", "J", "K", "L"]) send(key)
+    assertEquals(line(), "")
+    assert(!dirty())
+    send("F12")
+    assert(standard && mode == "INSERT")
+
     def checkHint(): Unit = {
       foreach(cols in range(12, 110)) {
         val hint = typingHint(cols)

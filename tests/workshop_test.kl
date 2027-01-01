@@ -8,7 +8,7 @@ import std.time.{nowMillis}
 import std.test.{assertEquals, assertFails}
 import commands.{execute}
 import desktop.{createDesktop, palette}
-import desktop_preferences.{loadSettings}
+import desktop_preferences.{loadSettings, standard}
 import session.{sendKeys}
 import document
 import keys.{failed, prompt}
@@ -39,10 +39,18 @@ def exercise(root: String): Unit = {
   val cli = Process#run("build/ke" + suffix, ["--clean", "--headless", "-c", "pluginuse NumberLines", "--keys", "ia<CR>b<Esc>ggVj:NumberLines<CR>"])
   assertEquals(cli.stdout, "1) a\n2) b\n")
   sendKeys("ugg")
-  loadSettings(false, false)
+  loadSettings(false, true)
+  assert(!standard)
   val app = createDesktop()
   {
     step(false)
+    pressKey(app.paper, "F12")
+    step(false)
+    assert(standard)
+    loadSettings(false, false)
+    assert(!standard)
+    loadSettings(false, true)
+    assert(standard)
     // Extend to the next line's first insertion point, then repeat backwards.
     foreach(key in ["Shift+Down", "Shift+Up"]) {
       pressKey(app.paper, key)

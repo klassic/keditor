@@ -7,8 +7,12 @@ keditor                                                 QUICK HELP
 
       j/k  scroll    Ctrl-D/U  half page    gg/G  ends    q  close
 
+VIM NORMAL MODE (default in ke and gke)
+  i                  Start typing. Esc returns to Normal mode.
+  F12 in gke         Switch between Vim and Standard editing
+
 GKE STANDARD EDITING
-  Type to edit       F12 switches between Standard and Vim
+  Type to edit       Press F12 to return to Vim
   Ctrl-O  Ctrl-S     Open and save. File > Reload from disk reads it back
   Shift + arrows     Select text. Ctrl-A selects all. Esc clears selection
   Ctrl-C  Ctrl-X     Copy or cut the selection

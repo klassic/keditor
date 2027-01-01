@@ -36,7 +36,8 @@ mutable settingsFile = ""
 export def rememberPlacement(): Boolean = settingsFile != "" && !hasEnv("KE_STATE_HOME")
 
 export def loadSettings(vim: Boolean, remember: Boolean): Unit = {
-  standard = !vim
+  // Match ke on first launch. Only a saved preference opts into Standard.
+  standard = false
   val root = stateHome()
   settingsFile = if(remember && root != "") root + "/desktop.json" else ""
   if(settingsFile == "" || !Dir#isFile(settingsFile)) return ()

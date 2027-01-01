@@ -6,7 +6,7 @@ keditor の開発版と [Klassic 公式配布版](https://github.com/klassic/kla
 
 ## 標準編集で選んだ行に連番を付ける
 
-`gke` のタイトルに Standard と表示されていれば、Plugins メニューから作成と実行ができます。サンプルの先頭2行だけに番号を付けてみましょう。
+`gke` を開き、タイトルバーに Vim と表示されていたら F12 で標準編集（Standard）に切り替えます。サンプルの先頭2行だけに番号を付けてみましょう。
 
 1. **Plugins → New plugin…** を選び、`NumberLines` と入力します。生成された `main.kl` には連番を付けるコードが入っています。
 2. **Plugins → Build current plugin** を選びます。画面下に `Loaded NumberLines` と出たら、**Plugins → Open plugin sample** を選びます。

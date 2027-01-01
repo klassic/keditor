@@ -14,6 +14,8 @@ loadSettings(false, false)
 val app = createDesktop()
 {
   step(false)
+  pressKey(app.paper, "F12")
+  step(false)
   lines = Array#new(24000, "旅の途中で小さな駅に降りた。")
   lines[23999] = "東京駅 大阪駅"
   findDialog(app.win, () => (), (ui) => {

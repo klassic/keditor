@@ -5,6 +5,10 @@
 
 **keditor** は Vim キーバインドで使える Klassic 製のテキストエディタです。端末版は `ke`、GUI 版は `gke` で起動します。編集、補完、画面分割、ファイル管理、プラグインを両方で共有しています。一括ビルドと配布アーカイブの作成も Klassic で実装しています。
 
+> **端末版 `ke` も GUI 版 `gke` も、初期設定では Vim の通常モードで起動します。** `i` で入力を始め、Esc で通常モードに戻ります。
+>
+> すぐに文字を入力したい場合は、開発版の `gke` で **F12** を押すか、**View → Switch Standard / Vim** を選んで標準編集に切り替えます。タイトルバーに現在のモードが表示されます。もう一度 F12 を押すと Vim に戻れます。
+
 ![Windows Terminal で日本語を含む Klassic のコードを行選択している画面](docs/visual.png)
 
 ## インストール
@@ -35,7 +39,9 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 ![gke で Klassic のコードを開き、入力した pri に対する候補を表示](docs/gke.png)
 
-開発版の `gke` は初回起動時から本文に入力できます。Ctrl-A で全選択、Ctrl-C でコピー、Esc で選択解除、End で行末に移動し、Ctrl-V で貼り付けます。Ctrl-Z で取り消し、Ctrl-S で保存、File → Reload from disk で再読み込みできます。F12 で Vim と標準編集を切り替えます。明示的な設定ファイルや起動時コマンドを使う場合は Vim 優先です。標準編集では Ctrl-P からコマンドを入力できます。
+開発版の `gke` は前回選んだモードを記憶します。`hjkl` が文字として入力され、タイトルバーに **Standard** と表示されている場合は、**F12** で Vim に戻れます。`--clean` では設定を読み書きせず、Vim で起動します。設定ファイルや起動時コマンドを指定した場合も Vim で起動します。
+
+標準編集では Ctrl-A で全選択、Ctrl-C でコピー、Esc で選択解除、End で行末に移動し、Ctrl-V で貼り付けます。Ctrl-Z で取り消し、Ctrl-S で保存、File → Reload from disk で再読み込みできます。Ctrl-P からコマンドを入力できます。
 
 標準編集では、ドラッグするか、Shift を押しながら矢印キーを押すと範囲を選べます。逆方向に戻すと選択範囲が縮みます。Shift を離して ← を押すと選択の先頭に、→ を押すと末尾に移ります。行末で Shift＋→ を押すと改行だけを選べます。`ke` と `gke` の挿入モードでは、結合文字を含む「が」や「👩‍💻」も、左右の移動と Backspace・Delete でひとまとまりとして扱います。
 
