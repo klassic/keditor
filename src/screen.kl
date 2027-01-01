@@ -51,7 +51,7 @@ export record View {
 
 export record Segment { row: Int; left: Int; width: Int }
 
-export record Frame { text: String; top: Int; left: Int }
+export record Frame { text: String; top: Int; left: Int; cursorCells: Int = 1 }
 
 val csi = "\u001b["
 val reset = csi + "0m"
@@ -337,7 +337,7 @@ def prefix(line: String, right: Int): String = {
   line
 }
 
-def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String, state: Int, partner: Pos?): String = {
+def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String, state: Int, partner: Pos?): (String, Int) = {
   val right = left + width
   val large = v.lines[row].byteLength() > 65536
   val offset = if(large && left > 512) seekDisplay(v.lines[row], max(0, left - v.query.byteLength() - 1), max(1, v.tabstop), true)
@@ -348,7 +348,7 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
     while(end < raw.byteLength() && (raw.byteAt(end) & 192) == 128) end -= 1
     raw.byteSlice(offset.bytes, end)
   }
-  if(line == "") return (if(selected(v, row, 0)) p.selection + " " else if(v.whitespace && left == 0) p.muted + "¶" else "")
+  if(line == "") return (if(selected(v, row, 0)) p.selection + " " else if(v.whitespace && left == 0) p.muted + "¶" else "", 1)
   val tab = max(1, v.tabstop)
   val out: Array<String> = Array#empty()
   val visual = startsWith(v.mode, "V")
@@ -360,7 +360,7 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
   // for the part scrolled off screen. Retain context for partial matches.
   mutable start = 0
   if(ascii && left > offset.cell && !contains(line, "\t")) {
-    if(left - offset.cell >= line.byteLength()) return ""
+    if(left - offset.cell >= line.byteLength()) return ("", 1)
     start = max(0, left - offset.cell - needle.byteLength())
   }
   val pieces = if(ascii) split(line.byteSlice(start, min(right, line.byteLength())), "") else graphemes(line)
@@ -374,6 +374,7 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
   mutable indent = v.guides && start == 0
   if(!large && lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
   mutable last = ""
+  mutable cursorCells = 1
   foreach(ch in pieces) {
     if(x >= right) break
     val cells = cellWidth(ch, x, tab)
@@ -407,7 +408,12 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
         // A half of a wide character must not be printed at either edge.
         out.push(" ".repeat(min(right, x + cells) - max(left, x)))
       } else if(control(codePoint(ch))) out.push("?")
-      else out.push(ch)
+      else {
+        // Use the actual visible cluster. Tabs and clipped glyphs above
+        // are rendered as individual cells, even on a wrapped line.
+        if(cells > 1 && col <= v.col && v.col < col + length(ch)) cursorCells = cells
+        out.push(ch)
+      }
     }
     if(ch != " " && ch != "\t") indent = false
     x += cells
@@ -418,7 +424,7 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
     if(marks != null && marks.contains((row, col))) out.push(p.selection + " ")
     else if(v.whitespace) out.push(p.muted + "¶")
   }
-  join(out.toList(), "")
+  (join(out.toList(), ""), cursorCells)
 }
 
 def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
@@ -466,7 +472,7 @@ def statusBar(v: View, width: Int, p: Palette, plugin: Language?): String = {
 // Pane bounds include its status bar. The command line belongs to the
 // entire screen. Cursor coordinates are absolute, scroll offsets local.
 export record Pane { x: Int; y: Int; width: Int; height: Int }
-export record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int }
+export record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int; cursorCells: Int }
 
 // The popup stays in the active text area, even in a horizontally scrolled
 // split. Flip it above the cursor if there is more space there.
@@ -573,6 +579,7 @@ def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<S
   // Erasing a whole terminal line would destroy the neighboring pane.
   // Explicit blanks also work on terminals without the ECH command.
   val blank = if(bounded) " ".repeat(cols) else ""
+  mutable cursorCells = 1
   mutable i = 0
   while(i < bodyRows) {
     val part = if(i < shown.size()) shown[i] else Segment { row = view.lines.size(); left = 0; width = room }
@@ -591,7 +598,9 @@ def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<S
           context = nextContext(view.lines[scanned], context, words, p)
           scanned += 1
         }
-        out.push(drawLine(view, row, part.left, part.width, lang, words, p, base, context, partner))
+        val (text, cells) = drawLine(view, row, part.left, part.width, lang, words, p, base, context, partner)
+        if(i == cursorLine) cursorCells = cells
+        out.push(text)
       }
     }
     i += 1
@@ -606,6 +615,7 @@ def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<S
     top = if(shown.isEmpty()) top else shown[0].row; left = if(view.wrap && line.byteLength() <= 65536) 0 else left
     cursorRow = pane.y + cursorLine
     cursorCol = pane.x + clamp(gutter + cell - left, 0, cols - 1)
+    cursorCells
   }
 }
 
@@ -649,7 +659,7 @@ def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: In
   }
   val shape = if(view.prompt != "" || view.mode == "INSERT") "6" else if(view.mode == "REPLACE") "4" else "2"
   out.push(reset + moveTo(clamp(cursorRow, 0, rows - 1), clamp(cursorCol, 0, cols - 1)) + csi + shape + " q" + csi + "?25h")
-  Frame { text = join(out.toList(), ""); top = placement.top; left = placement.left }
+  Frame { text = join(out.toList(), ""); top = placement.top; left = placement.left; cursorCells = if(shape == "6") 1 else placement.cursorCells }
 }
 
 // Compose a complete frame. The editor owns the alternate screen and

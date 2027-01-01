@@ -39,6 +39,8 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 View → Settings で文字サイズ（9〜28 pt）、行間の追加分（0〜12 px）、配色を選べます。初期設定では **Use system UI font for wide characters** がオンで、全角文字に OS の UI フォントを使います。オフにすると全文が等幅フォントになります。Ctrl を押しながらホイールを回すと拡大・縮小でき、Ctrl-0 で 14 pt に戻ります。設定と終了時のウィンドウサイズは `~/.keditor/desktop.json` に保存されます。`--clean` では画面設定を読み書きしません。
 
+Vim モードで全角文字にカーソルを合わせると、通常モードでは文字全体を枠で囲み、置換モードでは文字の幅いっぱいに下線を引きます。挿入位置は細い縦線で示します。
+
 Ctrl-Shift-P でコマンドパレットを開き、名前の一部を入力して候補を絞れます。標準編集で Klassic の補完を使うには Ctrl-Space を押します。Vim モードでは Ctrl-X、Ctrl-O の順です。
 
 ### 長文と複数行の編集

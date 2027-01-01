@@ -155,8 +155,8 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
       caretHeight = dy
       val color = accent(light)
       if(arg == "6 ") fillRect(canvas, x, y + 2, 2, dy - 4, color)
-      else if(arg == "4 ") fillRect(canvas, x, y + dy - 3, dx, 2, color)
-      else drawRect(canvas, x, y + 1, dx, dy - 2, 2, color)
+      else if(arg == "4 ") fillRect(canvas, x, y + dy - 3, dx * frame.cursorCells, 2, color)
+      else drawRect(canvas, x, y + 1, dx * frame.cursorCells, dy - 2, 2, color)
     }
     if(stop + 1 == part.byteLength()) continue
     val run = part.byteSlice(stop + 1, part.byteLength())

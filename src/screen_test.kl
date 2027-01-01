@@ -76,6 +76,20 @@ def completionPaginationAndUntrustedText(): Unit = {
 }
 
 @test
+def cursorCoversTheWholeVisibleGrapheme(): Unit = {
+  val v = sample().copy(lines = Array#fromList(["A駅e\u0301\t😀"]), row = 0, col = 1, mode = "NORMAL")
+  assertEquals(render(v, 40, 6).cursorCells, 2)
+  assertEquals(render(v.copy(col = 2), 40, 6).cursorCells, 1)
+  assertEquals(render(v.copy(col = 3), 40, 6).cursorCells, 1)
+  assertEquals(render(v.copy(col = 4), 40, 6).cursorCells, 1)
+  assertEquals(renderPair(v.copy(mode = "REPLACE", col = 5), sample(), 80, 8, true, false).cursorCells, 2)
+  assertEquals(renderPair(v.copy(col = 0), v, 80, 8, true, true).cursorCells, 1)
+  assertEquals(render(v.copy(wrap = true, lines = Array#fromList(["12345678901234駅"]), col = 14), 20, 6).cursorCells, 2)
+  assertEquals(render(v.copy(prompt = ":w", caret = 2), 40, 6).cursorCells, 1)
+  assertEquals(render(v, 1, 6).cursorCells, 1)
+}
+
+@test
 def cellsAndCaret(): Unit = {
   val v = sample()
   // Five cells for the gutter, four for the tab, one for A and two for 😀.

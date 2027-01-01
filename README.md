@@ -39,6 +39,8 @@ In the development build, start typing as soon as `gke` opens. Use Ctrl-A to sel
 
 In View → Settings, adjust the text size (9–28 pt), extra line spacing (0–12 px) and theme. **Use system UI font for wide characters** is on by default. Clear it to use the fixed-pitch font for all text. You can also hold Ctrl and scroll to zoom, then press Ctrl-0 to return to 14 pt. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
 
+In Vim mode, the block cursor and the Replace mode underline span both cells of a wide character. Insert mode uses a thin vertical caret.
+
 ### Preview replacements
 
 Press Ctrl-H in Standard mode or choose Edit → Find and replace. Enter a search and replacement, then uncheck any changes you want to skip. Use F3 and Shift-F3 to navigate. Cancel leaves the document untouched. Apply checked commits one undoable edit.
