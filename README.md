@@ -323,7 +323,7 @@ klassic build.kl
 
 If `klassic` isn't on your `PATH`, set `KLASSIC` to its absolute path and use the same executable to run the build script. For example, run `"$KLASSIC" build.kl` in a shell or `& $env:KLASSIC build.kl` in PowerShell.
 
-The v0.3.0 binaries were built with [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0). On macOS, the [font lookup](https://github.com/klassic/klassic/pull/975) tries Menlo, then the user's fixed-pitch font, then the system font. To enforce the same font requirements as the release build, pass `--require-mono`. The build stops if either `std.gui.drawMonoText` or `monoTextWidth` is missing.
+The v0.4.0 binaries were built with [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0). On macOS, the [font lookup](https://github.com/klassic/klassic/pull/975) tries Menlo, then the user's fixed-pitch font, then the system font. To enforce the same font requirements as the release build, pass `--require-mono`. The build stops if either `std.gui.drawMonoText` or `monoTextWidth` is missing.
 
 ### Tests and packaging
 

@@ -121,7 +121,7 @@ export def startEditor(command: String, interactive: () => Unit, timed: Boolean 
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
-      println("keditor 0.3.0")
+      println("keditor 0.4.0")
       return ()
     } else if(arg == "--headless") batch = true
     else if(arg == "--clean") { config = ""; bundled = false; rememberDesktop = false }
