@@ -1,0 +1,21 @@
+import desktop_app.{launch}
+import desktop_grid.{CodeFont}
+import std.gui.{drawMonoText, monoTextWidth}
+import std.env.{getOrElse}
+
+extern "libgtk-3.so.0" def gtk_window_set_default_icon_from_file(file: String, error: Long): Int
+
+def setWindowIcon(): Unit = {
+  val home = getOrElse("KEDITOR_HOME", "")
+  if(!startsWith(home, "/")) return ()
+  val file = home + "/assets/pico/pico.png"
+  if(Dir#isFile(file)) {
+    gtk_window_set_default_icon_from_file(file, 0L)
+    ()
+  }
+}
+
+launch(CodeFont {
+  measure = (s, size, bold) => monoTextWidth(s, size, bold)
+  draw = (widget, x, y, s, size, color, bold) => drawMonoText(widget, x, y, s, size, color, bold)
+}, prepare = () => setWindowIcon())
