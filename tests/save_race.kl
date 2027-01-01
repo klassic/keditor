@@ -1,0 +1,55 @@
+// Manual concurrency test. Build as build/save_race, run from the checkout.
+// A second process changes the target during a deliberately long conversion.
+import document
+import std.dir.{deleteTree}
+import std.file.{temporaryDirectory, write, readAll}
+import std.process.{startProcess}
+import std.env.{getOrElse}
+import std.time.{nowMillis}
+import std.result.{attempt}
+import std.test.{assertEquals}
+
+if(!args().isEmpty()) {
+  val root = args()[0]
+  write(root + "/ready", "")
+  val limit = nowMillis() + 5000L
+  while(!Dir#isFile(root + "/start")) {
+    if(nowMillis() > limit) Process#exit(2)
+    sleep(1)
+  }
+  sleep(40)
+  write(root + "/原稿.txt", "external")
+  write(root + "/done", toString(nowMillis()))
+  Process#exit(0)
+}
+
+val tmp = temporaryDirectory("ke concurrent save ")
+{
+  val file = tmp + "/原稿.txt"
+  write(file, "a")
+  openBuffer(file, false, true)
+  checkpoint()
+  lines[0] = "あ".repeat(6000000)
+  val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+  val child = startProcess("build/save_race" + ext, [tmp])
+  val limit = nowMillis() + 5000L
+  while(!Dir#isFile(tmp + "/ready")) {
+    if(nowMillis() > limit) __fail("No writer ready")
+    sleep(1)
+  }
+  val start = nowMillis()
+  write(tmp + "/start", "")
+  val message = attempt(() => writeBuffer(file, false, false)) match {
+    case Ok(_) => "Unexpected success"
+    case Err(reason) => reason
+  }
+  val stop = nowMillis()
+  assertEquals(child.wait(), 0)
+  val done = readAll(tmp + "/done").toLong()
+  println("Save started #{start}, external write #{done}, save ended #{stop}")
+  println(message + "  Target after save: #{readAll(file).byteLength()} bytes")
+  assert(start < done && done < stop)
+  assert(contains(message, "File changed on disk"))
+  assertEquals(readAll(file), "external")
+  assert(dirty() && length(line()) == 6000000)
+} cleanup deleteTree(tmp)

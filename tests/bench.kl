@@ -3,6 +3,7 @@ import std.time.{nanos}
 import std.file.{temporaryDirectory, write}
 import std.dir.{deleteTree}
 import document
+import japanese.{encodeCp932}
 import session.{sendKeys, editorFrame}
 import commands.{findNext}
 import motion.{Pos}
@@ -13,8 +14,9 @@ val mb = argv[1].toIntOr(1)
 val folder = temporaryDirectory("ke-bench-")
 val file = folder + "/文書.kl"
 def prepare(): Unit = {
-  val line = if(kind == "ja") "駅で電車を待ちながら、明日の打ち合わせの資料を読み直した。午後には雨が降るそうだ。\n"
-    else if(kind == "long") "abcdef01" else "export def example(value: String): String = value + value + value + value + value + value + value\n"
+  val sentence = "駅で電車を待ちながら、明日の打ち合わせの資料を読み直した。午後には雨が降るそうだ。"
+  val line = if(kind == "cp932") encodeCp932(sentence + "\r\n") else if(kind == "ja") sentence + "\n"
+  else if(kind == "long") "abcdef01" else "export def example(value: String): String = value + value + value + value + value + value + value\n"
   write(file, line.repeat(mb * 1000000 / line.byteLength()) + "END_MARK\n")
 }
 
@@ -26,7 +28,7 @@ def measure(label: String, task: () => Unit): Unit = {
 
 {
   prepare()
-  measure("open", () => { openBuffer(file); editorFrame(100, 34); () })
+  measure("open", () => { openBuffer(file, false, kind == "cp932"); editorFrame(100, 34); () })
   val count = lines.size()
   foreach(i in [0, 1, 2]) {
     measure("jump#{i}", () => {

@@ -448,19 +448,22 @@ def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
 }
 
 export def writeRange(name: String, first: Int, last: Int, force: Boolean): Unit = {
-  checkDestination(name, false, force)
   val data: Array<String> = Array#empty()
   foreach(i in range(first, last + 1)) data.push(lines[i])
   val newline = if(crlf) "\r\n" else "\n"
   val text = data.join(newline) + (if(last == lines.size() - 1 && !eol) "" else newline)
-  replaceFile(name, if(cp932) encodeCp932(text, "", first + 1) else text)
+  val bytes = if(cp932) encodeCp932(text, "", first + 1) else text
+  checkDestination(name, false, force)
+  replaceFile(name, bytes)
   status = "#{name}  #{data.size()} lines written"
 }
 
 export def writeBuffer(name: String, force: Boolean, rename: Boolean): Unit = {
   val same = name == path || findBuffer(name) == active
-  checkDestination(name, same, force)
   val text = if(cp932) encodeCp932(fileText(), if(diskCp932) original else "") else fileText()
+  // Another editor can write the file while we serialize a large buffer.
+  // Validate the target and compare the original bytes after conversion.
+  checkDestination(name, same, force)
   replaceFile(name, text)
   if(same || rename || path == "") {
     original = text
