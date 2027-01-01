@@ -3,7 +3,8 @@ module document
 import motion.{Pos}
 import std.file.{fileInfo, replaceFile, readAll, rename}
 import std.math.{clamp, max, min}
-import std.bytes.{textOf, readBytes}
+import std.bytes.{textOf, readBytes, rawText}
+import japanese.{decodeCp932, encodeCp932}
 
 // An active buffer has one mutable array of immutable strings. History
 // copies references once per change, not once per character in Insert.
@@ -14,6 +15,7 @@ export record Revision {
   eol: Boolean
   crlf: Boolean
   bom: Boolean
+  cp932: Boolean = false
 }
 
 export record Buffer {
@@ -22,6 +24,7 @@ export record Buffer {
   saved: Int
   original: String
   existsOnDisk: Boolean
+  diskCp932: Boolean
   uid: Int
   tick: Int
   undo: Array<Revision>
@@ -44,6 +47,8 @@ export mutable active: Int = 0
 export mutable status: String = ""
 
 export mutable bom: Boolean = false
+export mutable cp932: Boolean = false
+mutable diskCp932 = false
 mutable nextUid = 0
 mutable uid = 0
 mutable tick = 0
@@ -97,7 +102,7 @@ export def position(p: Pos, inserting: Boolean = false): Unit = {
   col = clamp(p.col, 0, max(0, length(line()) - (if(inserting) 0 else 1)))
 }
 
-def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf; bom }
+def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf; bom; cp932 }
 
 def restore(s: Revision): Unit = {
   lines = s.lines
@@ -105,6 +110,7 @@ def restore(s: Revision): Unit = {
   eol = s.eol
   crlf = s.crlf
   bom = s.bom
+  cp932 = s.cp932
   position(s.cursor)
 }
 
@@ -133,7 +139,7 @@ export def undoChange(back: Boolean): Unit = {
 }
 
 def park(): Buffer = Buffer {
-  path; state = snapshot(); saved; original; existsOnDisk; uid; tick
+  path; state = snapshot(); saved; original; existsOnDisk; diskCp932; uid; tick
   undo = undoStack; redo = redoStack; marks; top; left
 }
 
@@ -142,6 +148,7 @@ def resume(b: Buffer): Unit = {
   saved = b.saved
   original = b.original
   existsOnDisk = b.existsOnDisk
+  diskCp932 = b.diskCp932
   uid = b.uid
   tick = b.tick
   undoStack = b.undo
@@ -189,15 +196,35 @@ export def serialize(s: Revision): String = {
 export def fileText(): String = serialize(snapshot())
 
 export def formatLabel(s: Revision): String =
-  (if(s.bom) "UTF-8+BOM" else "UTF-8") + (if(s.crlf) " CRLF" else " LF") + (if(s.eol) "" else " noeol")
+  (if(s.cp932) "CP932" else if(s.bom) "UTF-8+BOM" else "UTF-8") + (if(s.crlf) " CRLF" else " LF") + (if(s.eol) "" else " noeol")
 
-export def readText(name: String): String = {
+export def setCp932(value: Boolean): Unit = {
+  if(cp932 == value) return ()
+  if(value) {
+    // Validate before changing even the undo history or BOM setting.
+    encodeCp932(lines.join("\n"))
+    ()
+  }
+  checkpoint()
+  cp932 = value
+  if(cp932) bom = false
+  status = "Save as " + formatLabel(snapshot())
+}
+
+def readOriginal(name: String, legacy: Boolean): String = {
   val info = fileInfo(name)
   if(info == null || !info.isFile) __fail("Not a regular file: " + name)
-  val raw = textOf(readBytes(name))
+  val data = readBytes(name)
+  if(legacy) return rawText(data)
+  val raw = textOf(data)
   if(contains(raw, "\u0000")) __fail("Binary file: " + name)
   raw
 }
+
+export def readText(name: String): String = readOriginal(name, false)
+
+def fromDisk(raw: String, legacy: Boolean, newFile: Boolean = false): Revision =
+  if(legacy) parseText(decodeCp932(raw), newFile).copy(cp932 = true) else parseText(raw, newFile)
 
 // Compare absolute lexical names without changing the path given to the
 // filesystem. This catches ./file and dir/../file as aliases of file.
@@ -243,15 +270,19 @@ export def findBuffer(name: String): Int = {
 
 // Read and validate everything first. A failed :edit leaves even the
 // history, cursor and selection of the old buffer untouched.
-export def openBuffer(name: String, reload: Boolean = false): Unit = {
+export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = null): Unit = {
   val found = findBuffer(name)
-  if(found >= 0 && !(reload && found == active)) return switchBuffer(found)
+  if(found >= 0 && !(reload && found == active)) {
+    if(legacy != null && legacy != bufferAt(found).diskCp932) __fail("Already open. Switch to the file and use :e ++enc=cp932 or :e ++enc=utf-8")
+    return switchBuffer(found)
+  }
   val present = name != "" && fileInfo(name) != null
-  val raw = if(present) readText(name) else ""
-  val state = parseText(raw, !present)
+  val encoding = legacy ?? (reload && found == active && diskCp932)
+  val raw = if(present) readOriginal(name, encoding) else ""
+  val state = fromDisk(raw, encoding, !present)
   nextUid += 1
   val b = Buffer {
-    path = name; state; saved = 0; original = raw; existsOnDisk = present; uid = nextUid; tick = 0
+    path = name; state; saved = 0; original = raw; existsOnDisk = present; diskCp932 = encoding; uid = nextUid; tick = 0
     undo = Array#empty(); redo = Array#empty(); marks = %[]; top = 0; left = 0
   }
   if(reload && buffers.size() > 0) buffers[active] = b
@@ -304,7 +335,7 @@ export def diskDiff(): Array<String> = {
     out.push("File removed from disk")
     return out
   }
-  val disk = parseText(readText(path))
+  val disk = fromDisk(readOriginal(path, diskCp932), diskCp932)
   out.push("- Disk    " + formatLabel(disk))
   out.push("+ Editor  " + formatLabel(snapshot()))
   mutable i = 0
@@ -321,7 +352,7 @@ export def diskDiff(): Array<String> = {
 }
 
 val pins: Array<Int> = Array#empty()
-val closed: Array<(String, Pos)> = Array#empty()
+val closed: Array<(String, Pos, Boolean)> = Array#empty()
 
 export def pinned(index: Int): Boolean = pins.contains(bufferAt(index).uid)
 
@@ -337,9 +368,9 @@ export def pinTab(): Unit = {
 
 export def reopenTab(): Unit = {
   if(closed.isEmpty()) __fail("No recently closed files")
-  val (name, cursor) = closed[closed.size() - 1]
+  val (name, cursor, encoding) = closed[closed.size() - 1]
   if(!Dir#isFile(name)) __fail("File no longer exists: " + name)
-  openBuffer(name)
+  openBuffer(name, false, encoding)
   position(cursor)
   closed.pop()
   ()
@@ -366,7 +397,7 @@ export def closeBuffer(force: Boolean): Unit = {
   if(pinned(active)) __fail("Pinned tab. Use :pin to unpin first")
   if(dirty() && !force) __fail("Unsaved changes (use :bd! to discard)")
   if(path != "" && existsOnDisk) {
-    closed.push((path, here()))
+    closed.push((path, here(), diskCp932))
     if(closed.size() > 32) closed.removeAt(0)
   }
   val w = other
@@ -421,17 +452,19 @@ export def writeRange(name: String, first: Int, last: Int, force: Boolean): Unit
   val data: Array<String> = Array#empty()
   foreach(i in range(first, last + 1)) data.push(lines[i])
   val newline = if(crlf) "\r\n" else "\n"
-  replaceFile(name, data.join(newline) + (if(last == lines.size() - 1 && !eol) "" else newline))
+  val text = data.join(newline) + (if(last == lines.size() - 1 && !eol) "" else newline)
+  replaceFile(name, if(cp932) encodeCp932(text, "", first + 1) else text)
   status = "#{name}  #{data.size()} lines written"
 }
 
 export def writeBuffer(name: String, force: Boolean, rename: Boolean): Unit = {
   val same = name == path || findBuffer(name) == active
   checkDestination(name, same, force)
-  val text = fileText()
+  val text = if(cp932) encodeCp932(fileText(), if(diskCp932) original else "") else fileText()
   replaceFile(name, text)
   if(same || rename || path == "") {
     original = text
+    diskCp932 = cp932
     path = name
     saved = revision
     existsOnDisk = true

@@ -5,7 +5,42 @@ import std.file.{temporaryDirectory, write, readAll}
 import std.dir.{deleteTree}
 import std.test.{assertEquals, assertFails}
 import workspace.{searchFiles, advanceScan}
-import std.bytes.{appendBytes}
+import std.bytes.{appendBytes, writeBytes}
+
+@test
+def searchCp932AcrossBytesAndOpenTheMatch() = {
+  val root = temporaryDirectory("search 932")
+  {
+    singleWindow()
+    resetInput()
+    openBuffer("")
+    val file = root + "/駅.txt"
+    val bytes = Array#fromList([182B, 130B, 160B, 130B, 162B])
+    write(file, "X".repeat(65534))
+    appendBytes(file, bytes)
+    writeBytes(root + "/ignore.bin", bytes)
+    val job = searchFiles(root, "++enc=cp932 [.txt] ｶあい", false)
+    assert(!advanceScan(job, 0))
+    assert(advanceScan(job, 3000))
+    assertEquals(job.hits.size(), 1)
+    assertEquals(job.hits[0].col, 65534)
+    execute("Ex " + root)
+    feed("escape")
+    execute("grep ++enc=cp932 [.txt] あい")
+    while(scanning()) { pollScan(100); () }
+    assertEquals(panel.size(), 1)
+    feed("enter")
+    assert(cp932)
+    assertEquals(col, 65535)
+    assert(endsWith(line(), "ｶあい"))
+    execute("back")
+    assert(!cp932)
+    appendBytes(file, Array#fromList([130B]))
+    val broken = searchFiles(root, "++enc=cp932 [.txt] あい", false)
+    assert(advanceScan(broken, 3000))
+    assert(broken.hits.isEmpty() && broken.skipped[0] == 1)
+  } cleanup deleteTree(root)
+}
 
 @test
 def folder_search_yields_inside_a_file_without_losing_utf8_or_matches() = {

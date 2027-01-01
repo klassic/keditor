@@ -125,7 +125,7 @@ def build(): Unit = {
     }
   }
   if(archive) {
-    foreach(f in ["README.md", "README-ja.md", "NOTICE", "examples/ke.conf", "examples/timetable.kl",
+    foreach(f in ["README.md", "README-ja.md", "NOTICE", "LICENSE-UNICODE.txt", "examples/ke.conf", "examples/timetable.kl",
       "plugins/README.md", "plugins/FORMATS.md", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_api.kl", "src/plugin_sdk.kl",
       "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",
       "docs/completion.png", "docs/symbols.png", "docs/formats.png", "docs/gke.png"]) include(f)

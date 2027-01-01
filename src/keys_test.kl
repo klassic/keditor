@@ -1,5 +1,5 @@
 import commands
-import std.bytes.{writeBytes}
+import std.bytes.{writeBytes, readBytes}
 import document
 import keys
 import std.test.{assertEquals, assertFails}
@@ -371,6 +371,81 @@ def preview_panel_cancels_or_applies_checked_changes() = {
   typeKeys("u")
   assertEquals(lines.toList(), ["南口 南口", "南口"])
   assert(!dirty())
+}
+
+@test
+def shiftJisIsExplicitAndLossless() = {
+  val file = temporaryFile()
+  {
+    fresh("original")
+    val raw = [130B, 160B, 13B, 10B, 182B]
+    writeBytes(file, Array#fromList(raw))
+    assertFails(() => openBuffer(file))
+    execute("e ++enc=sjis " + file)
+    assertEquals(fileText(), "あ\r\nｶ")
+    assertEquals(formatLabel(bufferAt(active).state), "CP932 CRLF noeol")
+    execute("w")
+    assertEquals(readBytes(file).toList(), raw)
+    typeKeys("GA🙂\u001b")
+    assertFails(() => execute("w!"))
+    assertEquals(readBytes(file).toList(), raw)
+    assertEquals(fileText(), "あ\r\nｶ🙂")
+    assert(dirty())
+    typeKeys("u")
+    assert(!dirty())
+    execute("set fenc=utf-8")
+    assert(dirty())
+    typeKeys("u")
+    assert(!dirty())
+    execute("e!")
+    assertEquals(fileText(), "あ\r\nｶ")
+    execute("set fenc=utf-8 bomb")
+    execute("w")
+    assertEquals(readText(file), "\ufeffあ\r\nｶ")
+    execute("set fileencoding=cp932")
+    assertFails(() => execute("set bomb"))
+    execute("w")
+    assertEquals(readBytes(file).toList(), raw)
+  } cleanup delete(file)
+}
+
+@test
+def failedConversionKeepsBomAndHistory() = {
+  fresh("A🙂")
+  execute("set bomb")
+  assertFails(() => execute("set fenc=cp932"))
+  assert(!cp932 && bom && dirty())
+  assertEquals(fileText(), "\ufeffA🙂\n")
+  typeKeys("u")
+  assert(!dirty() && !bom)
+  feed("ctrl-r")
+  assert(bom)
+}
+
+@test
+def cp932KeepsItsDiskEncodingDuringConversionAndReopen() = {
+  val file = temporaryFile()
+  {
+    fresh("previous")
+    writeBytes(file, Array#fromList([130B, 160B]))
+    execute("e ++enc=cp932 " + file)
+    execute("set fenc=utf8")
+    writeBytes(file, Array#fromList([130B, 162B]))
+    assertFails(() => execute("w"))
+    assertEquals(line(), "あ")
+    val diff = diskDiff().join("\n")
+    assert(contains(diff, "CP932") && contains(diff, "い") && contains(diff, "UTF-8"))
+    execute("e!")
+    assert(cp932 && line() == "い")
+    execute("bd")
+    execute("reopen")
+    assert(cp932 && line() == "い")
+    execute("bd")
+    execute("recent")
+    feed("enter")
+    assert(cp932 && line() == "い")
+    execute("bd")
+  } cleanup delete(file)
 }
 
 @test

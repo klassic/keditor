@@ -2,6 +2,7 @@ module keys
 
 import document
 import recovery.{recoverDraft}
+import recent.{recentCp932}
 import edit
 import commands
 import plugins
@@ -159,7 +160,7 @@ def panelKey(key: String): Unit = {
     val name = panel[panelRow]
     if(Dir#isDirectory(name)) return explore(name)
     if(!Dir#isFile(name)) __fail("File no longer exists: " + name)
-    openDocument(name)
+    openDocument(name, false, recentCp932(name))
   }
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)

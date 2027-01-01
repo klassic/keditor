@@ -111,6 +111,24 @@ checkCase("binary and invalid UTF-8", () => {
   reject([255B, 254B], "UTF-8")
 })
 
+checkCase("CP932 editing and strict conversion", () => {
+  val file = "原稿 932.txt"
+  val raw = [130B, 160B, 13B, 10B, 182B]
+  writeBytes(file, Array#fromList(raw))
+  ke([file, "-c", "w!"], "UTF-8")
+  assertEquals(ke(["--encoding", "shift_jis", file]), "あ\r\nｶ")
+  ke(["--encoding", "cp932", file, "--keys", "GA🙂<Esc>", "-c", "w!"], "2:2")
+  assertEquals(readBytes(file).toList(), raw)
+  ke(["--encoding", "cp932", file, "-c", "1w line.txt", "-c", "set fenc=utf-8", "-c", "w"])
+  assertEquals(readBytes("line.txt").toList(), [130B, 160B, 13B, 10B])
+  assertEquals(readAll(file), "あ\r\nｶ")
+  ke([file, "-c", "set fenc=cp932", "-c", "w"])
+  assertEquals(readBytes(file).toList(), raw)
+  writeBytes(file, Array#fromList([130B]))
+  ke(["--encoding", "cp932", file, "-c", "w!"], "Invalid CP932")
+  assertEquals(readBytes(file).toList(), [130B])
+})
+
 checkCase("search and range substitution", () => {
   val keys = "ione 1<CR>two 2<CR>one 3<Esc>gg/two<CR>ciwsecond<Esc>"
   assertEquals(ke(["--keys", keys, "-c", "2,3s/(\\w+) (\\d+)/\\2=\\1/"]), "one 1\n2=second\n3=one\n")

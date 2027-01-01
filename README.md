@@ -81,7 +81,17 @@ Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path
 
 File → Save all saves documents in tab order. If you cancel, earlier saves remain on disk. When quitting, each unsaved document gets a Save, Discard or Cancel prompt. A later Cancel keeps even the tabs you marked for discard open. When a file appears on disk after you started editing a new document, saving opens the same comparison as an external change. For a deleted file, choose Save as or Overwrite to recreate it at its original path.
 
-After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline. Convert other encodings to UTF-8 before opening.
+After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline.
+
+#### Edit a Windows Shift_JIS file
+
+UTF-8 is the default. For Windows Shift_JIS (CP932), choose **File → Encoding → Open as Shift_JIS (CP932)** or run `ke --encoding cp932 notes.txt`. From either editor use `:e ++enc=cp932 notes.txt`. In Standard mode use Ctrl-P in place of the initial colon. The status bar shows CP932. Normal saves retain that encoding. Headless output stays UTF-8.
+
+- To keep the original file, run `:set fenc=utf-8` and then `:saveas notes-utf8.txt`. To convert back, use `:set fenc=cp932` and save. The File → Encoding menu offers both conversions. Undo reverses the choice. Selecting CP932 removes the UTF-8 BOM.
+- If a character cannot be encoded, keditor identifies its line and column and stops before writing, even with `:w!`. Edit the character or save in UTF-8. Drafts keep the full Unicode text.
+- Use `:grep ++enc=cp932 [.txt] 東京` to search a folder of CP932 files. The results open with that encoding. Files with invalid sequences are skipped. Choose the encoding for each search, especially in folders that mix encodings.
+
+The [CP932 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP932.TXT) includes Windows extensions. Some characters have multiple byte sequences. Saving unchanged text preserves the original bytes. A character moved to another byte offset can use a different equivalent sequence. Unassigned codes and private user-defined characters are unsupported.
 
 Interactive sessions write plaintext drafts under `~/.keditor/recovery` after terminal input or about every 750 ms in the GUI. Each running editor locks its own recovery folder. After a crash, choose File → Recover drafts or `:recover` to refresh the list, then Enter to open an unnamed copy. Compare it with the original, save it separately and use `:recover! number` to remove a draft you no longer need. Drafts from older builds without locks can still appear while those builds are running. Set `KE_STATE_HOME` to change the parent directory.
 
@@ -286,7 +296,7 @@ The last example prints `Goodbye world`. With `--headless`, the editor writes th
 
 ### Compatibility and limitations
 
-- **Text files.** keditor edits UTF-8 text. It preserves the byte order mark (BOM), LF or CRLF line endings, and the presence or absence of a final newline. In files with mixed line endings, a CR before an LF may appear as a control character. New files use LF and end with a newline.
+- **Text files.** keditor edits UTF-8 and explicitly selected CP932 text. It preserves the byte order mark (BOM), LF or CRLF line endings, and the presence or absence of a final newline. In files with mixed line endings, a CR before an LF may appear as a control character. New files use LF and end with a newline.
 - **Saving and recovery.** The editor writes a temporary file in the same directory and uses `std.file.replaceFile` to replace the original. It stops a normal save if it detects external changes and refuses to overwrite symbolic links. Drafts preserve the text. Undo history lives in memory.
 - **Vim compatibility.** keditor supports common Vim commands but does not run Vimscript. Ordinary searches match literal text. Substitutions use `std.regex`. Case-insensitive matching covers ASCII letters.
 - **Display.** Positions use Unicode code points. Rendering accounts for grapheme clusters and terminal cell widths. Highlighting looks back up to 1,000 lines for multiline comments and strings. The terminal editor picks up a resize on the next input.

@@ -98,7 +98,14 @@ export def redraw(app: Desktop): Unit = {
   val next = (if(dirty()) "* " else "") + labelFor(active) + "  —  keditor   " + (if(standard) "Standard" else "Vim") + "  (F12)"
   if(title != next) { title = next; setText(app.win, title) }
   val available = filetypeCommands()
-  foreach((name, item) in app.actions) setEnabled(item, if(name == "grepstop") scanning() else available.contains(name) || pluginHas(name))
+  foreach((name, item) in app.actions) setEnabled(item, name match {
+    case "grepstop" => scanning()
+    case "set fenc=cp932" => !cp932
+    case "set fenc=utf-8" => cp932
+    case "set bomb" => !cp932 && !bom
+    case "set nobomb" => bom
+    case _ => available.contains(name) || pluginHas(name)
+  })
   val (width, height) = canvasSize(app.paper)
   if(width < 10 || height < 10) return ()
   preparePanels(width)
@@ -129,11 +136,11 @@ def command(app: Desktop, cmd: String): Unit = interact(app, () => {
   if(range && !pluginSelected && cmd != "cursors") resetInput()
 })
 
-def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
+def loadFiles(app: Desktop, files: List<String>, legacy: Boolean? = null): Unit = interact(app, () => {
   resetInput()
   foreach(item in files) {
     val name = filePath(item)
-    if(Dir#isDirectory(name)) explore(name) else openDocument(name)
+    if(Dir#isDirectory(name)) explore(name) else openDocument(name, false, legacy)
   }
 })
 
@@ -156,10 +163,18 @@ def saveOne(app: Desktop, saveAs: Boolean, ready: ((Decision) => Unit)? = null):
   attempt(() => saveDocument(path, false, false)) match {
     case Ok(_) => ()
     case Err(message) => {
+      if(contains(message, "CP932 cannot encode")) __fail(message)
       if(!startsWith(message, "File changed on disk") && !startsWith(message, "File removed on disk"))
         __fail(message + "  Try Save as…")
-      val choices = if(Dir#isFile(path)) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
-      val choice = decide(app.win, "File changed on disk", path, choices, diskDiff().join("\n"), ready)
+      // An external editor may have changed the file encoding, or left a
+      // partial write. Never offer to discard either copy without a diff.
+      val choice = attempt(() => diskDiff().join("\n")) match {
+        case Ok(diff) => {
+          val choices = if(Dir#isFile(path)) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
+          decide(app.win, "File changed on disk", path, choices, diff, ready)
+        }
+        case Err(reason) => decide(app.win, "Cannot compare with disk", path, ["Save as…"], reason, ready)
+      }
       if(choice == "Reload from disk" && Dir#isFile(path)) openDocument(path, true)
       else if(choice == "Save as…") return saveOne(app, true, ready)
       else if(choice == "Overwrite") saveDocument(path, true, false)
@@ -298,12 +313,18 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   redraw(app)
 }
 
+val openJapanese = "Open as Shift_JIS (CP932)…"
+val toJapanese = "Convert to Shift_JIS (CP932)"
+val toUtf8 = "Convert to UTF-8"
+
 def palette(app: Desktop): Unit = {
   val basic = ["New buffer", "Open file", "Save", "Save as", "Copy", "Cut", "Paste", "Select all", "Undo", "Redo", "Find and replace", "Find file", "Search folder", "Settings", "Switch Standard / Vim"]
   val more = ["duplicate", "moveup", "movedown", "sort", "recent", "resume", "pin", "reopen", "results", "back", "vs", "sp", "only", "wincmd", "buffers", "diskdiff", "recover", "plugins", "manage", "help"]
-  val choice = paletteChoice(app.win, basic + (if(scanning()) ["Stop search"] else []) + more + filetypeCommands() + pluginCommands())
+  val choice = paletteChoice(app.win, basic + [openJapanese, if(cp932) toUtf8 else toJapanese] + (if(scanning()) ["Stop search"] else []) + more + filetypeCommands() + pluginCommands())
   if(choice == "New buffer") command(app, "enew")
   else if(choice == "Open file") loadFiles(app, openFiles(app.win))
+  else if(choice == openJapanese) loadFiles(app, openFiles(app.win), true)
+  else if(choice == toJapanese || choice == toUtf8) command(app, if(choice == toJapanese) "set fenc=cp932" else "set fenc=utf-8")
   else if(choice == "Save" || choice == "Save as") saveCurrent(app, choice == "Save as")
   else if(choice == "Cut" || choice == "Copy") copyText(app, choice == "Cut")
   else if(choice == "Paste") pasteText(app)
@@ -471,6 +492,14 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desk
   setAccessibleName(paper, "keditor text editor")
   menuItem(file, "New buffer", () => command(app, "enew"), "Ctrl+Shift+N").icon("new")
   menuItem(file, "Open…", () => loadFiles(app, openFiles(win)), "Ctrl+Shift+O").icon("open")
+  val encoding = menu(file, "Encoding")
+  menuItem(encoding, openJapanese, () => loadFiles(app, openFiles(win), true))
+  menuSeparator(encoding)
+  foreach((label, cmd) in [(toJapanese, "set fenc=cp932"), (toUtf8, "set fenc=utf-8"), ("Add UTF-8 BOM", "set bomb"), ("Remove UTF-8 BOM", "set nobomb")])
+    app.actions.push((cmd, menuItem(encoding, label, () => command(app, cmd))))
+  menuSeparator(encoding)
+  menuItem(encoding, "Use LF", () => command(app, "set ff=unix"))
+  menuItem(encoding, "Use CRLF", () => command(app, "set ff=dos"))
   menuItem(file, "Open folder browser", () => command(app, "Ex")).icon("folder")
   menuItem(file, "Recent files and folders", () => command(app, "recent"))
   menuItem(file, "Restore last session", () => command(app, "resume"))

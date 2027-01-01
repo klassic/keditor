@@ -5,14 +5,15 @@ import std.bytes.{bytesOf, firstInvalid}
 import std.list.{sort, range}
 import std.result.{attempt}
 import std.math.{max}
+import japanese.{encodingArgument, decodeCp932Block}
 
-export record Hit { file: String; row: Int; col: Int; label: String }
+export record Hit { file: String; row: Int; col: Int; label: String; legacy: Boolean? = null }
 record Progress {
   offset: Long; size: Long; modified: Long; row: Int; column: Int
   tail: String; matched: Boolean; hits: Array<Hit>
 }
 export record Scan {
-  root: String; term: String; suffix: String; names: Boolean
+  root: String; term: String; suffix: String; names: Boolean; legacy: Boolean?
   pending: Array<String>; hits: Array<Hit>
   skipped: Array<Int>
   progress: Array<Progress>
@@ -28,25 +29,30 @@ def fuzzy(name: String, pattern: String): Boolean = {
   next == length(needle)
 }
 
-export def searchFiles(root: String, arg: String, names: Boolean): Scan = {
+export def searchFiles(root: String, query: String, names: Boolean): Scan = {
+  val (legacy, arg) = encodingArgument(query)
   val splitAt = if(startsWith(arg, "[")) indexOf(arg, "] ") else -1
   val suffix = if(splitAt > 0) substring(arg, 1, splitAt) else ""
   val term = if(splitAt > 0) arg.drop(splitAt + 2) else arg
   if(term == "" && !names) __fail("Use :grep [.kl] text or :grep text")
-  Scan { root; term; suffix; names; pending = Array#fromList([root]); hits = Array#empty(); skipped = Array#fromList([0]); progress = Array#empty() }
+  Scan { root; term; suffix; names; legacy; pending = Array#fromList([root]); hits = Array#empty(); skipped = Array#fromList([0]); progress = Array#empty() }
+}
+
+def utf8Block(raw: String, finalBlock: Boolean): (String, Int) = {
+  val invalid = firstInvalid(bytesOf(raw))
+  if(invalid < 0) return (raw, raw.byteLength())
+  if(invalid == 0 || raw.byteLength() - invalid > 3 || finalBlock) __fail("Invalid UTF-8")
+  (raw.byteSlice(0, invalid), invalid)
 }
 
 // Keep only the end of an unfinished line, with enough overlap to find
 // a term spanning blocks and show some context before the match.
 def scanBlock(job: Scan, file: String, relative: String, previous: Progress, raw: String): Progress = {
-  val invalid = firstInvalid(bytesOf(raw))
-  if(invalid >= 0 && (invalid == 0 || raw.byteLength() - invalid > 3 ||
-    previous.offset + long(raw.byteLength()) >= previous.size)) __fail("Invalid UTF-8")
-  // readSome can split a code point. Resume at the first incomplete byte.
-  val valid = if(invalid < 0) raw else raw.byteSlice(0, invalid)
+  val finalBlock = previous.offset + long(raw.byteLength()) >= previous.size
+  val (valid, consumed) = if(job.legacy ?? false) decodeCp932Block(raw, finalBlock) else utf8Block(raw, finalBlock)
   if(valid == "" || contains(valid, "\u0000")) __fail("Binary or truncated file")
   val chunk = if(previous.offset == 0L && startsWith(valid, "\ufeff")) valid.drop(1) else valid
-  val offset = previous.offset + long(valid.byteLength())
+  val offset = previous.offset + long(consumed)
   if(previous.hits.size() + job.hits.size() >= 5000) return previous.copy(offset = offset)
   val keep = length(job.term) + 30
   // The common case is a whole block with no matches. Only its final
@@ -72,7 +78,7 @@ def scanBlock(job: Scan, file: String, relative: String, previous: Progress, raw
     if(at >= 0) {
       val col = column + at
       val context = line.drop(max(0, at - 30)).take(140).withoutSuffix("\r")
-      previous.hits.push(Hit { file; row; col; label = "#{relative}:#{row + 1}:#{col + 1}   " + context })
+      previous.hits.push(Hit { file; row; col; legacy = job.legacy; label = "#{relative}:#{row + 1}:#{col + 1}   " + context })
       matched = true
       tail = ""
     } else if(i + 1 == parts.size()) {
@@ -101,7 +107,7 @@ def visit(job: Scan, file: String): Unit = {
   if(!info.isFile || !endsWith(file, job.suffix)) return ()
   val relative = file.drop(length(job.root.withoutSuffix("/")) + 1)
   if(job.names) {
-    if(fuzzy(relative, job.term)) job.hits.push(Hit { file; row = 0; col = 0; label = relative })
+    if(fuzzy(relative, job.term)) job.hits.push(Hit { file; row = 0; col = 0; label = relative; legacy = job.legacy })
     return ()
   }
   if(info.size == 0L) return ()

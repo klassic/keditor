@@ -8,7 +8,7 @@ import std.time.{nowIso}
 import std.result.{attempt}
 import std.path.{basename}
 
-record Header { source: String; time: String; row: Int; col: Int; crlf: Boolean; eol: Boolean; bom: Boolean }
+record Header { source: String; time: String; row: Int; col: Int; crlf: Boolean; eol: Boolean; bom: Boolean; cp932: Boolean? }
 record Journal { uid: Int; name: String; tick: Int }
 record Owner { directory: String; lock: File }
 record Candidate { name: String; session: String }
@@ -135,7 +135,8 @@ export def recoverDraft(index: Int, discard: Boolean = false): Unit = {
   lines = data
   crlf = h.crlf
   eol = h.eol
-  bom = h.bom
+  cp932 = h.cp932 ?? false
+  bom = h.bom && !cp932
   position(here().copy(row = h.row, col = h.col))
   status = "Recovered copy of " + (if(h.source == "") "[Untitled]" else h.source) + "  Use :saveas"
 }
@@ -171,7 +172,7 @@ def updateJournals(): Unit = {
     if(item.tick == b.tick) continue
     if(!regular(item.name)) __fail("Draft path has changed")
     val s = b.state
-    val h = Header { source = b.path; time = nowIso(); row = s.cursor.row; col = s.cursor.col; crlf = s.crlf; eol = s.eol; bom = s.bom }
+    val h = Header { source = b.path; time = nowIso(); row = s.cursor.row; col = s.cursor.col; crlf = s.crlf; eol = s.eol; bom = s.bom; cp932 = s.cp932 }
     replaceFile(item.name, encode(h) + "\n" + s.lines.join("\n"))
     owned[j] = item.copy(tick = b.tick)
   }

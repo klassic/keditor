@@ -1,0 +1,92 @@
+module japanese
+
+import std.bytes.{rawText}
+import std.encoding.{fromBase64}
+import std.unicode.{codePoints, textOfCodePoints}
+import cp932_table.{packed}
+
+// Windows Shift_JIS (CP932), with strict errors in both directions.
+// The packed rows cover leads 81..9F and E0..FC, trails 40..FF.
+// A zero in the two-byte table denotes an unassigned code.
+val forward: Array<Int> = Array#empty()
+val reverse: Array<Int> = Array#empty()
+
+def prepare(): Unit = {
+  if(!forward.isEmpty()) return ()
+  val data = fromBase64(packed)
+  foreach(i in range(0, 65536)) {
+    val value = if(i < 128) i else if(i >= 161 && i <= 223) 65377 + i - 161 else 0
+    forward.push(value)
+    reverse.push(0)
+  }
+  foreach(i in range(0, data.size() / 2)) {
+    val lead = i / 192
+    val key = (if(lead < 31) lead + 129 else lead - 31 + 224) * 256 + 64 + i % 192
+    forward[key] = int(data[i * 2]) * 256 + int(data[i * 2 + 1])
+  }
+  // Use the first listed byte sequence for a new character.
+  foreach(i in range(1, forward.size())) {
+    val value = forward[i]
+    if(value != 0 && reverse[value] == 0) reverse[value] = i
+  }
+}
+
+export def isCp932(name: String): Boolean = toLowerCase(name) match {
+  case "utf-8" | "utf8" => false
+  case "cp932" | "sjis" | "shift_jis" | "shift-jis" | "windows-31j" => true
+  case _ => __fail("Choose utf-8 or cp932 (Windows Shift_JIS)")
+}
+
+export def encodingArgument(arg: String): (Boolean?, String) = {
+  if(!startsWith(arg, "++enc=")) return (null, arg)
+  val option = arg.words().head()
+  (isCp932(option.drop(6)), trimLeft(arg.drop(length(option))))
+}
+
+export def decodeCp932(raw: String): String = decodeCp932Block(raw, true)._1
+
+// Return the number of input bytes consumed as well as the Unicode text.
+// A search can resume at a split lead byte without losing a character.
+export def decodeCp932Block(raw: String, finalBlock: Boolean): (String, Int) = {
+  prepare()
+  val points: Array<Int> = Array#empty()
+  mutable i = 0
+  while(i < raw.byteLength()) {
+    val first = raw.byteAt(i)
+    if(first == 0) __fail("Binary file (NUL byte)")
+    val pair = forward[first] == 0
+    if(pair && !finalBlock && i + 1 == raw.byteLength()) break
+    val key = if(pair && i + 1 < raw.byteLength()) first * 256 + raw.byteAt(i + 1) else first
+    val point = forward[key]
+    if(point == 0) __fail("Invalid CP932 at byte #{i + 1}. Check the file encoding")
+    points.push(point)
+    i += if(pair) 2 else 1
+  }
+  (textOfCodePoints(points), i)
+}
+
+// Keep the buffer and the recovery journal in Unicode. Produce raw bytes
+// only at the disk boundary, before creating a replacement file.
+export def encodeCp932(text: String, original: String = "", firstLine: Int = 1): String = {
+  prepare()
+  val data: Array<Byte> = Array#empty()
+  mutable line = firstLine
+  mutable col = 1
+  foreach(point in codePoints(text)) {
+    mutable key = if(point < reverse.size()) reverse[point] else 0
+    if(key == 0) __fail("CP932 cannot encode '#{fromCodePoint(point)}' at #{line}:#{col}. Use :set fenc=utf-8")
+    if(key > 255) {
+      // Several vendor codes decode to the same character. Preserve an
+      // existing spelling at the same offset, including on a no-op save.
+      val at = data.size()
+      if(at + 1 < original.byteLength()) {
+        val old = original.byteAt(at) * 256 + original.byteAt(at + 1)
+        if(forward[old] == point) key = old
+      }
+      data.push(byte(key / 256))
+    }
+    data.push(byte(key % 256))
+    if(point == 10) { line += 1; col = 1 } else col += 1
+  }
+  rawText(data)
+}

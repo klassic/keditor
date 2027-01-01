@@ -3,6 +3,7 @@ module session
 import std.math.{max, clamp}
 import screen.{render, renderPair, View, Frame, Segment}
 import document
+import japanese.{isCp932}
 import recovery
 import catalog.{restoreCatalog}
 import recent.{loadHistory, saveHistory}
@@ -98,6 +99,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
   val files: Array<String> = Array#empty()
   val startup: Array<String> = Array#empty()
   mutable batch = false
+  mutable legacy: Boolean? = null
   mutable config = if(hasEnv("KE_CONFIG")) getEnv("KE_CONFIG") else ""
   mutable bundled = hasEnv("KEDITOR_HOME") && !hasEnv("KE_CONFIG")
   mutable options = true
@@ -109,7 +111,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     else if(arg == "--") options = false
     else if(arg == "--help" || arg == "-h") {
       println("keditor — a text editor with Vim keybindings")
-      println("#{command} [--clean] [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
+      println("#{command} [--clean] [--encoding utf-8|cp932] [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
@@ -118,12 +120,13 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     } else if(arg == "--headless") batch = true
     else if(arg == "--clean") { config = ""; bundled = false; rememberDesktop = false }
     else if(arg == "-R") readOnly = true
-    else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config") {
+    else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config" || arg == "--encoding") {
       if(i == argv.size()) __fail("Expected a value after " + arg)
       val value = argv[i]
       i += 1
       if(arg == "--config" || arg == "--plugin" || arg == "--plugin-dir") bundled = false
       if(arg == "--config") config = value
+      else if(arg == "--encoding") legacy = isCp932(value)
       else if(arg == "--plugin") execute("plugin " + value)
       else if(arg == "--plugin-dir") execute("plugindir " + value)
       else startup.push((if(arg == "-c") ":" else "k") + value)
@@ -152,7 +155,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     if(file != "" && Dir#isDirectory(file)) {
       if(bufferCount() == 0) openDocument("")
       explore(file)
-    } else openDocument(file)
+    } else openDocument(file, false, legacy)
   }
   switchBuffer(0)
   status = if(warning != "") warning else "F1  Help    i  Insert    :w  Save    :q  Quit"

@@ -1,0 +1,30 @@
+// Optional independent check against the published CP932.TXT, excluding NUL.
+import japanese
+import std.bytes.{rawText, readBytes}
+import std.file.{readAll, replaceFile, temporaryFile, delete}
+import std.encoding.{fromHex}
+import std.test.{assertEquals}
+val file = temporaryFile()
+{
+  val input = rawText(fromHex("82a00d0ab6"))
+  replaceFile(file, input)
+  assertEquals(readAll(file), input)
+  assertEquals(rawText(readBytes(file)), input)
+  assertEquals(decodeCp932(input), "あ\r\nｶ")
+  assertEquals(encodeCp932("あ\r\nｶ"), input)
+  mutable n = 0
+  foreach(line in readAll(args()[0]).lines()) {
+    if(!startsWith(line, "0x") || startsWith(line, "0x00")) continue
+    val f = split(line, "\t").toArray()
+    if(!startsWith(f[1], "0x")) continue
+    val b = rawText(fromHex(f[0].drop(2)))
+    val u = fromHex(f[1].drop(2))
+    val glyph = fromCodePoint(int(u[0]) * 256 + int(u[1]))
+    assertEquals(decodeCp932(b), glyph)
+    assertEquals(encodeCp932(glyph, b), b)
+    assertEquals(decodeCp932(encodeCp932(glyph)), glyph)
+    n += 1
+  }
+  assertEquals(n, 7914)
+  println("#{n} entries passed")
+} cleanup delete(file)

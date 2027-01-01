@@ -2,6 +2,7 @@ import std.gui.{step, pressKey, close, clipboard, setClipboard}
 import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
+import std.bytes.{readBytes, writeBytes}
 import desktop.{createDesktop, visitDirty}
 import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
 import desktop_search.{findDialog}
@@ -166,6 +167,47 @@ val tmp = temporaryDirectory("ke standard ")
     assert(contains(panel[0], "複製.txt"))
     send("Escape")
     println("The document kept focus while a folder search ran")
+    send("Ctrl+S")
+    val japanese = tmp + "/半角 カナ.txt"
+    writeBytes(japanese, Array#fromList([130B, 160B, 182B, 13B, 10B]))
+    execute("e ++enc=cp932 " + japanese)
+    send("End")
+    send("X")
+    send("Ctrl+S")
+    assertEquals(readBytes(japanese).toList(), [130B, 160B, 182B, 120B, 13B, 10B])
+    def chooseEncoding(cmd: String): Unit = {
+      foreach((name, item) in app.actions) if(name == cmd) {
+        assert(isEnabled(item))
+        click(item)
+        step(false)
+        assert(!isEnabled(item))
+        return ()
+      }
+      __fail("Missing menu item " + cmd)
+    }
+    chooseEncoding("set fenc=utf-8")
+    chooseEncoding("set bomb")
+    send("Ctrl+S")
+    assertEquals(readAll(japanese), "\ufeffあｶx\r\n")
+    chooseEncoding("set fenc=cp932")
+    send("Ctrl+S")
+    assertEquals(readBytes(japanese).toList(), [130B, 160B, 182B, 120B, 13B, 10B])
+    println("CP932 editing, encoding menu and UTF-8 BOM conversion passed")
+    send("End")
+    send("Y")
+    writeBytes(japanese, Array#fromList([130B]))
+    mutable warned = false
+    visitDirty(app, false, (ui) => {
+      warned = true
+      assert(contains(ui.detail, "Invalid CP932"))
+      assert(ui.buttons.containsKey("Save as…"))
+      assert(!ui.buttons.containsKey("Reload from disk") && !ui.buttons.containsKey("Overwrite"))
+      click(ui.buttons["Cancel"])
+      step(false)
+    })
+    assert(warned && dirty())
+    assertEquals(fileText(), "あｶxy\r\n")
+    assertEquals(readBytes(japanese).toList(), [130B])
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)

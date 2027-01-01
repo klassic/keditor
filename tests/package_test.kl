@@ -17,7 +17,7 @@ val dir = temporaryDirectory("ke install ")
   unpackInto(entries, dir)
   val home = dir + "/ke"
   val source = dir + "/日本語.txt"
-  foreach(f in ["README.md", "README-ja.md", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_sdk.kl"])
+  foreach(f in ["README.md", "README-ja.md", "LICENSE-UNICODE.txt", "plugins/WORKSHOP.md", "plugins/WORKSHOP-ja.md", "src/plugin_sdk.kl"])
     assert(Dir#isFile(home + "/" + f))
   val env = %["KE_STATE_HOME": dir + "/private", "KEDITOR_HOME": home, "KE_CONFIG": ""]
   val options = ["--clean", "--plugin-dir", home + "/plugins"]

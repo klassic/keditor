@@ -17,6 +17,9 @@ GETTING STARTED
   Esc                Return to Normal mode
   :w notes.txt       Write to a file. Press Enter to run a command
   Ctrl-S  :w         Save the current file
+  :e ++enc=cp932 file   Open Windows Shift_JIS (default is UTF-8)
+  :set fenc=utf-8    Convert on next save. Use fenc=cp932 for Shift_JIS
+  :set ff=dos        Set CRLF. Use ff=unix for LF, bomb for UTF-8 BOM
   :wq  :x            Save and quit. :x writes only if changed
   :q  :q!            Quit, or discard unsaved changes and quit
   u  Ctrl-R  .       Undo, redo, repeat the last change
@@ -28,6 +31,7 @@ EVERYDAY EDITING
   :Ex folder         Space expands a directory, Enter opens it
   :find mk           Fuzzy file search in the selected directory
   :grep [.kl] word   Search saved files. Enter continues, Esc cancels
+  :grep ++enc=cp932 [.txt] word   Search Windows Shift_JIS files
   :grep! word        Keep editing during search. :grepstop cancels
   Tab in search      Return to the document while the search continues
   :results  :back    Return to results or to the original position

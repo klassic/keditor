@@ -7,9 +7,10 @@ import std.result.{attempt}
 import motion.{Pos}
 import recovery.{stateHome}
 
-record Entry { file: String; row: Int; col: Int; top: Int; left: Int; pinned: Boolean }
-record Session { files: Array<Entry>; recent: Array<String>; root: String; focus: String }
+record Entry { file: String; row: Int; col: Int; top: Int; left: Int; pinned: Boolean; cp932: Boolean? }
+record Session { files: Array<Entry>; recent: Array<String>; root: String; focus: String; japanese: Array<String>? }
 mutable history: Array<String> = Array#empty()
+mutable legacyFiles: Array<String> = Array#empty()
 mutable previous: Session? = null
 mutable location = ""
 mutable file = ""
@@ -31,12 +32,13 @@ export def loadHistory(): Unit = {
     val session: Session = decode(readText(name))
     previous = session
     history = session.recent.copy()
+    legacyFiles = session.japanese ?? Array#empty()
     location = session.root
   }
   file = name
 }
 
-export def rememberFile(name: String, folder: Boolean = false): Unit = {
+export def rememberFile(name: String, folder: Boolean = false, legacy: Boolean = false): Unit = {
   if(name == "") return ()
   val value = absolute(name)
   if(folder) location = value
@@ -46,9 +48,12 @@ export def rememberFile(name: String, folder: Boolean = false): Unit = {
   }
   history.insertAt(0, value)
   if(history.size() > 50) { history.pop(); () }
+  legacyFiles = legacyFiles.filter((f) => f != value && history.contains(f))
+  if(legacy) legacyFiles.push(value)
 }
 
 export def recentFiles(): Array<String> = history.copy()
+export def recentCp932(name: String): Boolean = legacyFiles.contains(name)
 export def lastRoot(): String = location
 
 export def saveHistory(): Unit = {
@@ -59,10 +64,10 @@ export def saveHistory(): Unit = {
       val b = bufferAt(i)
       if(b.path == "" || !Dir#isFile(b.path)) continue
       val point = b.state.cursor
-      files.push(Entry { file = absolute(b.path); row = point.row; col = point.col; top = b.top; left = b.left; pinned = pinned(i) })
+      files.push(Entry { file = absolute(b.path); row = point.row; col = point.col; top = b.top; left = b.left; pinned = pinned(i); cp932 = b.diskCp932 })
     }
     Dir#mkdirs(stateHome())
-    val data = Session { files; recent = history; root = location; focus = if(path == "") "" else absolute(path) }
+    val data = Session { files; recent = history; root = location; focus = if(path == "") "" else absolute(path); japanese = legacyFiles }
     replaceFile(file, encode(data))
   }) match {
     case Ok(_) => ()
@@ -70,12 +75,12 @@ export def saveHistory(): Unit = {
   }
 }
 
-export def restoreFiles(open: (String) => Unit): Unit = {
+export def restoreFiles(open: (String, Boolean) => Unit): Unit = {
   val session = previous ?? __fail("No previous session")
   mutable count = 0
   foreach(item in session.files) {
     if(findBuffer(item.file) >= 0 || !Dir#isFile(item.file)) continue
-    open(item.file)
+    open(item.file, item.cp932 ?? false)
     position(Pos { row = item.row; col = item.col })
     top = item.top
     left = item.left
