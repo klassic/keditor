@@ -41,7 +41,9 @@ In Standard mode, drag or hold Shift and use the arrow keys to select text. Reve
 
 In Standard mode, Ctrl-X cuts the selection. With nothing selected, Ctrl-C and Ctrl-X leave the text and clipboard alone. Check the bottom line for the shortcuts you can use now, or press F1 for the full guide. The Edit menu also lists shortcuts that work in both modes.
 
-When the window is narrow, some toolbar buttons disappear. Press Ctrl-Shift-P to find an available command by name. For example, type `reload from disk` and press Enter. To reload a document with unsaved changes, confirm that you want to discard those changes. If the command is unavailable, check that you have saved the file.
+When the window is narrow, some toolbar buttons disappear. As you zoom in, the shortcut hints at the bottom show fewer commands to fit the available space. Press F1 for the keyboard guide.
+
+Press Ctrl-Shift-P to find an available command by name. For example, type `reload from disk` and press Enter. To reload a document with unsaved changes, confirm that you want to discard those changes. If the command is unavailable, check that you have saved the file.
 
 In View → Settings, adjust the text size (9–28 pt), extra line spacing (0–12 px) and theme. **Use system UI font for wide characters** is on by default. Clear it to use the fixed-pitch font for all text. You can also hold Ctrl and scroll to zoom, then press Ctrl-0 to return to 14 pt. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
 

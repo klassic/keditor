@@ -4,11 +4,12 @@ import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
 import std.bytes.{readBytes, writeBytes}
-import desktop.{createDesktop, palette, visitDirty}
+import desktop.{typingHint, createDesktop, palette, visitDirty}
 import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
 import desktop_search.{findDialog}
 import std.gui.{insertText, click, isEnabled, checkRow, isRowChecked}
-import desktop_preferences.{loadSettings, standard}
+import desktop_preferences.{loadSettings, standard, startWidth, startHeight}
+import std.gui.{canvasSize, windowSize, setWindowSize}
 import document
 import edit.{mode, visual}
 import keys.{failed, feed}
@@ -20,6 +21,8 @@ val tmp = temporaryDirectory("ke standard ")
   openDocument(name)
   loadSettings(false, false)
   val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val gtk = !windows && (hasEnv("DISPLAY") || hasEnv("WAYLAND_DISPLAY"))
+  if(gtk) { startWidth = 420; startHeight = 355 }
   mutable ime = 0
   mutable compared = false
   val app = createDesktop(null, if(windows) () => ime else null, (ui) => {
@@ -44,6 +47,29 @@ val tmp = temporaryDirectory("ke standard ")
       __fail("Missing action " + id)
     }
     step(false)
+    def checkHint(): Unit = {
+      foreach(cols in range(12, 110)) {
+        val hint = typingHint(cols)
+        if(hint == "" || length(hint) >= cols) __fail("Hint does not fit #{cols} columns: " + hint)
+      }
+    }
+    checkHint()
+    if(gtk) {
+      def checkSize(width: Int, height: Int): Unit = {
+        foreach(i in range(0, 15)) { sleep(15); step(false) }
+        val (w, h) = canvasSize(app.paper)
+        println("Requested #{width} x #{height}, window #{windowSize(app.win)}, canvas #{w} x #{h}")
+        assertEquals(w, width)
+        assert(h > 180 && h < height)
+        assert(isVisible(controls("save", true)[1]))
+        assertEquals(isVisible(controls("Outline", false)[1]), width >= 910)
+      }
+      checkSize(420, 355)
+      foreach((w, h) in [(1060, 710), (420, 355), (1060, 710)]) {
+        setWindowSize(app.win, w, h)
+        checkSize(w, h)
+      }
+    }
     assert(standard && mode == "INSERT")
     foreach(id in ["undo", "redo", "cut", "copy"]) assertEquals(controls(id, false).size(), 3)
     controls("saveAll", false)
@@ -62,6 +88,7 @@ val tmp = temporaryDirectory("ke standard ")
     controls("saveAll", true)
     controls("selectAll", true)
     send("Ctrl+A")
+    checkHint()
     controls("cut", true)
     controls("copy", true)
     send("Ctrl+C")

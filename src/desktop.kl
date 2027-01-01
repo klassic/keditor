@@ -117,19 +117,33 @@ def resetDesktop(): Unit = {
   if(preserve) position(cursor, true)
 }
 
-def typingHint(cols: Int): String = {
+export def typingHint(cols: Int): String = {
   if(!standard || prompt != "" || !panel.isEmpty() || line().byteLength() > 65536) return ""
-  if(visual()) {
-    if(cols < 48) return "Ctrl+C Copy   Ctrl+X Cut   Esc Clear"
-    if(cols < 68) return "Ctrl+C Copy   Ctrl+X Cut   Ctrl+V Replace"
-    return "Ctrl+C Copy   Ctrl+X Cut   Ctrl+V Replace   Esc Clear selection"
+  // The last cell is reserved by the status line renderer. Prefer
+  // fewer complete shortcuts over clipping the final label at high zoom.
+  def firstFit(hints: List<String>): String = {
+    foreach(hint in hints) if(length(hint) < cols) return hint
+    ""
   }
-  if(cols < 48) return "Ctrl+S Save   Ctrl+O Open   F1 Help"
-  if(cols < 63) return "Ctrl+S Save   Ctrl+O Open   Ctrl+Z Undo   F1 Help"
-  if(!dirty() && path == "" && lines.size() == 1 && line() == "")
+  if(visual()) return firstFit([
+    "Ctrl+C Copy   Ctrl+X Cut   Ctrl+V Replace   Esc Clear selection",
+    "Ctrl+C Copy   Ctrl+X Cut   Ctrl+V Replace",
+    "Ctrl+C Copy   Ctrl+X Cut   Esc Clear",
+    "Ctrl+C Copy  Ctrl+X Cut  Esc Clear",
+    "Ctrl+C Copy   Ctrl+X Cut",
+    "Ctrl+C Copy", "Esc Clear", "F1"
+  ])
+  if(cols >= 63 && !dirty() && path == "" && lines.size() == 1 && line() == "")
     return "Type to edit   Ctrl+O Open   Ctrl+S Save   F1 Help   F12 Vim"
-  if(cols < 94) return "Ctrl+S Save   Ctrl+A Select all   Ctrl+Z Undo   Ctrl+F Find"
-  "Ctrl+S Save   Ctrl+A Select all   Shift+Arrows Select   Ctrl+Z Undo   Ctrl+F Find   F1 Help"
+  firstFit([
+    "Ctrl+S Save   Ctrl+A Select all   Shift+Arrows Select   Ctrl+Z Undo   Ctrl+F Find   F1 Help",
+    "Ctrl+S Save   Ctrl+A Select all   Ctrl+Z Undo   Ctrl+F Find",
+    "Ctrl+S Save   Ctrl+O Open   Ctrl+Z Undo   F1 Help",
+    "Ctrl+S Save   Ctrl+O Open   F1 Help",
+    "Ctrl+S Save   Ctrl+O Open",
+    "Ctrl+S Save   F1 Help",
+    "Ctrl+S Save", "F1 Help", "F1"
+  ])
 }
 
 export def redraw(app: Desktop): Unit = {
@@ -586,10 +600,11 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   val view = menu(win, "View")
   val plugins = menu(win, "Plugins")
   val help = menu(win, "Help")
+  // A toolbar sized to all its buttons can prevent the window from
+  // shrinking far enough to hide the optional groups on Windows and GTK.
   val bar = toolbar(win)
-  // The Windows toolbar otherwise forces every button into the minimum
-  // window width. Its contents can use the full width of the window.
-  if(hasEnv("OS") && getEnv("OS") == "Windows_NT") { bar.width(300); () }
+  val gtk = hasEnv("DISPLAY") || hasEnv("WAYLAND_DISPLAY")
+  if(gtk || (hasEnv("OS") && getEnv("OS") == "Windows_NT")) { bar.width(300); () }
   val optional: Array<(Int, Widget)> = Array#empty()
   val area = editorArea(win)
   val paper = area.paper
@@ -759,7 +774,12 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   onMouse(paper, (e) => pointAt(app, e))
   onResize(paper, (w, h) => redraw(app))
   // Panel resize events are not available on every backend in 0.17.0.
+  mutable fittedWidth = 0
+  mutable fittedHeight = 0
   def fit(w: Int, h: Int): Unit = {
+    if(w <= 0 || h <= 0 || (w == fittedWidth && h == fittedHeight)) return ()
+    fittedWidth = w
+    fittedHeight = h
     // Keep the keyboard and menu paths available even when a group is
     // hidden. Set the visibility only on transitions to avoid a relayout
     // loop while the user is dragging a window edge.
@@ -795,6 +815,12 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
     if(scanning() && (pollScan() || !searchInBackground())) redraw(app)
   })
   every(win, 75, () => {
+    // GTK 0.17.0 may omit both resize callbacks (klassic/klassic#1043).
+    // Reuse the drag timer. A matching size needs no layout or repaint.
+    if(gtk) {
+      val (w, h) = windowSize(win)
+      fit(w, h)
+    }
     val e = dragEvent
     if(e != null && dragging) {
       val pane = hitPane(0, 0, false)

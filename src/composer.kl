@@ -21,7 +21,7 @@ export def editorArea(win: Widget): EditorArea = {
   // the window can grow but can no longer shrink.
   val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
   val holder = panel(win).grow()
-  if(windows) { holder.width(300).height(180); () }
+  if(windows || hasEnv("DISPLAY") || hasEnv("WAYLAND_DISPLAY")) { holder.width(300).height(180); () }
   val front = if(windows) textField(holder) else null
   val paper = canvas(holder, 300, 180)
   val field = front ?? textField(holder)
