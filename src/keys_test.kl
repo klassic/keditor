@@ -1,4 +1,5 @@
 import commands
+import std.bytes.{writeBytes, readBytes}
 import document
 import keys
 import std.test.{assertEquals, assertFails}
@@ -11,6 +12,144 @@ def fresh(text: String): Unit = {
   running = true
   openBuffer("")
   lines = Array#fromList(split(text, "\n"))
+}
+
+@test
+def tab_after_halfwidth_kana_uses_the_next_grid_stop(): Unit = {
+  fresh("Ａﾊﾟ")
+  execute("set expandtab tabstop=4")
+  feed("A")
+  feed("tab")
+  feed("escape")
+  assertEquals(lines[0], "Ａﾊﾟ    ")
+  typeKeys("0lx")
+  assertEquals(lines[0], "Ａ    ")
+}
+
+@test
+def reload_missing_file_preserves_text_and_undo(): Unit = {
+  val file = temporaryFile()
+  {
+    fresh("other")
+    write(file, "原文\r\n")
+    openDocument(file)
+    delete(file)
+    assertFails(() => execute("e"))
+    assertEquals(fileText(), "原文\r\n")
+    assert(!dirty())
+    checkpoint()
+    lines[0] = "校正中"
+    val caret = here()
+    assertFails(() => execute("e!"))
+    assertEquals(fileText(), "校正中\r\n")
+    assert(dirty() && here() == caret)
+    undoChange(true)
+    assertEquals(fileText(), "原文\r\n")
+    assert(!dirty())
+    write(file, "")
+    execute("e")
+    assertEquals(fileText(), "")
+    closeBuffer(false)
+  } cleanup {
+    write(file, "")
+    delete(file)
+  }
+}
+
+@test
+def delayed_open_detects_disk_changes_and_duplicate_tabs(): Unit = {
+  val file = temporaryFile()
+  def settle(): Unit = {
+    val deadline = Time#nowMillis() + 20000L
+    while(opening() && Time#nowMillis() < deadline) {
+      if(!pollOpen()) sleep(5)
+    }
+    assert(!opening())
+  }
+  {
+    fresh("draft")
+    checkpoint()
+    lines[0] = "written here"
+    val current = active
+    val count = bufferCount()
+    val data = "駅のホーム\r\n".repeat(40000)
+    write(file, data)
+    requestOpen(file, true)
+    assert(opening() && active == current)
+    write(file, "outside")
+    settle()
+    assert(failed && contains(status, "changed while opening"))
+    assert(active == current && dirty() && line() == "written here" && bufferCount() == count)
+    write(file, data)
+    requestOpen(file, true)
+    openDocument(file)
+    checkpoint()
+    lines[0] = "edited"
+    settle()
+    assert(failed && contains(status, "Already open"))
+    assert(bufferCount() == count + 1 && dirty() && line() == "edited")
+    closeBuffer(true)
+    switchBuffer(current)
+    requestOpen(file, true)
+    cancelOpen()
+    assert(!opening() && !pollOpen() && findBuffer(file) < 0)
+    undoChange(true)
+    assert(!dirty() && line() == "draft")
+  } cleanup {
+    cancelOpen()
+    delete(file)
+  }
+}
+
+@test
+def a_save_follows_its_buffer_across_tabs_and_preserves_new_edits(): Unit = {
+  val file = temporaryFile()
+  {
+    write(file, "before")
+    fresh("other")
+    val previous = active
+    openBuffer(file)
+    checkpoint()
+    lines = Array#new(10000, "あ".repeat(20))
+    crlf = true
+    bom = true
+    val snapshot = fileText()
+    assert(deferSave())
+    assertFails(() => execute("w!"))
+    assertFails(() => execute("bd!"))
+    assertFails(() => execute("e!"))
+    assertFails(() => execute("qa!"))
+    checkpoint()
+    lines[0] = "edited"
+    switchBuffer(previous)
+    val deadline = Time#nowMillis() + 10000L
+    while(!pollSave() && Time#nowMillis() < deadline) sleep(5)
+    assert(!saving() && !failed && line() == "other" && !dirty())
+    assert(readAll(file) == snapshot)
+    switchBuffer(findBuffer(file))
+    assert(dirty() && line() == "edited")
+    undoChange(true)
+    assert(!dirty() && fileText() == snapshot)
+    closeBuffer(false)
+  } cleanup {
+    cancelSave()
+    delete(file)
+  }
+}
+
+@test
+def selected_row_commands_share_history_and_insert_simultaneously() = {
+  fresh("東京\nA\nB")
+  typeKeys(":1,3cursors 2\n駅")
+  assertEquals(lines.toList(), ["東駅京", "A駅", "B駅"])
+  typeKeys("!\u001bu")
+  assertEquals(lines.toList(), ["東京", "A", "B"])
+  typeKeys(":2,3moveup\n")
+  assertEquals(lines.toList(), ["A", "B", "東京"])
+  typeKeys(":1,2movedown\n:2,3duplicate\n")
+  assertEquals(lines.toList(), ["東京", "A", "B", "A", "B"])
+  typeKeys(":set pairs\nggi(x)\u001b:set nopairs\n")
+  assertEquals(line(), "(x)東京")
 }
 
 @test
@@ -254,6 +393,69 @@ def visual_substitution_and_bad_regex_recovery() = {
 }
 
 @test
+def save_as_only_replaces_the_reviewed_destination(): Unit = {
+  val target = temporaryFile()
+  val other = temporaryFile()
+  {
+    fresh("本文")
+    typeKeys("A!\u001b")
+    write(target, "old\r\n")
+    val reviewed = replacementTarget(target) ?? __fail("Missing file")
+    write(other, "old\r\n")
+    assertFails(() => saveDocument(other, true, true, reviewed))
+    assertEquals(readAll(other), "old\r\n")
+    write(target, "new\r\n")
+    assertFails(() => saveDocument(target, true, true, reviewed))
+    assertEquals(readAll(target), "new\r\n")
+    assert(dirty() && path == "")
+    assertEquals(line(), "本文!")
+    undoChange(true)
+    assertEquals(line(), "本文")
+    undoChange(false)
+    delete(target)
+    assertFails(() => saveDocument(target, true, true, reviewed))
+    assert(!Dir#isFile(target) && dirty() && path == "")
+    write(target, "latest")
+    saveDocument(target, true, true, replacementTarget(target))
+    assertEquals(readAll(target), "本文!\n")
+    assert(path == target && !dirty())
+  } cleanup {
+    if(Dir#isFile(target)) delete(target)
+    delete(other)
+  }
+}
+
+@test
+def overwrite_compares_cp932_bytes_and_bom_before_discarding_changes(): Unit = {
+  val file = temporaryFile()
+  {
+    writeBytes(file, Array#fromList([130B, 160B, 13B, 10B]))
+    openBuffer(file, false, true)
+    typeKeys("A!\u001b")
+    writeBytes(file, Array#fromList([130B, 162B, 13B, 10B]))
+    val (review, diff) = diskComparison()
+    assert(contains(diff.join("\n"), "い"))
+    writeBytes(file, Array#fromList([130B, 164B, 13B, 10B]))
+    assertFails(() => saveDocument(file, true, false, review))
+    assertEquals(readBytes(file).toList(), [130B, 164B, 13B, 10B])
+    assertEquals(fileText(), "あ!\r\n")
+    val (current, _) = diskComparison()
+    saveDocument(file, true, false, current)
+    assertEquals(readBytes(file).toList(), [130B, 160B, 33B, 13B, 10B])
+    write(file, "\ufeffdraft")
+    openDocument(file, true, false)
+    typeKeys("A!\u001b")
+    write(file, "\ufeffother")
+    val (utf, _) = diskComparison()
+    write(file, "other")
+    assertFails(() => openDocument(file, true, review = utf))
+    assertFails(() => saveDocument(file, true, false, utf))
+    assert(dirty() && bom && !eol && fileText() == "\ufeffdraft!")
+    assertEquals(readAll(file), "other")
+  } cleanup delete(file)
+}
+
+@test
 def conflict_and_saved_revision_are_independent_of_history() = {
   val name = temporaryFile()
   {
@@ -284,4 +486,271 @@ def quit_and_buffer_switches_keep_hidden_changes() = {
   assert(dirty())
   assertFails(() => execute("q"))
   assert(running)
+}
+
+@test
+def paste_has_its_own_history_inside_insert() = {
+  fresh("")
+  typeKeys("iA")
+  feed("paste:東京")
+  typeKeys("B\u001bu")
+  assertEquals(line(), "A東京")
+  typeKeys("u")
+  assertEquals(line(), "A")
+  feed("ctrl-r")
+  assertEquals(line(), "A東京")
+}
+
+@test
+def bom_changes_are_undoable() = {
+  fresh("plain")
+  execute("set bomb")
+  assertEquals(fileText(), "\ufeffplain\n")
+  execute("undo")
+  assertEquals(fileText(), "plain\n")
+}
+
+@test
+def conflict_preview_never_discards_the_draft() = {
+  val name = temporaryFile()
+  {
+    write(name, "original")
+    openBuffer(name)
+    typeKeys("A!\u001b")
+    write(name, "external")
+    execute("diskdiff")
+    assert(contains(panel.join("\n"), "external"))
+    assert(contains(panel.join("\n"), "original!"))
+    feed("escape")
+    assertEquals(fileText(), "original!")
+    assertEquals(readAll(name), "external")
+  } cleanup delete(name)
+}
+
+@test
+def conflict_preview_shows_the_changed_text_after_a_long_prefix() = {
+  val name = temporaryFile()
+  {
+    val prefix = "同じ部分".repeat(200)
+    write(name, prefix + "原稿\n")
+    openBuffer(name)
+    typeKeys("A!\u001b")
+    write(name, prefix + "外部\n")
+    val diff = diskDiff().join("\n")
+    assert(contains(diff, "外部"))
+    assert(contains(diff, "原稿!"))
+    assertEquals(fileText(), prefix + "原稿!\n")
+    assertEquals(readAll(name), prefix + "外部\n")
+  } cleanup delete(name)
+}
+
+@test
+def preview_panel_cancels_or_applies_checked_changes() = {
+  fresh("南口 南口\n南口")
+  typeKeys(":preview 南口 => 北口\n")
+  assertEquals(panel.size(), 3)
+  typeKeys("j \u001b")
+  assertEquals(lines[0], "南口 南口")
+  assert(!dirty())
+  typeKeys(":preview 南口 => 北口\nj \n")
+  assertEquals(lines.toList(), ["北口 南口", "北口"])
+  typeKeys("u")
+  assertEquals(lines.toList(), ["南口 南口", "南口"])
+  assert(!dirty())
+}
+
+@test
+def shiftJisIsExplicitAndLossless() = {
+  val file = temporaryFile()
+  {
+    fresh("original")
+    val raw = [130B, 160B, 13B, 10B, 182B]
+    writeBytes(file, Array#fromList(raw))
+    assertFails(() => openBuffer(file))
+    execute("e ++enc=sjis " + file)
+    assertEquals(fileText(), "あ\r\nｶ")
+    assertEquals(formatLabel(bufferAt(active).state), "CP932 CRLF noeol")
+    execute("w")
+    assertEquals(readBytes(file).toList(), raw)
+    typeKeys("GA🙂\u001b")
+    assertFails(() => execute("w!"))
+    assertEquals(readBytes(file).toList(), raw)
+    assertEquals(fileText(), "あ\r\nｶ🙂")
+    assert(dirty())
+    typeKeys("u")
+    assert(!dirty())
+    execute("set fenc=utf-8")
+    assert(dirty())
+    typeKeys("u")
+    assert(!dirty())
+    execute("e!")
+    assertEquals(fileText(), "あ\r\nｶ")
+    execute("set fenc=utf-8 bomb")
+    execute("w")
+    assertEquals(readText(file), "\ufeffあ\r\nｶ")
+    execute("set fileencoding=cp932")
+    assertFails(() => execute("set bomb"))
+    execute("w")
+    assertEquals(readBytes(file).toList(), raw)
+  } cleanup delete(file)
+}
+
+@test
+def failedConversionKeepsBomAndHistory() = {
+  fresh("A🙂")
+  execute("set bomb")
+  assertFails(() => execute("set fenc=cp932"))
+  assert(!cp932 && bom && dirty())
+  assertEquals(fileText(), "\ufeffA🙂\n")
+  typeKeys("u")
+  assert(!dirty() && !bom)
+  feed("ctrl-r")
+  assert(bom)
+}
+
+@test
+def cp932KeepsItsDiskEncodingDuringConversionAndReopen() = {
+  val file = temporaryFile()
+  {
+    fresh("previous")
+    writeBytes(file, Array#fromList([130B, 160B]))
+    execute("e ++enc=cp932 " + file)
+    execute("set fenc=utf8")
+    writeBytes(file, Array#fromList([130B, 162B]))
+    assertFails(() => execute("w"))
+    assertEquals(line(), "あ")
+    val diff = diskDiff().join("\n")
+    assert(contains(diff, "CP932") && contains(diff, "い") && contains(diff, "UTF-8"))
+    execute("e!")
+    assert(cp932 && line() == "い")
+    execute("bd")
+    execute("reopen")
+    assert(cp932 && line() == "い")
+    execute("bd")
+    execute("recent")
+    feed("enter")
+    assert(cp932 && line() == "い")
+    execute("bd")
+  } cleanup delete(file)
+}
+
+@test
+def utf8_validation_rejects_invalid_sequences_before_editing() = {
+  val file = temporaryFile()
+  {
+    write(file, "東京\t🙂e\u0301")
+    assertEquals(readText(file), "東京\t🙂e\u0301")
+    foreach(bytes in [[192B, 128B], [224B, 128B, 128B], [237B, 160B, 128B], [240B, 128B, 128B, 128B], [244B, 144B, 128B, 128B], [128B], [226B, 130B], [130B, 160B]]) {
+      writeBytes(file, Array#fromList(bytes))
+      assertFails(() => readText(file))
+    }
+  } cleanup delete(file)
+}
+@test
+def insert_keys_respect_graphemes(): Unit = {
+  fresh("A👩‍💻e\u0301\t京")
+  feed("i")
+  feed("right")
+  feed("right")
+  assertEquals(col, 4)
+  feed("delete")
+  assertEquals(line(), "A👩‍💻\t京")
+  feed("backspace")
+  assertEquals(line(), "A\t京")
+  feed("escape")
+  feed("u")
+  assertEquals(line(), "A👩‍💻e\u0301\t京")
+}
+
+@test
+def normal_edit_keeps_combining_marks_and_emoji_intact(): Unit = {
+  val original = "Aか\u3099👩‍💻\t駅"
+  foreach((keys, expected) in [
+    ("lx", "A👩‍💻\t駅"), ("l2x", "A\t駅"), ("3l2X", "A\t駅"),
+    ("ldl", "A👩‍💻\t駅"), ("2ldh", "A👩‍💻\t駅"), ("ld2l", "A\t駅"),
+    ("2lrZ", "Aか\u3099Z\t駅"), ("l2rZ", "AZZ\t駅"), ("2l4rZ", original),
+    ("2lRZ\u001b", "Aか\u3099Z\t駅"), ("2lsZ\u001b", "Aか\u3099Z\t駅"),
+    ("2la!\u001b", "Aか\u3099👩‍💻!\t駅"), ("lvld", "A\t駅"), ("2lvhd", "A\t駅"),
+    ("2lvyP", "Aか\u3099👩‍💻👩‍💻\t駅"), ("lyllp", "Aか\u3099👩‍💻か\u3099\t駅")
+  ]) {
+    fresh(original)
+    typeKeys(keys)
+    if(failed || line() != expected) __fail(keys + " produced " + line() + " instead of " + expected)
+    if(expected != original) {
+      feed("u")
+      assertEquals(line(), original)
+      feed("ctrl-r")
+      assertEquals(line(), expected)
+    }
+  }
+}
+
+@test
+def normal_cursor_is_at_the_start_of_the_displayed_character(): Unit = {
+  fresh("A👩‍💻か\u3099")
+  typeKeys("2l")
+  assertEquals(col, 4)
+  typeKeys("lh")
+  assertEquals(col, 1)
+  typeKeys("$")
+  assertEquals(col, 4)
+  typeKeys("A🇯🇵\u001b")
+  assertEquals(col, 6)
+  typeKeys("x")
+  assertEquals(line(), "A👩‍💻か\u3099")
+  assertEquals(col, 4)
+  fresh("0123\nA👩‍💻B\n0123")
+  typeKeys("3lj")
+  assertEquals(col, 1)
+  typeKeys("j")
+  assertEquals(col, 3)
+}
+
+@test
+def block_and_multiple_cursors_do_not_split_clusters(): Unit = {
+  fresh("abc\nA👩‍💻B\nAか\u3099B\nabc")
+  typeKeys("ll")
+  feed("ctrl-v")
+  typeKeys("3jd")
+  assertEquals(lines.join("\n"), "ab\nAB\nAB\nab")
+  feed("u")
+  execute("%cursors")
+  typeKeys("!\u001b")
+  assertEquals(lines.join("\n"), "ab!c\nA!👩‍💻B\nA!か\u3099B\nab!c")
+}
+
+@test
+def prompt_edits_whole_graphemes(): Unit = {
+  fresh("東京")
+  typeKeys("/か\u3099👩‍💻駅")
+  feed("left")
+  feed("backspace")
+  assertEquals(prompt, "/か\u3099駅")
+  feed("left")
+  assertEquals(caret, 1)
+  feed("delete")
+  assertEquals(prompt, "/駅")
+  feed("escape")
+}
+
+@test
+def block_insert_and_change_follow_each_rows_cluster_edges(): Unit = {
+  foreach((action, middle) in [("I", "A!👩‍💻B"), ("A", "A👩‍💻!B"), ("c", "A!B")]) {
+    fresh("abc\nA👩‍💻B\nabc")
+    typeKeys("ll")
+    feed("ctrl-v")
+    typeKeys("2j" + action + "!\u001b")
+    assertEquals(lines[1], middle)
+    feed("u")
+    assertEquals(lines.join("\n"), "abc\nA👩‍💻B\nabc")
+  }
+}
+
+@test
+def replace_mode_consumes_one_character_per_typed_cluster(): Unit = {
+  fresh("甲乙丙丁")
+  typeKeys("Rか\u3099👩‍💻\u001b")
+  assertEquals(line(), "か\u3099👩‍💻丙丁")
+  feed("u")
+  assertEquals(line(), "甲乙丙丁")
 }

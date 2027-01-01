@@ -1,0 +1,513 @@
+import desktop_grid.{caretX, caretY}
+import std.gui.{dragAt, Widget, step, pressKey, close, clipboard, setClipboard}
+import std.file.{temporaryDirectory, readAll, write, delete}
+import std.dir.{deleteTree}
+import std.test.{assertEquals}
+import std.result.{attempt}
+import std.bytes.{readBytes, writeBytes}
+import desktop.{typingHint, createDesktop, palette, visitDirty}
+import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
+import desktop_search.{findDialog}
+import std.gui.{insertText, click, isEnabled}
+import desktop_preferences.{loadSettings, standard, startWidth, startHeight}
+import std.gui.{canvasSize, windowSize, setWindowSize}
+import document
+import edit.{mode, visual}
+import keys.{failed, feed}
+import commands.{openDocument, execute, scanning, panel}
+
+val tmp = temporaryDirectory("ke standard ")
+{
+  val name = tmp + "/初稿.txt"
+  openDocument(name)
+  loadSettings(false, false)
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val gtk = !windows && (hasEnv("DISPLAY") || hasEnv("WAYLAND_DISPLAY"))
+  if(gtk) { startWidth = 420; startHeight = 355 }
+  mutable ime = 0
+  mutable compared = false
+
+  val app = createDesktop(null, if(windows) () => ime else null, (ui) => {
+    assert(contains(ui.detail, "external"))
+    assert(ui.buttons.containsKey("Save as…") && ui.buttons.containsKey("Overwrite"))
+    compared = true
+    click(ui.buttons["Cancel"])
+    step(false)
+  })
+
+  val before = clipboard()
+  {
+    def send(key: String): Unit = {
+      pressKey(app.paper, key)
+      step(false)
+      if(failed) __fail(status)
+    }
+    def controls(id: String, enabled: Boolean): Array<Widget> = {
+      foreach(entry in app.actions) if(entry.id == id) {
+        foreach(item in entry.widgets) if(isEnabled(item) != enabled) __fail("Wrong enabled state for " + id)
+        return entry.widgets
+      }
+      __fail("Missing action " + id)
+    }
+
+    step(false)
+
+    // Both editors start in Vim Normal mode. Moving on an empty line
+    // must not insert a literal h, j, k or l.
+    assert(!standard && mode == "NORMAL")
+    foreach(key in ["H", "J", "K", "L"]) send(key)
+    assertEquals(line(), "")
+    assert(!dirty())
+    send("F12")
+    assert(standard && mode == "INSERT")
+
+    def checkHint(): Unit = {
+      foreach(cols in range(12, 110)) {
+        val hint = typingHint(cols)
+        if(hint == "" || length(hint) >= cols) __fail("Hint does not fit #{cols} columns: " + hint)
+      }
+    }
+    checkHint()
+    if(gtk) {
+      def checkSize(width: Int, height: Int): Unit = {
+        foreach(i in range(0, 15)) { sleep(15); step(false) }
+        val (w, h) = canvasSize(app.paper)
+        println("Requested #{width} x #{height}, window #{windowSize(app.win)}, canvas #{w} x #{h}")
+        assertEquals(w, width)
+        assert(h > 180 && h < height)
+        assert(isVisible(controls("save", true)[1]))
+        assertEquals(isVisible(controls("Outline", false)[1]), width >= 910)
+      }
+      checkSize(420, 355)
+      foreach((w, h) in [(1060, 710), (420, 355), (1060, 710)]) {
+        setWindowSize(app.win, w, h)
+        checkSize(w, h)
+      }
+    }
+    assert(standard && mode == "INSERT")
+    foreach(id in ["undo", "redo", "cut", "copy"]) assertEquals(controls(id, false).size(), 3)
+    controls("saveAll", false)
+    controls("selectAll", false)
+    controls("only", false)
+    controls("reopen", false)
+    send("H")
+    send("I")
+
+    setClipboard("preserve")
+    send("Ctrl+X")
+    assertEquals(fileText(), "hi\n")
+    assertEquals(clipboard(), "preserve")
+    send("Ctrl+C")
+    assertEquals(clipboard(), "preserve")
+    controls("undo", true)
+    controls("saveAll", true)
+    controls("selectAll", true)
+    send("Ctrl+A")
+    checkHint()
+    controls("cut", true)
+    controls("copy", true)
+    send("Ctrl+C")
+    assertEquals(clipboard(), "hi")
+    send("Escape")
+    send("End")
+    send("Ctrl+V")
+    assertEquals(fileText(), "hihi\n")
+    send("Ctrl+Z")
+    assertEquals(fileText(), "hi\n")
+
+    click(controls("redo", true)[2])
+    step(false)
+    assertEquals(fileText(), "hihi\n")
+
+    click(controls("undo", true)[1])
+    step(false)
+    assertEquals(fileText(), "hi\n")
+    send("Ctrl+S")
+    assertEquals(readAll(name), "hi\n")
+    controls("saveAll", false)
+    val savedCaret = here()
+    delete(name)
+    click(controls("reloadDisk", true)[0])
+    step(false)
+    assertEquals(fileText(), "hi\n")
+    assert(failed && contains(status, "Save as") && !dirty() && here() == savedCaret)
+    write(name, "hi\n")
+    failed = false
+
+    palette(app, (ui) => {
+      step(false)
+      insertText(ui.input, "Cut")
+      step(false)
+      assert(!isEnabled(ui.run))
+
+      click(ui.cancel)
+      step(false)
+    })
+
+    palette(app, (ui) => {
+      step(false)
+      insertText(ui.input, "select all")
+      step(false)
+      assert(isEnabled(ui.run))
+
+      click(ui.run)
+      step(false)
+    })
+    assert(visual())
+
+    click(controls("cut", true)[1])
+    step(false)
+    assertEquals(line(), "")
+    send("Ctrl+Z")
+    assertEquals(line(), "hi")
+    assert(!dirty())
+
+    println("Menu, toolbar, context, palette and guarded clipboard actions passed")
+    send("Ctrl+Shift+W")
+    assertEquals(path, "")
+    openDocument(name)
+    assertEquals(fileText(), "hi\n")
+    send("F12")
+    assert(!standard && mode == "NORMAL")
+    send("Ctrl+V")
+    assertEquals(mode, "V-BLOCK")
+    send("Escape")
+    send("F12")
+    assert(standard && mode == "INSERT")
+    send("End")
+    click(controls("vs", true)[0])
+    step(false)
+    send("Home")
+    click(controls("wincmd", true)[0])
+    step(false)
+    assertEquals(col, 2)
+    click(controls("only", true)[0])
+    step(false)
+    send("Ctrl+Tab")
+    assertEquals(path, "")
+    send("Ctrl+Tab")
+    assert(path == name && col == 2)
+    send("Home")
+    foreach(apply in [false, true]) {
+      findDialog(app.win, () => (), (ui) => {
+        step(false)
+        insertText(ui.pattern, "h")
+        insertText(ui.replacement, "駅")
+        step(false)
+        assert(isEnabled(ui.apply))
+        click(if(apply) ui.apply else ui.cancel)
+        step(false)
+        ()
+      })
+      assertEquals(fileText(), if(apply) "駅i\n" else "hi\n")
+    }
+    undoChange(true)
+    assertEquals(fileText(), "hi\n")
+    send("End")
+    send("X")
+    val second = tmp + "/次稿.txt"
+    dropFiles(app.win, [second])
+    step(false)
+    send("Y")
+    val caret = here()
+    val questions: Array<String> = Array#empty()
+    visitDirty(app, true, (ui) => {
+      questions.push(ui.message)
+      click(ui.buttons[if(questions.size() == 1) "Discard" else "Cancel"])
+      step(false)
+    })
+    assert(isOpen(app.win))
+    assertEquals(questions.size(), 2)
+    assert(contains(questions[0], "初稿.txt") && contains(questions[1], "次稿.txt"))
+    assert(bufferDirty(findBuffer(name)) && bufferDirty(findBuffer(second)))
+    assertEquals(readAll(name), "hi\n")
+    assertEquals(fileText(), "y\n")
+    assertEquals(here(), caret)
+    write(second, "外部\n")
+    visitDirty(app, false, (ui) => {
+      assert(contains(ui.detail, "外部") && contains(ui.detail, "+ 1  y"))
+      click(ui.buttons["Cancel"])
+      step(false)
+    })
+    assertEquals(readAll(name), "hix\n")
+    assertEquals(readAll(second), "外部\n")
+    assert(dirty() && !bufferDirty(findBuffer(name)))
+    val copy = tmp + "/複製.txt"
+    scriptDialogs(Some(copy))
+    visitDirty(app, false, (ui) => { click(ui.buttons["Save as…"]); step(false); () })
+    assertEquals(readAll(second), "外部\n")
+    assertEquals(readAll(copy), "y\n")
+    send("End")
+    send("Z")
+    val beforeReview = here()
+    // The other writer can save again while the comparison is open.
+    // Same-length changes and a recreated empty file must invalidate it.
+    foreach(action in ["Overwrite", "Reload from disk", "Recreate"]) {
+      val removed = action == "Recreate"
+      if(removed) delete(copy) else write(copy, "外部1\n")
+      val later = if(removed) "" else "外部2\n"
+      val result = attempt(() => visitDirty(app, false, (ui) => {
+        assert(contains(ui.detail, if(removed) "removed" else "外部1"))
+        write(copy, later)
+        click(ui.buttons[if(removed) "Overwrite" else action])
+        step(false)
+      }))
+      assertEquals(readAll(copy), later)
+      assertEquals(fileText(), "yz\n")
+      assert(dirty() && here() == beforeReview)
+      result match {
+        case Err(reason) => assert(contains(reason, "changed again"))
+        case Ok(_) => __fail("Accepted a stale " + action)
+      }
+    }
+    println("Stale overwrite, reload and recreation left both copies intact")
+    write(copy, "新しい版\n")
+    visitDirty(app, false, (ui) => { click(ui.buttons["Reload from disk"]); step(false); () })
+    assertEquals(fileText(), "新しい版\n")
+    send("End")
+    send("Z")
+    delete(copy)
+    visitDirty(app, false, (ui) => {
+      assert(!ui.buttons.containsKey("Reload from disk"))
+      click(ui.buttons["Overwrite"])
+      step(false)
+    })
+    assertEquals(readAll(copy), "新しい版z\n")
+    assert(!dirty())
+    if(windows) {
+      // Simulate transitions from the native IME, using the actual field,
+      // focus, event loop, shortcut dispatch and editor undo history.
+      def tick(): Unit = {
+        foreach(i in range(0, 8)) { sleep(12); step(false) }
+      }
+      focus(app.paper)
+      send("Home")
+      ime = 1
+      tick()
+      assert(isVisible(app.area.field))
+      ime = 2
+      tick()
+      insertText(app.area.field, "仮")
+      tick()
+      assert(!dirty())
+      setText(app.area.field, "")
+      ime = 1
+      tick()
+      assert(!dirty())
+      insertText(app.area.field, "東京")
+      tick()
+      assertEquals(fileText(), "東京新しい版z\n")
+      assertEquals(col, 2)
+      pressKey(app.win, "Right")
+      tick()
+      assertEquals(col, 3)
+      ime = 0
+      tick()
+      assert(!isVisible(app.area.field))
+      send("Ctrl+Z")
+      assertEquals(fileText(), "新しい版z\n")
+      assert(!dirty())
+      println("Automatic IME cancellation, commit, Right and Undo passed")
+    }
+    send("End")
+    execute("grep! 新しい版")
+    assert(scanning() && panel.isEmpty())
+    send("T")
+    foreach(i in range(0, 60)) {
+      if(!scanning()) break
+      sleep(15)
+      step(false)
+    }
+    assert(!scanning() && panel.isEmpty())
+    send("X")
+    assertEquals(fileText(), "新しい版ztx\n")
+    execute("results")
+    assertEquals(panel.size(), 1)
+    assert(contains(panel[0], "複製.txt"))
+    send("Escape")
+    println("The document kept focus while a folder search ran")
+    send("Ctrl+S")
+    val japanese = tmp + "/半角 カナ.txt"
+    writeBytes(japanese, Array#fromList([130B, 160B, 182B, 13B, 10B]))
+    execute("e ++enc=cp932 " + japanese)
+    send("End")
+    send("X")
+    send("Ctrl+S")
+    assertEquals(readBytes(japanese).toList(), [130B, 160B, 182B, 120B, 13B, 10B])
+    def chooseEncoding(cmd: String): Unit = {
+      foreach(entry in app.actions) if(entry.id == cmd) {
+        val item = entry.widgets[0]
+        assert(isEnabled(item))
+        click(item)
+        step(false)
+        assert(!isEnabled(item))
+        return ()
+      }
+      __fail("Missing menu item " + cmd)
+    }
+    chooseEncoding("set fenc=utf-8")
+    chooseEncoding("set bomb")
+    send("Ctrl+S")
+    assertEquals(readAll(japanese), "\ufeffあｶx\r\n")
+    chooseEncoding("set fenc=cp932")
+    send("Ctrl+S")
+    assertEquals(readBytes(japanese).toList(), [130B, 160B, 182B, 120B, 13B, 10B])
+    println("CP932 editing, encoding menu and UTF-8 BOM conversion passed")
+    send("End")
+    send("Y")
+    writeBytes(japanese, Array#fromList([130B]))
+    mutable warned = false
+    visitDirty(app, false, (ui) => {
+      warned = true
+      assert(contains(ui.detail, "Invalid CP932"))
+      assert(ui.buttons.containsKey("Save as…"))
+      assert(!ui.buttons.containsKey("Reload from disk") && !ui.buttons.containsKey("Overwrite"))
+      click(ui.buttons["Cancel"])
+      step(false)
+    })
+    assert(warned && dirty())
+    assertEquals(fileText(), "あｶxy\r\n")
+    assertEquals(readBytes(japanese).toList(), [130B])
+    val large = tmp + "/大原稿.txt"
+    write(large, "A\n")
+    execute("e ++enc=cp932 " + large)
+    checkpoint()
+    lines = Array#new(40000, "あ".repeat(64))
+    send("Ctrl+S")
+    assert(readAll(large) == "A\n")
+    send("Ctrl+G")
+    assert(!saving() && dirty() && readAll(large) == "A\n")
+    def waitForSave(): Unit = {
+      val until = Time#nowMillis() + 30000L
+      while(saving() && Time#nowMillis() < until) {
+        sleep(10)
+        step(false)
+      }
+      assert(!saving())
+    }
+    send("Ctrl+S")
+    send("X")
+    waitForSave()
+    assert(!failed && dirty() && lines[0] == "x" + "あ".repeat(64))
+    assert(readAll(large).byteLength() == 40000 * 129)
+    send("Ctrl+Z")
+    assert(!dirty() && lines[0] == "あ".repeat(64))
+    send("Ctrl+Y")
+    assert(dirty())
+    send("Ctrl+S")
+    write(large, "external")
+    waitForSave()
+    assert(compared && dirty() && readAll(large) == "external")
+    assert(lines[0] == "x" + "あ".repeat(64))
+    checkpoint()
+    lines[lines.size() - 1] = "😀"
+    send("Ctrl+S")
+    waitForSave()
+    assert(failed && contains(status, "CP932 cannot encode") && dirty())
+    assert(readAll(large) == "external")
+    println("Cancel save, type during save, Undo, Redo and concurrent external write passed")
+    val manuscript = tmp + "/開く 原稿.txt"
+    val source = "abcdefghij".repeat(8) + "\r\n"
+    write(manuscript, source.repeat(50000))
+    execute("enew")
+    send("H")
+    val current = active
+    def openManuscript(): Unit = {
+      send("Ctrl+P")
+      feed("paste:e ++enc=cp932 " + manuscript)
+      send("Enter")
+    }
+    openManuscript()
+    assert(active == current && line() == "h" && dirty())
+    send("Ctrl+G")
+    assert(!opening() && findBuffer(manuscript) < 0 && active == current)
+    def waitForOpen(): Unit = {
+      step(false)
+      val deadline = Time#nowMillis() + 30000L
+      while(opening() && Time#nowMillis() < deadline) {
+        sleep(10)
+        step(false)
+      }
+      assert(!opening())
+    }
+    openManuscript()
+    send("X")
+    waitForOpen()
+    assert(!failed && active == current && dirty())
+    assertEquals(line(), "hx")
+    val added = findBuffer(manuscript)
+    assert(added >= 0 && !bufferDirty(added))
+    val opened = bufferAt(added).state
+    assert(opened.cp932 && opened.crlf && opened.eol && opened.lines.size() == 50000)
+    assertEquals(opened.lines[0], source.take(80))
+    send("Ctrl+Z")
+    assertEquals(line(), "h")
+    send("Ctrl+Y")
+    assertEquals(line(), "hx")
+    val invalid = tmp + "/誤り.txt"
+    write(invalid, source.repeat(50000) + "\u0000")
+    dropFiles(app.win, [invalid])
+    waitForOpen()
+    if(!failed || !contains(status, "Binary file") || findBuffer(invalid) >= 0)
+      __fail("Expected binary rejection. failed=#{failed} status=#{status} buffer=#{findBuffer(invalid)} size=#{readAll(invalid).byteLength()}")
+    assert(active == current && dirty() && line() == "hx")
+    val utf = tmp + "/長文.txt"
+    write(utf, "\ufeff" + "駅\r\n".repeat(150000) + "終")
+    dropFiles(app.win, [utf])
+    waitForOpen()
+    if(failed || findBuffer(utf) != active) __fail("Expected the dropped file to receive focus. " + status)
+    assert(bom && crlf && !eol && !cp932 && !dirty())
+    assertEquals(lines[150000], "終")
+    println("Cancelled open, continued typing, Undo/Redo, invalid input and UTF-8 BOM drop passed")
+    foreach((original, atRow, atCol, keys, expected) in [
+      ("東京駅", 0, 1, ["Shift+Right", "Shift+Left"], "東z京駅"),
+      ("東京駅", 0, 2, ["Shift+Left", "Shift+Right"], "東京z駅"),
+      ("東京駅", 0, 3, ["Ctrl+A", "Left"], "z東京駅"),
+      ("東京駅", 0, 0, ["Ctrl+A", "Right"], "東京駅z"),
+      ("東京駅", 0, 1, ["Shift+End"], "東z"),
+      ("東京駅", 0, 0, ["Shift+Left"], "z東京駅"),
+      ("東京駅", 0, 3, ["Shift+Right"], "東京駅z"),
+      ("A🚃e\u0301B", 0, 4, ["Shift+Left"], "A🚃zB"),
+      ("A👩‍💻B", 0, 1, ["Shift+Right"], "AzB"),
+      ("A\nB", 0, 1, ["Shift+Right"], "AzB"),
+      ("A\nB", 1, 0, ["Shift+Left"], "AzB")
+    ]) {
+      execute("enew")
+      lines = Array#fromList(split(original, "\n"))
+      row = atRow
+      col = atCol
+      foreach(k in keys) send(k)
+      send("Z")
+      assertEquals(lines.join("\n"), expected)
+      send("Ctrl+Z")
+      assertEquals(lines.join("\n"), original)
+    }
+    execute("enew")
+    lines = Array#fromList(["A👩‍💻\t駅"])
+    send("Home")
+    send("Right")
+    val x = caretX
+    send("Right")
+    dragAt(app.paper, x + 1, caretY + 2, caretX + 1, caretY + 2)
+    step(false)
+    assert(visual())
+    send("Ctrl+C")
+    assertEquals(clipboard(), "👩‍💻")
+    send("Shift+Right")
+    send("Ctrl+V")
+    assertEquals(line(), "A👩‍💻駅")
+    assertEquals(col, 4)
+    send("Ctrl+Z")
+    assertEquals(line(), "A👩‍💻\t駅")
+    send("End")
+    send("Shift+Left")
+    send("Delete")
+    send("Z")
+    assertEquals(line(), "A👩‍💻\tz")
+    println("Standard selection, drag, paste, Delete and Undo passed")
+  } cleanup {
+    if(["hi", "hi\n", "hi\r\n", "preserve", "👩‍💻"].contains(clipboard())) setClipboard(before)
+    close(app.win)
+  }
+} cleanup deleteTree(tmp)
+println("Standard editing, Vim block selection, cancelled quit, Save All, conflict, Save As, reload and overwrite passed")

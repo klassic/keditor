@@ -2,17 +2,29 @@
 // binaries and exercise the host against this binary as a disposable plugin.
 import plugins
 import plugin_api
-import std.json.{decode}
+import plugin_sdk.{mapSelection}
+import std.json.{decode, encode}
 import std.file.{write, temporaryFile}
 import std.bytes.{printBytes}
-import std.test.{assertEquals}
+import std.test.{assertEquals, assertFails}
+import std.file.{readAll, temporaryDirectory}
+import std.dir.{deleteTree}
+import commands.{execute, saveDocument}
+import document.{openBuffer, fileText, dirty, here, path, replacementTarget}
+import session.{sendKeys}
 
 def fixture(): Unit = {
   val request: PluginRequest = decode(stdin())
   if(request.event == "open") println("""{"options":["number","tabstop=2"]}""")
+  else if(request.event == "pre-write" && endsWith(request.path, "/hang.kl")) sleep(5000)
+  else if(request.event == "pre-write" && endsWith(request.path, "/second-writer.kl") && readAll(request.path) == "reviewed\n") {
+    write(request.path, "newer version\n")
+    println("""{"message":"another writer saved"}""")
+  }
   else if(request.event == "pre-write") println("""{"error":"write veto","lines":["bad"]}""")
   else if(request.event == "post-write") println("""{"message":"file saved"}""")
   else if(request.arguments == "timeout") sleep(5000)
+  else if(request.arguments == "wrap") println(encode(mapSelection(request, (s) => "[" + s + "]")))
   else if(request.arguments == "crash") Process#exit(13)
   else if(request.arguments == "malformed") println("[")
   else if(request.arguments == "encoding") printBytes(Array#fromList([255B]))
@@ -51,6 +63,8 @@ def samples(): Unit = {
   assertEquals(pluginRun(back, "Upper", "").lines.toList(), ["héLLO  ", "WORld", "日本語 abc\t"])
   val rect = base.copy(mode = "V-BLOCK", anchorRow = 2, anchorCol = 1)
   assertEquals(pluginRun(rect, "Upper", "").lines.toList(), ["hÉLlo  ", "wORld", "日本語 abc\t"])
+  val accents = rect.copy(lines = Array#fromList(["abc", "Ae\u0301B", "abc"]), anchorCol = 2)
+  assertEquals(pluginRun(accents, "Upper", "").lines.toList(), ["abC", "AE\u0301B", "abC"])
   val whole = base.copy(mode = "V-LINE", anchorRow = 2)
   assertEquals(pluginRun(whole, "Lower", "").lines[1], "world")
   val trim = pluginEvent(base, "hygiene", "pre-write")
@@ -74,6 +88,50 @@ def samples(): Unit = {
   assertEquals(result.lines[0], big)
 }
 
+def saveFailures(): Unit = {
+  val root = temporaryDirectory("plugin save ")
+  {
+    val name = root + "/hang.kl"
+    write(name, "original\n")
+    openBuffer(name)
+    sendKeys("A draft  <Esc>A!<Esc>u")
+    val cursor = here()
+    assertEquals(fileText(), "original draft  \n")
+    foreach(command in ["Fixture timeout", "w", "saveas " + root + "/veto.kl"]) {
+      assertFails(() => execute(command))
+      assertEquals(fileText(), "original draft  \n")
+      assertEquals(here(), cursor)
+      assert(dirty())
+      assertEquals(readAll(name), "original\n")
+    }
+    // The hygiene hook trims the draft, then the fixture changes the
+    // destination. Refuse the stale Save As and roll back the entire edit.
+    val target = root + "/second-writer.kl"
+    write(target, "reviewed\n")
+    val version = replacementTarget(target)
+    assert(version != null)
+    assertFails(() => saveDocument(target, true, true, version))
+    assertEquals(readAll(target), "newer version\n")
+    assertEquals(readAll(name), "original\n")
+    assertEquals(fileText(), "original draft  \n")
+    assert(path == name && dirty() && here() == cursor)
+    println("Pre-write external change preserved both files, draft and history")
+    sendKeys("<C-r>")
+    assertEquals(fileText(), "original draft  !\n")
+    sendKeys("u")
+    write(name, "outside\n")
+    assertFails(() => execute("w"))
+    assertEquals(readAll(name), "outside\n")
+    assertEquals(fileText(), "original draft  \n")
+    assertEquals(pluginUnload("fixture"), "Unloaded fixture")
+    assertFails(() => execute("saveas " + root + "/missing/file.kl"))
+    assertEquals(fileText(), "original draft  \n")
+    execute("saveas " + root + "/copy.kl")
+    assertEquals(readAll(root + "/copy.kl"), "original draft\n")
+    assertEquals(readAll(name), "outside\n")
+  } cleanup deleteTree(root)
+}
+
 def errors(path: String): Unit = {
   val manifest = """{"version":1,"name":"fixture","program":"plugin_test","commands":["Fixture"],"hooks":["open","pre-write","post-write"],"keys":{"NORMAL f9":"Fixture"},"timeoutMs":500}"""
   write(path, replaceAll(manifest, "f9", "f6"))
@@ -81,6 +139,13 @@ def errors(path: String): Unit = {
   assert(!pluginHas("Fixture"))
   write(path, manifest)
   assertEquals(pluginLoad(path), "Loaded fixture")
+  openBuffer("")
+  sendKeys("iA👩‍💻か\u3099B<Esc>0lv:Fixture wrap<CR>")
+  assertEquals(fileText(), "A[👩‍💻]か\u3099B\n")
+  sendKeys("u02lvh:Fixture wrap<CR>")
+  assertEquals(fileText(), "A[👩‍💻か\u3099]B\n")
+  sendKeys("u")
+  assertEquals(fileText(), "A👩‍💻か\u3099B\n")
   assertEquals(pluginHooks("pre-write"), ["hygiene", "fixture"])
   assertEquals(pluginEvent(base, "fixture", "open").options, ["number", "tabstop=2"])
   assertEquals(pluginEvent(base, "fixture", "post-write").message, "file saved")
@@ -105,7 +170,7 @@ def errors(path: String): Unit = {
   assertEquals(pluginReload("fixture"), "Reloaded fixture")
   assertEquals(pluginKey("NORMAL", "f9"), "")
   assertEquals(pluginKey("NORMAL", "f8"), "Fixture")
-  assertEquals(pluginUnload("fixture"), "Unloaded fixture")
+  saveFailures()
   assertEquals(pluginHooks("open"), [])
 }
 

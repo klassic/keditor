@@ -1,10 +1,12 @@
 // Run with a real std.gui window on Windows/macOS, or GTK under Xvfb.
 import std.gui.{step, pressAt, dragAt, pressKey, dropFiles, setWindowSize, close, scriptDialogs, isOpen}
 import std.file.{write, readAll, temporaryDirectory}
-import std.gui.{isEnabled, click}
+import std.gui.{isEnabled, click, isVisible, insertText, canvasSize}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
-import desktop.{createDesktop}
+import desktop.{createDesktop, labelFor, redraw}
+import desktop_panels.{openTree, toggleTree}
+import std.gui.{windowSize}
 import desktop_grid.{columnAt, originX, originY}
 import document
 import commands
@@ -27,7 +29,8 @@ val otherFile = folder + "/words.kl"
       if(failed) __fail(status)
     }
     step(false)
-    foreach((cmd, item) in app.actions) if(cmd == "Minify") {
+    foreach(entry in app.actions) if(entry.id == "Minify") {
+      val item = entry.widgets[0]
       assert(isEnabled(item))
       click(item)
       step(false)
@@ -46,7 +49,11 @@ val otherFile = folder + "/words.kl"
     dropFiles(app.win, [otherFile])
     step(false)
     assertEquals(active, 1)
-    foreach((cmd, item) in app.actions) if(cmd == "Format") assert(!isEnabled(item))
+    foreach(entry in app.actions) foreach(item in entry.widgets) {
+      val cmd = entry.id
+      if(["Format", "Check", "Outline", "definition", "references"].contains(cmd)) assert(isEnabled(item))
+      if(cmd == "Minify") assert(!isEnabled(item))
+    }
     send("Shift+O")
     foreach(key in ["P", "R", "I", "Tab", "Escape"]) send(key)
     assertEquals(lines[0], "println")
@@ -58,8 +65,30 @@ val otherFile = folder + "/words.kl"
     send("U")
     assertEquals(columnAt("\t駅a", 5, 4), 1)
     assertEquals(columnAt("\t駅a", 6, 4), 2)
+    println("Initial window #{windowSize(app.win)} canvas #{canvasSize(app.paper)}")
+    if(hasEnv("OS") && getEnv("OS") == "Windows_NT") {
+      setWindowSize(app.win, 420, 320)
+      foreach(i in range(0, 10)) { sleep(15); step(false) }
+      val (narrow, height) = canvasSize(app.paper)
+      println("Narrow editor #{narrow} x #{height}")
+      assert(narrow <= 420 && narrow >= 300 && height > 180)
+      foreach(entry in app.actions) {
+        if(entry.id == "save") assert(isVisible(entry.widgets[1]))
+        if(entry.id == "Outline") assert(!isVisible(entry.widgets[1]))
+      }
+    }
     setWindowSize(app.win, 810, 490)
+    foreach(i in range(0, 10)) { sleep(15); step(false) }
+    val (w, h) = canvasSize(app.paper)
+    println("Resized window #{windowSize(app.win)} canvas #{w} x #{h}")
+    assert(w > 500 && h > 240)
+    if(hasEnv("OS") && getEnv("OS") == "Windows_NT") assert(w < 1060 && h < 666)
+    send("Ctrl+I")
+    assert(isVisible(app.area.field))
+    insertText(app.area.field, "未確定")
     step(false)
+    send("Ctrl+I")
+    assert(!isVisible(app.area.field) && !dirty())
     dragAt(app.paper, originX + 52, originY + 4, originX + 92, originY + 4)
     step(false)
     assert(visual())
@@ -72,6 +101,30 @@ val otherFile = folder + "/words.kl"
     assertEquals(active, 1)
     send("Ctrl+Shift+W")
     assertEquals(bufferCount(), 1)
+    Dir#mkdirs(folder + "/東")
+    Dir#mkdirs(folder + "/西")
+    val east = folder + "/東/main.kl"
+    val west = folder + "/西/main.kl"
+    write(east, "東\n駅\n")
+    write(west, "西\n東京駅\n")
+    dropFiles(app.win, [east, west])
+    step(false)
+    assertEquals(labelFor(1), "東/main.kl")
+    assertEquals(labelFor(2), "西/main.kl")
+    dragAt(app.paper, 390, 16, 210, 16)
+    step(false)
+    assertEquals(labelFor(1), "西/main.kl")
+    assertEquals(active, 1)
+    openTree(folder)
+    redraw(app)
+    val edge = originX
+    assert(edge > 150)
+    dragAt(app.paper, edge - 9, originY + 60, edge + 24, originY + 60)
+    step(false)
+    assert(originX > edge)
+    toggleTree()
+    redraw(app)
+    assertEquals(originX, 8)
   } cleanup if(isOpen(app.win)) close(app.win)
 } cleanup deleteTree(folder)
 println("GUI input, formatting, saving, outline, completion, IME dialog, drag and tabs passed")

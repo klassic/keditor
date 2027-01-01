@@ -1,0 +1,121 @@
+// Render only our own top-level window, without capturing the desktop.
+import std.gui.{nativeCanvas, monoTextWidth, drawMonoText, step, close, setWindowSize}
+import std.image.{newImage, Pixel, writeImage}
+import std.dir.{deleteTree}
+import std.file.{temporaryDirectory, write}
+import desktop.{Desktop, createDesktop, redraw}
+import desktop_grid.{CodeFont}
+import desktop_panels.{openTree, toggleTree}
+import desktop_preferences.{zoom, leading}
+import commands.{openDocument, execute}
+import document.{status}
+import session.{sendKeys}
+import keys.{feed}
+
+extern "user32.dll" def GetAncestor(hwnd: Long, mode: Int): Long
+extern "user32.dll" def GetClientRect(hwnd: Long, rect: Long): Int
+extern "user32.dll" def GetDC(hwnd: Long): Long
+extern "user32.dll" def ReleaseDC(hwnd: Long, dc: Long): Int
+extern "gdi32.dll" def BitBlt(dest: Long, x: Int, y: Int, width: Int, height: Int, source: Long, sx: Int, sy: Int, action: Int): Int
+extern "gdi32.dll" def CreateCompatibleDC(dc: Long): Long
+extern "gdi32.dll" def CreateDIBSection(dc: Long, bitmap: Long, usage: Int, bits: Long, section: Long, offset: Int): Long
+extern "gdi32.dll" def SelectObject(dc: Long, objectId: Long): Long
+extern "gdi32.dll" def DeleteDC(dc: Long): Int
+extern "gdi32.dll" def DeleteObject(bitmap: Long): Int
+extern "gdi32.dll" def GdiFlush(): Int
+extern "msvcrt.dll" def calloc(count: Long, size: Long): Long
+extern "msvcrt.dll" def free(address: Long): Unit
+
+val out = args()[0]
+Dir#mkdirs(out)
+def capture(app: Desktop, name: String, width: Int = 900, height: Int = 560): Unit = {
+  setWindowSize(app.win, width - 1, height)
+  step(false)
+  setWindowSize(app.win, width, height)
+  foreach(i in range(0, 20)) step(false)
+  redraw(app)
+  foreach(i in range(0, 40)) step(false)
+  val hwnd = GetAncestor(nativeCanvas(app.paper).handle, 2)
+  assert(hwnd != 0L)
+  val mem = calloc(1L, 64L)
+  assert(GetClientRect(hwnd, mem) != 0)
+  val w = int(__peekWord(mem + 8L) % 4294967296L)
+  val h = int(__peekWord(mem + 12L))
+  assert(w > 0 && h > 0)
+  __pokeWord(mem, 40L)
+  __pokeWord(mem + 4L, long(w))
+  __pokeWord(mem + 8L, long(h))
+  __pokeWord(mem + 12L, 2097153L)
+  val dc = GetDC(hwnd)
+  val dest = CreateCompatibleDC(dc)
+  val bmp = CreateDIBSection(dc, mem, 0, mem + 48L, 0L, 0)
+  val prev = SelectObject(dest, bmp)
+  {
+    assert(bmp != 0L && BitBlt(dest, 0, 0, w, h, dc, 0, 0, 13369376) != 0)
+    GdiFlush()
+    val image = newImage(w, h)
+    val data = __peekWord(mem + 48L)
+    mutable j = 0
+    while(j < w * h) {
+      val n = __peekWord(data + long(j / 2) * 8L)
+      val v = int((n >> (if(j % 2 == 0) 0 else 32)) & 16777215L)
+      image.put(j % w, h - 1 - j / w, Pixel { red = v / 65536; green = v / 256 % 256; blue = v % 256; alpha = 255 })
+      j += 1
+    }
+    writeImage(out + "/" + name + ".png", image)
+  } cleanup {
+    SelectObject(dest, prev)
+    DeleteObject(bmp)
+    DeleteDC(dest)
+    ReleaseDC(hwnd, dc)
+    free(mem)
+  }
+}
+
+val tmp = temporaryDirectory("gallery-", "build")
+{
+  val note = tmp + "/執筆.md"
+  val source = tmp + "/main.kl"
+  write(note, "# 夜の駅\n\n" + "改札を出ると、雨が降り始めた。駅前の小さな本屋はまだ開いている。\n\t東京から Osaka へ 🚃 e\u0301\n".repeat(30))
+  write(source, "def greet(name: String): String = name\nprintln(greet(\"東京\"))\n")
+  openDocument("")
+  val app = createDesktop(CodeFont {
+    measure = (s, size, bold) => monoTextWidth(s, size, bold)
+    draw = (widget, x, y, s, size, color, bold) => drawMonoText(widget, x, y, s, size, color, bold)
+  })
+  {
+    setWindowSize(app.win, 900, 560)
+    capture(app, "empty")
+    openDocument(note)
+    capture(app, "japanese")
+    openDocument(source)
+    capture(app, "tabs")
+    execute("vs " + note)
+    capture(app, "split")
+    execute("only")
+    sendKeys("/駅<CR>/駅")
+    capture(app, "search")
+    sendKeys("<Esc>:bn<CR>opri")
+    capture(app, "completion")
+    sendKeys("<Esc>")
+    foreach(k in ":missing") feed(k)
+    feed("enter")
+    capture(app, "error")
+    openDocument(note)
+    openTree(tmp)
+    status = ""
+    execute("set wrap")
+    capture(app, "tree")
+    execute("set theme=light")
+    zoom = 18
+    leading = 3
+    capture(app, "zoom")
+    toggleTree()
+    zoom = 14
+    leading = 0
+    execute("set theme=dark nu rnu ai et ts=4 syntax nohls nowrap")
+    openDocument("examples/timetable.kl")
+    sendKeys("15Gopri")
+    capture(app, "gke", 1060, 792)
+  } cleanup close(app.win)
+} cleanup deleteTree(tmp)

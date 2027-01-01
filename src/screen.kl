@@ -1,12 +1,16 @@
 module screen
 
 import completion.{Completion}
+import document.{splitPercent}
+import motion.{Pos, matching, clusterStart, clusterEnd}
+import preview.{Preview, firstChange}
 import plugins.{languageFor}
 import filetype.{Language}
 
 import std.math.{min, max, clamp}
 import std.path.{basename, fileExtension}
-import std.unicode.{graphemes, displayWidth, cutToWidth, padToWidth}
+import std.unicode.{graphemes}
+import text_cells.{cellOf, cellWidth, seekDisplay, Offset, control, widthOf, fitCells, padCells, clusterCells}
 
 // Text coordinates are code points. Only the horizontal scroll offset is in
 // terminal cells. No input from a file or plugin is itself terminal markup.
@@ -34,10 +38,22 @@ export record View {
   total: Int
   theme: String
   ignoreCase: Boolean = false
+  preview: Preview? = null
+  format: String = ""
   menu: Completion? = null
+  wrap: Boolean = false
+  whitespace: Boolean = false
+  guides: Boolean = false
+  brackets: Boolean = true
+  mapping: Array<Segment>? = null
+  foldStart: Int = -1
+  foldEnd: Int = -1
+  cursors: Array<(Int, Int)>? = null
 }
 
-export record Frame { text: String; top: Int; left: Int }
+export record Segment { row: Int; left: Int; width: Int }
+
+export record Frame { text: String; top: Int; left: Int; cursorCells: Int = 1 }
 
 val csi = "\u001b["
 val reset = csi + "0m"
@@ -85,44 +101,10 @@ def palette(theme: String, mode: String): Palette = {
 // Remove C0, DEL and C1, including escape sequences in a file name, a
 // pasted command or a plugin's message. Keep one placeholder per code point
 // so that caret indices in command mode do not change.
-def control(code: Int): Boolean = code < 32 || (code >= 127 && code <= 159)
-
 def plain(text: String): String = {
   val parts: Array<String> = Array#empty()
   foreach(ch in text) parts.push(if(control(codePoint(ch))) "?" else ch)
   join(parts.toList(), "")
-}
-
-export def cellWidth(ch: String, cell: Int, tab: Int): Int = {
-  if(ch == "\t") return tab - cell % tab
-  if(ch.byteLength() == 1 || control(codePoint(ch))) return 1
-  displayWidth(ch)
-}
-
-// Place a cursor inside a multi-code-point cluster on its first cell.
-def cellOf(line: String, col: Int, tab: Int): Int = {
-  if(col <= 0) return 0
-  if(col > 512 && line.byteLength() == length(line) && !contains(line, "\t")) return min(col, line.byteLength())
-  mutable i = 0
-  mutable x = 0
-  while(i < line.byteLength() && i < col) {
-    val b = line.byteAt(i)
-    if(b >= 128) break
-    x += if(b == 9) tab - x % tab else 1
-    i += 1
-  }
-  if(i == line.byteLength() || (i == col && line.byteAt(i) < 128)) return x
-  // The first non-ASCII code point could be a mark on the prior letter.
-  if(i > 0 && line.byteAt(i - 1) >= 32) {
-    i -= 1
-    x -= 1
-  }
-  foreach(ch in graphemes(substring(line, i, min(length(line), col + 1)))) {
-    i += length(ch)
-    if(i > col) break
-    x += cellWidth(ch, x, tab)
-  }
-  x
 }
 
 def language(view: View, plugin: Language?): String = {
@@ -144,7 +126,24 @@ def digit(b: Int): Boolean = b >= 48 && b <= 57
 def letter(b: Int): Boolean =
   b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
 
-export record Token { end: Int; color: String }
+export record Token { end: Int; color: String; continuation: Int = 0 }
+
+// 1 is a block comment, 2 a triple-quoted string.
+def multiline(line: String, offset: Int, kind: Int, p: Palette): Token = {
+  val end = if(kind == 1) "*/" else "\"\"\""
+  val tail = line.byteSlice(offset, line.byteLength())
+  val found = tail.byteIndexOf(end)
+  val stop = if(found < 0) line.byteLength() else offset + found + end.byteLength()
+  Token { end = stop; color = if(kind == 1) p.comment else p.literal; continuation = if(found < 0) kind else 0 }
+}
+
+def nextContext(line: String, state: Int, words: String, p: Palette): Int = {
+  if(line.byteLength() > 65536) return 0
+  if(state == 0 && !contains(line, "/*") && !contains(line, "\"\"\"")) return 0
+  mutable part = if(state == 0) Token { end = 0; color = "" } else multiline(line, 0, state, p)
+  while(part.end < line.byteLength()) part = token(line, part.end, "slash", words, p)
+  part.continuation
+}
 
 // Single-line lexer. All delimiters are ASCII, so even the offsets of
 // strings with non-ASCII contents can be found without rescanning UTF-8.
@@ -169,6 +168,9 @@ def token(line: String, start: Int, lang: String, words: String, p: Palette): To
     return Token { end = n; color = style }
   }
   val next = if(i < n) line.byteAt(i) else -1
+  if(lang == "slash" && b == 47 && next == 42) return multiline(line, i + 1, 1, p)
+  if(lang == "slash" && b == 34 && next == 34 && i + 1 < n && line.byteAt(i + 1) == 34)
+    return multiline(line, i + 2, 2, p)
   val config = lang == "conf" || lang == "ini" || lang == "env" || lang == "toml" || lang == "yaml"
   val structured = config || lang == "json" || lang == "jsonc"
   if(((lang == "slash" || lang == "jsonc") && b == 47 && next == 47) ||
@@ -223,14 +225,15 @@ def token(line: String, start: Int, lang: String, words: String, p: Palette): To
   Token { end = i; color = "" }
 }
 
-def selected(v: View, row: Int, col: Int): Boolean = {
+def selected(v: View, row: Int, col: Int, size: Int = 1): Boolean = {
   if(row < min(v.row, v.anchorRow) || row > max(v.row, v.anchorRow)) return false
   if(v.mode == "V-LINE") return true
-  if(v.mode == "V-BLOCK") return col >= min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
-  if(v.mode != "VISUAL") return false
-  if(v.row == v.anchorRow) return col >= min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
-  if(v.row < v.anchorRow) (row != v.row || col >= v.col) && (row != v.anchorRow || col <= v.anchorCol)
-  else (row != v.anchorRow || col >= v.anchorCol) && (row != v.row || col <= v.col)
+  if(v.mode == "V-BLOCK") return col + size > min(v.col, v.anchorCol) && col <= max(v.col, v.anchorCol)
+  if(v.mode != "VISUAL" && v.mode != "V-SELECT") return false
+  val extra = if(v.mode == "VISUAL") 1 else 0
+  if(v.row == v.anchorRow) return col >= min(v.col, v.anchorCol) && col < max(v.col, v.anchorCol) + extra
+  if(v.row < v.anchorRow) (row != v.row || col >= v.col) && (row != v.anchorRow || col < v.anchorCol + extra)
+  else (row != v.anchorRow || col >= v.anchorCol) && (row != v.row || col < v.col + extra)
 }
 
 def matchesAt(line: String, start: Int, query: String): Boolean = {
@@ -250,65 +253,101 @@ def prefix(line: String, right: Int): String = {
   while(end < line.byteLength()) {
     while((line.byteAt(end) & 192) == 128) end -= 1
     val part = line.byteSlice(0, end)
-    if(length(part) == end || displayWidth(part) > right) return part
+    if(length(part) == end || widthOf(part) > right) return part
     end *= 2
   }
   line
 }
 
-def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String): String = {
+def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String, state: Int, partner: Pos?): (String, Int) = {
   val right = left + width
-  val line = prefix(v.lines[row], right)
-  if(line == "") return (if(selected(v, row, 0)) p.selection + " " else "")
+  val large = v.lines[row].byteLength() > 65536
+  val offset = if(large && left > 512) seekDisplay(v.lines[row], max(0, left - v.query.byteLength() - 1), max(1, v.tabstop), true)
+    else Offset { bytes = 0; cell = 0; col = 0 }
+  val line = if(offset.bytes == 0) prefix(v.lines[row], right) else {
+    val raw = v.lines[row]
+    mutable end = min(raw.byteLength(), offset.bytes + (width + v.query.byteLength()) * 4 + 128)
+    while(end < raw.byteLength() && (raw.byteAt(end) & 192) == 128) end -= 1
+    raw.byteSlice(offset.bytes, end)
+  }
+  if(line == "") return (if(selected(v, row, 0)) p.selection + " " else if(v.whitespace && left == 0) p.muted + "¶" else "", 1)
   val tab = max(1, v.tabstop)
   val out: Array<String> = Array#empty()
   val visual = startsWith(v.mode, "V")
   val fold = v.ignoreCase && v.query != ""
   val needle = if(fold) toLowerCase(v.query) else v.query
-  val haystack = if(fold) toLowerCase(v.lines[row]) else v.lines[row]
+  val haystack = if(fold) toLowerCase(line) else line
   val ascii = line.byteLength() == length(line)
   // On a long one-cell-per-byte line there is no need to allocate strings
   // for the part scrolled off screen. Retain context for partial matches.
   mutable start = 0
-  if(ascii && left > 0 && !contains(line, "\t")) {
-    if(left >= line.byteLength()) return ""
-    start = max(0, left - needle.byteLength())
+  if(ascii && left > offset.cell && !contains(line, "\t")) {
+    if(left - offset.cell >= line.byteLength()) return ("", 1)
+    start = max(0, left - offset.cell - needle.byteLength())
   }
   val pieces = if(ascii) split(line.byteSlice(start, min(right, line.byteLength())), "") else graphemes(line)
-  mutable x = start
-  mutable col = start
+  mutable x = offset.cell + start
+  mutable col = offset.col + start
   mutable hitEnd = -1
-  mutable span = Token { end = 0; color = "" }
-  if(lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
+  val plan = v.preview
+  mutable at = if(plan == null) 0 else firstChange(plan.items, row)
+  mutable span = if(state == 0 || large) Token { end = 0; color = "" } else multiline(line, 0, state, p)
+  val marks = v.cursors
+  mutable indent = v.guides && start == 0
+  if(!large && lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
   mutable last = ""
+  mutable cursorCells = 1
   foreach(ch in pieces) {
     if(x >= right) break
     val cells = cellWidth(ch, x, tab)
-    if(lang != "" && start >= span.end) span = token(line, start, lang, words, p)
+    if(!large && lang != "" && start >= span.end) span = token(line, start, lang, words, p)
     if(needle != "" && start >= hitEnd && matchesAt(haystack, start, needle)) {
       hitEnd = start + needle.byteLength()
     }
     if(x + cells > left) {
+      mutable foundMatch = false
+      if(plan != null) {
+        while(at < plan.items.size() && plan.items[at].line == row && plan.items[at].last <= col) at += 1
+        foundMatch = at < plan.items.size() && plan.items[at].line == row && plan.items[at].first <= col
+      }
       val color =
-        if(visual && selected(v, row, col)) p.selection
+        if(marks != null && marks.contains((row, col))) p.selection
+        else if(foundMatch) p.matchBg
+        else if(visual && selected(v, row, col, length(ch))) p.selection
         else if(start < hitEnd) p.matchBg
+        else if(partner != null && partner.row == row && partner.col == col) p.matchBg
         else span.color
       if(color != last) {
         if(color == "" || last == p.selection || last == p.matchBg) out.push(base)
         if(color != "") out.push(color)
         last = color
       }
-      if(ch == "\t" || x < left || x + cells > right) {
+      if(v.whitespace && ch == "\t" && x >= left) out.push("→" + " ".repeat(max(0, min(right, x + cells) - x - 1)))
+      else if(indent && (ch == " " || ch == "\t") && x % tab == 0 && x >= left && x + tab <= right && line.drop(col).startsWith(if(ch == " ") " ".repeat(tab) else "\t"))
+        out.push("│" + " ".repeat(cells - 1))
+      else if(v.whitespace && ch == " ") out.push("·")
+      else if(ch == "\t" || x < left || x + cells > right) {
         // A half of a wide character must not be printed at either edge.
         out.push(" ".repeat(min(right, x + cells) - max(left, x)))
       } else if(control(codePoint(ch))) out.push("?")
-      else out.push(ch)
+      else {
+        // Use the actual visible cluster. Tabs and clipped glyphs above
+        // are rendered as individual cells, even on a wrapped line.
+        if(cells > 1 && col <= v.col && v.col < col + length(ch)) cursorCells = cells
+        out.push(ch)
+      }
     }
+    if(ch != " " && ch != "\t") indent = false
     x += cells
     col += if(ascii) 1 else length(ch)
     start += ch.byteLength()
   }
-  join(out.toList(), "")
+  if(x >= left && x < right && start >= line.byteLength()) {
+    if(marks != null && marks.contains((row, col))) out.push(p.selection + " ")
+    else if(v.mode == "V-SELECT" && selected(v, row, col)) out.push(p.selection + (if(v.whitespace) "¶" else " "))
+    else if(v.whitespace) out.push(p.muted + "¶")
+  }
+  (join(out.toList(), ""), cursorCells)
 }
 
 def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
@@ -319,27 +358,59 @@ def gutterText(v: View, row: Int, width: Int, p: Palette): String = {
   shade + "#{number}".padStart(width - 2, " ") + "  "
 }
 
+def selectedCount(v: View): String = {
+  val first = max(0, min(v.row, v.anchorRow))
+  val last = min(v.lines.size() - 1, max(v.row, v.anchorRow))
+  if(last - first > 10000) return " #{last - first + 1} lines"
+  mutable count = if(v.mode == "V-BLOCK") 0 else last - first
+  mutable points = count
+  mutable budget = 65536
+  val forward = v.row > v.anchorRow || v.row == v.anchorRow && v.col >= v.anchorCol
+  foreach(r in range(first, last + 1)) {
+    val text = v.lines[r]
+    val n = length(text)
+    val block = v.mode == "V-BLOCK"
+    val chars = v.mode == "VISUAL" || v.mode == "V-SELECT"
+    val a = if(block) clusterStart(text, min(v.col, v.anchorCol)) else if(chars && r == first) (if(forward) v.anchorCol else v.col) else 0
+    val end = if(block) max(v.col, v.anchorCol) else if(forward) v.col else v.anchorCol
+    val b = if(block || v.mode == "VISUAL" && r == last) clusterEnd(text, end) else if(v.mode == "V-SELECT" && r == last) min(n, end) else n
+    val size = max(0, b - a)
+    points += size
+    if(text.byteLength() == n) count += size
+    else if(size > 0) {
+      // Bound the work on each redraw when selecting a large document.
+      budget -= size
+      if(budget >= 0) count += graphemes(substring(text, a, b)).size()
+    }
+  }
+  if(budget < 0) return " #{points} code points"
+  if(count == 1) " 1 char" else " #{count} chars"
+}
+
 def statusBar(v: View, width: Int, p: Palette, plugin: Language?): String = {
-  val badge = if(width >= 24) " #{v.mode} " else substring(v.mode, 0, 1)
+  val labelMode = if(v.mode == "V-SELECT") "SELECT" else v.mode
+  val badge = if(width >= 24) " #{labelMode} " else substring(labelMode, 0, 1)
   val mark = if(v.dirty) " [+]" else ""
   val position = " #{v.row + 1}:#{v.col + 1} "
   val buffers = if(v.total > 1 && width >= 40) " #{v.buffer}/#{v.total} " else ""
   val percent = if(width >= 52) " #{(v.row + 1) * 100 / max(1, v.lines.size())}% " else ""
-  val kind = if(plugin != null && width >= 48) " " + plugin.name.take(16) + " " else ""
-  val right = kind + buffers + position + percent
+  val language = if(plugin != null) plugin.name else if(endsWith(v.path, ".kl")) "Klassic" else fileExtension(v.path).withoutPrefix(".")
+  val kind = if(width >= 48 && language != "") " " + language.take(16) + " " else ""
+  val count = if(width >= 48 && startsWith(v.mode, "V")) selectedCount(v) else ""
+  val right = count + (if(width >= 65 && v.format != "") " " + v.format else "") + kind + buffers + position + percent
   val avail = width - length(badge)
-  if(avail < length(mark + right)) return p.badge + badge + p.bar + cutToWidth(mark + right, avail, "")
+  if(avail < length(mark + right)) return p.badge + badge + p.bar + fitCells(mark + right, avail, "")
   val room = avail - length(mark + right)
   val path = if(v.path == "") "[No Name]" else plain(v.path)
-  val name = if(displayWidth(path) + 1 <= room) path else basename(replaceAll(path, "\\", "/"))
-  val label = padToWidth(cutToWidth(" " + name, room, "…"), room)
+  val name = if(widthOf(path) + 1 <= room) path else basename(replaceAll(path, "\\", "/"))
+  val label = padCells(fitCells(" " + name, room, "…"), room)
   p.badge + badge + p.bar + mark + label + right
 }
 
 // Pane bounds include its status bar. The command line belongs to the
 // entire screen. Cursor coordinates are absolute, scroll offsets local.
 export record Pane { x: Int; y: Int; width: Int; height: Int }
-export record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int }
+export record Viewport { top: Int; left: Int; cursorRow: Int; cursorCol: Int; cursorCells: Int }
 
 // The popup stays in the active text area, even in a horizontally scrolled
 // split. Flip it above the cursor if there is more space there.
@@ -352,8 +423,8 @@ def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<S
   mutable wordWidth = 10
   mutable kindWidth = 0
   foreach(item in menu.items) {
-    wordWidth = max(wordWidth, displayWidth(plain(item.word)))
-    kindWidth = max(kindWidth, displayWidth(plain(item.kind)))
+    wordWidth = max(wordWidth, widthOf(plain(item.word)))
+    kindWidth = max(kindWidth, widthOf(plain(item.kind)))
   }
   val label = if(pane.width >= kindWidth + 14) kindWidth + 2 else 0
   val width = min(pane.width, min(40, wordWidth) + label + 3)
@@ -363,8 +434,8 @@ def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<S
     val item = menu.items[first + i]
     val selected = first + i == menu.selected
     out.push(moveTo(top + i, left) + (if(selected) p.badge + "> " else p.bar + "  "))
-    out.push(padToWidth(cutToWidth(plain(item.word), room, "…"), room))
-    if(label > 0) out.push((if(selected) "" else p.accent) + "  " + padToWidth(plain(item.kind), kindWidth))
+    out.push(padCells(fitCells(plain(item.word), room, "…"), room))
+    if(label > 0) out.push((if(selected) "" else p.accent) + "  " + padCells(plain(item.kind), kindWidth))
     out.push(" ")
   }
 }
@@ -372,6 +443,48 @@ def popup(menu: Completion, pane: Pane, x: Int, y: Int, p: Palette, out: Array<S
 export def gutterWidth(count: Int, cols: Int, enabled: Boolean): Int = {
   val digits = max(2, length("#{count}"))
   if(enabled && cols >= digits + 8) digits + 3 else 0
+}
+
+// Layout and hit testing use the same physical rows. Break only at a
+// grapheme boundary, retaining the original tab stops on continuations.
+def segments(v: View, first: Int, height: Int, room: Int, left: Int, caret: Int): (Array<Segment>, Int) = {
+  val rows: Array<Segment> = Array#empty()
+  mutable current = 0
+  mutable r = first
+  while(r < v.lines.size() && (r <= v.row || rows.size() - max(0, current - height + 1) < height)) {
+    if(r > v.foldStart && r <= v.foldEnd && v.foldStart >= 0 && !(v.row > v.foldStart && v.row <= v.foldEnd)) {
+      r = v.foldEnd + 1
+      continue
+    }
+    val source = v.lines[r]
+    if(!v.wrap || room < 2 || source.byteLength() > 65536) {
+      if(r == v.row) current = rows.size()
+      rows.push(Segment { row = r; left; width = room })
+    } else {
+      mutable start = 0
+      mutable cell = 0
+      foreach(g in graphemes(source)) {
+        val width = cellWidth(g, cell, max(v.tabstop, 1))
+        if(cell > start && cell + width > start + room) {
+          if(r == v.row && start <= caret) current = rows.size()
+          rows.push(Segment { row = r; left = start; width = cell - start })
+          start = cell
+        }
+        cell += width
+      }
+      if(r == v.row && cell == caret && cell >= start + room) {
+        rows.push(Segment { row = r; left = start; width = room })
+        start = cell
+      }
+      if(r == v.row && start <= caret) current = rows.size()
+      rows.push(Segment { row = r; left = start; width = room })
+    }
+    r += 1
+  }
+  val skip = max(0, current - height + 1)
+  val shown: Array<Segment> = Array#empty()
+  foreach(i in range(skip, min(skip + height, rows.size()))) shown.push(rows[i])
+  (shown, current - skip)
 }
 
 def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<String>): Viewport = {
@@ -382,40 +495,65 @@ def paintPane(view: View, pane: Pane, p: Palette, bounded: Boolean, out: Array<S
   val room = cols - gutter
   val line = if(view.row < view.lines.size()) view.lines[view.row] else ""
   val cell = cellOf(line, view.col, max(1, view.tabstop))
-  val visibleCells = if(cell + 1 == room + view.left && view.col < length(line)) max(1, displayWidth(line[view.col])) else 1
-  val left =
+  val visibleCells = if(cell + 1 == room + view.left && view.col < length(line)) max(1, clusterCells(substring(line, view.col, clusterEnd(line, view.col)))) else 1
+  val scroll =
     if(cell < view.left) max(0, cell - room / 4)
     else if(cell + visibleCells > view.left + room) max(0, cell - room + min(2, room))
     else view.left
+  val (shown, cursorLine) = segments(view, top, max(1, bodyRows), room, scroll, cell)
+  val left = if(shown.isEmpty()) scroll else shown[cursorLine].left
+  val mapping = view.mapping
+  if(mapping != null) {
+    mapping.clear()
+    foreach(segment in shown) mapping.push(segment)
+  }
   val plugin = if(view.mode == "PANEL") null else languageFor(view.path)
   val lang = language(view, plugin)
   val words = if(plugin == null) keywords else " " + plugin.spec.words + " "
+  val partner = if(view.brackets && view.mode != "PANEL" && line.byteLength() <= 65536 && view.col < length(line) && contains("()[]{}", line[view.col]))
+    matching(view.lines, Pos { row = view.row; col = view.col }, 65536) else null
+  mutable context = 0
+  mutable scanned = max(0, top - 1000)
   // Erasing a whole terminal line would destroy the neighboring pane.
   // Explicit blanks also work on terminals without the ECH command.
   val blank = if(bounded) " ".repeat(cols) else ""
+  mutable cursorCells = 1
   mutable i = 0
   while(i < bodyRows) {
-    val row = top + i
+    val part = if(i < shown.size()) shown[i] else Segment { row = view.lines.size(); left = 0; width = room }
+    val row = part.row
     val base = if(row == view.row) p.active else p.body
     val start = moveTo(pane.y + i, pane.x)
     out.push(start + base + (if(bounded) blank + start else erase))
     if(row >= view.lines.size()) out.push(p.muted + "~")
     else {
-      if(gutter > 0) out.push(gutterText(view, row, gutter, p) + base)
-      out.push(drawLine(view, row, left, room, lang, words, p, base))
+      if(gutter > 0) out.push((if(view.wrap && part.left > 0) p.muted + " ".repeat(gutter - 2) + "↪ " else gutterText(view, row, gutter, p)) + base)
+      if(view.foldStart == row && view.foldEnd > row && !(view.row > row && view.row <= view.foldEnd))
+        out.push(p.accent + fitCells("… #{view.foldEnd - row + 1} lines   " + plain(view.lines[row].take(room)), room, ""))
+      else {
+        if(row - scanned > 1000) { scanned = row - 1000; context = 0 }
+        if(lang == "slash") while(scanned < row) {
+          context = nextContext(view.lines[scanned], context, words, p)
+          scanned += 1
+        }
+        val (text, cells) = drawLine(view, row, part.left, part.width, lang, words, p, base, context, partner)
+        if(i == cursorLine) cursorCells = cells
+        out.push(text)
+      }
     }
     i += 1
   }
   val menu = view.menu
   if(menu != null && bodyRows > 1) {
     val x = gutter + cellOf(line, menu.start, max(1, view.tabstop)) - left
-    popup(menu, pane, x, view.row - top, p, out)
+    popup(menu, pane, max(0, x), cursorLine, p, out)
   }
   if(pane.height > 0) out.push(moveTo(pane.y + bodyRows, pane.x) + statusBar(view, cols, p, plugin))
   Viewport {
-    top; left
-    cursorRow = pane.y + view.row - top
+    top = if(shown.isEmpty()) top else shown[0].row; left = if(view.wrap && line.byteLength() <= 65536) 0 else left
+    cursorRow = pane.y + cursorLine
     cursorCol = pane.x + clamp(gutter + cell - left, 0, cols - 1)
+    cursorCells
   }
 }
 
@@ -427,37 +565,39 @@ def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: In
     val prompt = plain(view.prompt)
     val caret = clamp(view.caret, 0, length(prompt))
     // Keep room for the caret even when it is just past the last letter.
-    mutable start = max(0, caret - cols + 1)
+    mutable start = clusterStart(prompt, max(0, caret - cols + 1))
     cursorRow = rows - 1
     cursorCol = cellOf(substring(prompt, start, length(prompt)), caret - start, 1)
     while(cursorCol >= cols && start < caret) {
-      start += 1
+      start = clusterEnd(prompt, start)
       cursorCol = cellOf(substring(prompt, start, length(prompt)), caret - start, 1)
     }
-    val shown = cutToWidth(substring(prompt, start, length(prompt)), cols, "")
+    val shown = fitCells(substring(prompt, start, length(prompt)), cols, "")
     out.push(shown)
     // Tab can offer several completions. Keep the prompt and its cursor
     // fixed; use only the remaining columns for the candidates.
     if(view.status != "") {
-      val available = cols - displayWidth(shown) - 2
-      if(available > 0) out.push("  " + p.muted + cutToWidth(plain(view.status), available, "…"))
+      val available = cols - widthOf(shown) - 2
+      if(available > 0) out.push("  " + p.muted + fitCells(plain(view.status), available, "…"))
     }
   } else {
-    val pending = cutToWidth(plain(view.pending), cols, "")
-    val space = cols - displayWidth(pending)
+    val pending = fitCells(plain(view.pending), cols, "")
+    val space = cols - widthOf(pending)
     val menu = view.menu
-    val hint = if(menu == null) view.status else {
-      val index = if(menu.selected < 0) "" else "#{menu.selected + 1}/"
-      val detail = menu.items[max(0, menu.selected)].detail
-      val guide = if(detail != "") detail + "    " else ""
-      "#{index}#{menu.items.size()}  " + guide + "Tab accept    Ctrl-N/P select    Ctrl-E cancel"
-    }
-    val message = cutToWidth(plain(hint), max(0, space - 1), "…")
-    out.push(if(pending == "") message else padToWidth(message, space) + p.accent + pending)
+    val hint = if(menu == null && view.status == "" && view.row >= 0 && view.row < view.lines.size() && view.lines[view.row].byteLength() > 65536)
+      "Line over 64 KiB • wrap, syntax and auto-completion off for speed"
+      else if(menu == null) view.status else {
+        val index = if(menu.selected < 0) "" else "#{menu.selected + 1}/"
+        val detail = menu.items[max(0, menu.selected)].detail
+        val guide = if(detail != "") detail + "    " else ""
+        "#{index}#{menu.items.size()}  " + guide + "Tab accept    Ctrl-N/P select    Ctrl-E cancel"
+      }
+    val message = fitCells(plain(hint), max(0, space - 1), "…")
+    out.push(if(pending == "") message else padCells(message, space) + p.accent + pending)
   }
-  val shape = if(view.prompt != "" || view.mode == "INSERT") "6" else if(view.mode == "REPLACE") "4" else "2"
+  val shape = if(view.prompt != "" || view.mode == "INSERT" || view.mode == "V-SELECT") "6" else if(view.mode == "REPLACE") "4" else "2"
   out.push(reset + moveTo(clamp(cursorRow, 0, rows - 1), clamp(cursorCol, 0, cols - 1)) + csi + shape + " q" + csi + "?25h")
-  Frame { text = join(out.toList(), ""); top = placement.top; left = placement.left }
+  Frame { text = join(out.toList(), ""); top = placement.top; left = placement.left; cursorCells = if(shape == "6") 1 else placement.cursorCells }
 }
 
 // Compose a complete frame. The editor owns the alternate screen and
@@ -478,8 +618,8 @@ export def panePair(cols: Int, rows: Int, vertical: Boolean): (Pane, Pane) = {
   // separates the two views; odd spare rows go to the lower pane.
   val first = Pane {
     x = 0; y = 0
-    width = if(vertical) (cols - 1) / 2 else cols
-    height = if(vertical) rows - 1 else (rows - 1) / 2
+    width = if(vertical) clamp((cols - 1) * splitPercent / 100, 12, cols - 13) else cols
+    height = if(vertical) rows - 1 else clamp((rows - 1) * splitPercent / 100, 3, rows - 4)
   }
   val second = Pane {
     x = if(vertical) first.width + 1 else 0

@@ -29,6 +29,10 @@ export record PluginEffect {
   col: Int
   message: String
   options: List<String>
+  diagnostics: List<PluginDiagnostic>? = null
+  selection: PluginSelection? = null
+  items: List<String>? = null
+  dialog: String? = null
 }
 
 export record PluginManifest {
@@ -38,8 +42,16 @@ export record PluginManifest {
   commands: List<String>
   keys: Map<String, String>
   hooks: List<String>
+  hookSuffixes: List<String>?
   timeoutMs: Int?
   filetype: FileType?
+  release: String?
+  author: String?
+  description: String?
+  source: String?
+  completions: List<String>?
+  toolbar: List<String>?
+  settings: Map<String, String>?
 }
 
 export record LoadedPlugin { meta: PluginManifest; path: String; executable: String; timeout: Int }
@@ -47,6 +59,11 @@ export record LoadedPlugin { meta: PluginManifest; path: String; executable: Str
 // Registration order is hook order. There is one source of truth for commands,
 // mappings and hooks, so unloading a plugin cannot leave dangling mappings.
 val registry: Array<LoadedPlugin> = Array#empty()
+mutable preferences: Map<String, Map<String, String>> = %[]
+
+export def pluginPreferences(name: String, values: Map<String, String>): Unit = {
+  preferences = preferences.put(name, values)
+}
 
 export def languageFor(path: String): Language? = {
   if(path == "" || registry.isEmpty()) return null
@@ -94,15 +111,24 @@ export def pluginHas(command: String): Boolean = {
   false
 }
 
+export def hasPluginCommands(): Boolean = registry.any((p) => !p.meta.commands.isEmpty())
+
 export def pluginCommands(): List<String> = {
   val names: Array<String> = Array#empty()
   foreach(p in registry) foreach(cmd in p.meta.commands) names.push(cmd)
   names.toList()
 }
 
-export def pluginHooks(event: String): List<String> = {
+export def pluginHooks(event: String, path: String? = null): List<String> = {
   val names: Array<String> = Array#empty()
-  foreach(p in registry) if(contains(p.meta.hooks, event)) names.push(p.meta.name)
+  foreach(p in registry) if(contains(p.meta.hooks, event)) {
+    val suffixes = p.meta.hookSuffixes
+    if(path == null || suffixes == null) names.push(p.meta.name)
+    else foreach(suffix in suffixes) if(endsWith(path, suffix)) {
+      names.push(p.meta.name)
+      break
+    }
+  }
   names.toList()
 }
 
@@ -119,7 +145,7 @@ export def pluginList(): String = {
   join(names.toList(), " | ")
 }
 
-def validName(name: String, command: Boolean): Boolean = {
+export def validName(name: String, command: Boolean): Boolean = {
   val n = String#byteLength(name)
   if(n == 0 || n > 64) return false
   mutable i = 0
@@ -134,11 +160,33 @@ def validName(name: String, command: Boolean): Boolean = {
   true
 }
 
-def readPlugin(path: String): LoadedPlugin = {
+export def loadedByName(name: String): LoadedPlugin? = {
+  val i = pluginIndex(name)
+  if(i < 0) null else registry[i]
+}
+
+export def customWords(): List<(String, String)> = {
+  val words: Array<(String, String)> = Array#empty()
+  foreach(p in registry) foreach(word in p.meta.completions ?? []) words.push((word, p.meta.name))
+  words.toList()
+}
+
+export def toolCommands(): List<String> = {
+  val tools: Array<String> = Array#empty()
+  foreach(p in registry) foreach(cmd in p.meta.toolbar ?? []) tools.push(cmd)
+  tools.toList()
+}
+
+export def readPlugin(path: String): LoadedPlugin = {
   if(!endsWith(path, ".kplugin") || !Dir#isFile(path)) fail("expected a .kplugin file: " + path)
   val meta: PluginManifest = decode(textOf(readBytes(path)))
   if(meta.version != 1) fail("unsupported plugin version")
   if(!validName(meta.name, false)) fail("invalid plugin name")
+  foreach(word in meta.completions ?? []) {
+    if(word == "" || length(word) > 128 || contains(word, "\n") || contains(word, "\r") || contains(word, "\u0000"))
+      fail("invalid completion word")
+  }
+  foreach(cmd in meta.toolbar ?? []) if(!meta.commands.contains(cmd)) fail("unknown toolbar command")
   val spec = meta.filetype
   if(spec != null) validateType(spec, meta.commands)
   val passive = isEmpty(meta.commands) && isEmpty(meta.hooks)
@@ -148,6 +196,8 @@ def readPlugin(path: String): LoadedPlugin = {
   foreach(event in meta.hooks) {
     if(!contains(["open", "pre-write", "post-write"], event)) fail("unknown event: " + event)
   }
+  val suffixes = meta.hookSuffixes
+  if(suffixes != null && (suffixes.isEmpty() || suffixes.contains(""))) fail("expected non-empty hook suffixes")
   foreach((binding, cmd) in meta.keys) {
     val at = indexOf(binding, " ")
     if(at < 1 || at + 1 == length(binding)) fail("expected a key such as NORMAL f6")
@@ -196,6 +246,26 @@ export def pluginLoad(path: String): String = report(() => {
   register(registry, p)
   "Loaded " + p.meta.name
 })
+
+// Stage replacements alongside the live registry. Validate the new
+// executable and conflicts before publishing the stable manifest.
+export def publishPlugin(path: String, candidate: String, name: String, publish: () => Unit): Unit = {
+  val item = readPlugin(candidate)
+  if(item.meta.name != name) fail("Manifest name must match the project")
+  val next: Array<LoadedPlugin> = Array#empty()
+  mutable found = false
+  foreach(p in registry) {
+    if(p.meta.name == name) {
+      if(p.path != path) fail("Another plugin already uses " + name)
+      register(next, item.copy(path = path))
+      found = true
+    } else register(next, p)
+  }
+  if(!found) register(next, item.copy(path = path))
+  publish()
+  registry.clear()
+  foreach(p in next) registry.push(p)
+}
 
 // Stage the entire directory. One bad manifest leaves the old registry intact.
 export def pluginDirectory(path: String): String = report(() => {
@@ -262,7 +332,11 @@ def effect(c: PluginContext, reply: PluginReply): PluginEffect = {
   }
   val row = clamp(reply.row ?? c.row, 0, lines.size() - 1)
   val col = clamp(reply.col ?? c.col, 0, length(lines[row]))
-  PluginEffect { ok = true; changed; lines; row; col; message = reply.message ?? ""; options = reply.options ?? [] }
+  val selected = reply.selection
+  if(selected != null && (!["VISUAL", "V-LINE", "V-BLOCK"].contains(selected.mode) || selected.row < 0 || selected.row >= lines.size() || selected.col < 0 || selected.col > length(lines[selected.row]))) fail("invalid selection")
+  foreach(d in reply.diagnostics ?? []) if(d.row < 0 || d.row >= lines.size() || d.col < 0 || d.col > length(lines[d.row])) fail("invalid diagnostic position")
+  PluginEffect { ok = true; changed; lines; row; col; message = reply.message ?? ""; options = reply.options ?? []
+    diagnostics = reply.diagnostics; selection = selected; items = reply.items; dialog = reply.dialog }
 }
 
 def failure(c: PluginContext, message: String): PluginEffect =
@@ -270,7 +344,9 @@ def failure(c: PluginContext, message: String): PluginEffect =
 
 def invoke(c: PluginContext, p: LoadedPlugin, event: String, command: String, arguments: String): PluginEffect =
   attempt(() => {
-    val request = PluginRequest { version = 1; event; command; arguments; path = c.path; lines = c.lines; row = c.row; col = c.col; mode = c.mode; anchorRow = c.anchorRow; anchorCol = c.anchorCol }
+    mutable settings: Map<String, String> = p.meta.settings ?? %[]
+    foreach((key, value) in preferences.getOrElse(p.meta.name, %[])) settings = settings.put(key, value)
+    val request = PluginRequest { version = 1; event; command; arguments; path = c.path; lines = c.lines; row = c.row; col = c.col; mode = c.mode; anchorRow = c.anchorRow; anchorCol = c.anchorCol; settings }
     val reply: PluginReply = decode(requestProcess(p.executable, [], encode(request), p.timeout))
     effect(c, reply)
   }) match {

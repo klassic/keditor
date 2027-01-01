@@ -1,0 +1,169 @@
+module preview
+
+import document
+import edit.{selection, mode, visual, rowSpan}
+import motion.{Pos, Span}
+import std.concurrent.{channel, Channel, task, Task}
+import std.regex.{escapeRegex, regex, Regex, Match}
+import std.math.{min, max}
+import substitute.{expand}
+
+export record Change { line: Int; first: Int; last: Int; before: String; after: String; enabled: Boolean }
+export record Preview { uid: Int; tick: Int; items: Array<Change>; labels: Array<String> }
+
+export mutable highlights: Preview? = null
+
+export def firstChange(items: Array<Change>, row: Int): Int = {
+  mutable low = 0
+  mutable high = items.size()
+  while(low < high) {
+    val mid = (low + high) / 2
+    if(items[mid].line < row) low = mid + 1 else high = mid
+  }
+  low
+}
+
+export def largePreview(): Boolean = {
+  if(lines.size() >= 2000) return true
+  mutable bytes = 0
+  foreach(line in lines) {
+    bytes += line.byteLength()
+    if(bytes >= 65536) return true
+  }
+  false
+}
+
+record Request {
+  uid: Int; tick: Int; source: Array<String>; span: Span; block: Boolean
+  pattern: String; replacement: String; raw: Boolean; literal: Boolean; re: Regex
+}
+
+def request(pattern: String, replacement: String, flags: String, snapshot: Boolean): Request = {
+  if(pattern == "") __fail("Enter search text")
+  val raw = contains(flags, "r")
+  val words = contains(flags, "w")
+  val selected = contains(flags, "s")
+  if(selected && !visual()) __fail("Select text first")
+  val span = if(selected) selection() else rowSpan(0, lines.size() - 1)
+  val body = if(raw) pattern else escapeRegex(pattern)
+  val fold = contains(flags, "i")
+  val re = regex((if(fold) "(?i)" else "") + (if(words) "\\b(?:" + body + ")\\b" else body))
+  val b = bufferAt(active)
+  Request {
+    uid = b.uid; tick = b.tick; source = if(snapshot) lines.copy() else lines
+    span; block = selected && mode == "V-BLOCK"; raw; pattern; replacement; literal = !raw && !fold; re
+  }
+}
+
+def describeChange(line: String, c: Change): String = {
+  val prefix = substring(line, max(0, c.first - 22), c.first)
+  val suffix = substring(line, c.last, min(length(line), c.last + 22))
+  "#{c.line + 1}:#{c.first + 1}   " + prefix + "[" + c.before.take(80) + "]" + suffix + "   →   " + prefix + "[" + replaceAll(c.after.take(80), "\n", "↵") + "]" + suffix
+}
+
+// The worker owns a copy of the line references. It never inspects the
+// active buffer, the selection or any widgets after dispatch.
+def collect(q: Request, stop: Channel<Boolean>?): Preview = {
+  val span = q.span
+  val items: Array<Change> = Array#empty()
+  val labels: Array<String> = Array#empty()
+  mutable i = span.start.row
+  while(i <= span.end.row) {
+    if(stop != null && i % 64 == 0 && stop.isClosed()) __fail("Preview cancelled")
+    val line = q.source[i]
+    if(q.literal && !contains(line, q.pattern)) { i += 1; continue }
+    val low = if(!span.linewise && (i == span.start.row || q.block)) span.start.col else 0
+    val high = if(!span.linewise && (i == span.end.row || q.block)) span.end.col else -1
+    def accept(m: Match): Unit = {
+      if(m.start() < low || high >= 0 && m.end() > high) return ()
+      if(items.size() >= 20000) __fail("Over 20000 matches. Narrow the search.")
+      if(stop != null && stop.isClosed()) __fail("Preview cancelled")
+      val after = if(q.raw) expand(m, q.replacement) else q.replacement
+      if(contains(after, "\u0000")) __fail("Cannot insert NUL")
+      val change = Change { line = i; first = m.start(); last = m.end(); before = m.text(); after; enabled = true }
+      items.push(change)
+      labels.push(describeChange(line, change))
+    }
+    // findAll materializes every match before the limit can be checked.
+    if(line.byteLength() >= 20000) {
+      val _ = q.re.replace(line, (m) => { accept(m); "" })
+      ()
+    } else foreach(m in q.re.findAll(line)) accept(m)
+    i += 1
+  }
+  Preview { uid = q.uid; tick = q.tick; items; labels }
+}
+
+export def previewEdits(pattern: String, replacement: String, flags: String): Preview =
+  collect(request(pattern, replacement, flags, false), null)
+
+export record PreviewJob { stop: Channel<Boolean>; work: Task<Preview> }
+
+export def startPreview(pattern: String, replacement: String, flags: String): PreviewJob = {
+  val q = request(pattern, replacement, flags, true)
+  val stop: Channel<Boolean> = channel()
+  val work = task(() => collect(q, stop))
+  PreviewJob { stop; work }
+}
+
+export def verifyPreview(plan: Preview): Unit = {
+  val b = bufferAt(active)
+  if(plan.uid != b.uid || plan.tick != b.tick) __fail("Text changed. Preview again.")
+}
+
+export def finishPreview(job: PreviewJob): Preview? = {
+  if(job.stop.isClosed() || !job.work.isDone()) return null
+  val plan = job.work.await()
+  verifyPreview(plan)
+  plan
+}
+
+export def applyPreview(plan: Preview): Unit = {
+  verifyPreview(plan)
+  // Assemble only touched rows before changing the buffer. Indices still
+  // refer to the original text, even when a replacement adds line breaks.
+  val edits: Array<(Int, String)> = Array#empty()
+  val parts: Array<String> = Array#empty()
+  mutable source = -1
+  mutable offset = 0
+  mutable cursor = here()
+  mutable expands = false
+  mutable n = 0
+  def finishRow(): Unit = {
+    parts.push(lines[source].drop(offset))
+    edits.push((source, parts.join("")))
+    parts.clear()
+    offset = 0
+  }
+  foreach(c in plan.items) {
+    if(!c.enabled || c.before == c.after) continue
+    if(n == 0) cursor = Pos { row = c.line; col = c.first }
+    if(source != c.line) {
+      if(source >= 0) finishRow()
+      source = c.line
+    }
+    parts.push(substring(lines[source], offset, c.first))
+    parts.push(c.after)
+    if(contains(c.after, "\n")) expands = true
+    offset = c.last
+    n += 1
+  }
+  if(n == 0) { status = "No changes"; return () }
+  finishRow()
+  if(expands) {
+    val result: Array<String> = Array#empty()
+    mutable copied = 0
+    foreach((i, changed) in edits) {
+      while(copied < i) { result.push(lines[copied]); copied += 1 }
+      foreach(s in split(changed, "\n")) result.push(s)
+      copied = i + 1
+    }
+    while(copied < lines.size()) { result.push(lines[copied]); copied += 1 }
+    checkpoint(result)
+  } else {
+    checkpoint()
+    foreach((i, changed) in edits) lines[i] = changed
+  }
+  position(cursor)
+  status = "#{n} replacements. Undo to revert."
+}

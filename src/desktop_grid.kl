@@ -1,13 +1,18 @@
 module desktop_grid
 
 import std.gui.{Widget, KeyEvent, drawText, textWidth, drawRect, fillRect}
-import std.unicode.{graphemes, displayWidth}
+import std.unicode.{graphemes, nfc}
 import std.math.{max}
-import screen.{Frame, cellWidth}
+import screen.{Frame}
+import text_cells.{seekDisplay, widthOf, clusterCells}
+import desktop_preferences.{leading, fallback}
 
 export record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
-export val originX: Int = 8
+export mutable originX: Int = 8
 export val originY: Int = 42
+export mutable caretX: Int = 0
+export mutable caretY: Int = 0
+export mutable caretHeight: Int = 0
 
 // The v0.15.0 compiler has a single UI typeface. Newer std.gui builds
 // supply the native monospace drawing and measuring functions together.
@@ -15,7 +20,28 @@ export record CodeFont {
   measure: (String, Int, Boolean) => Int
   draw: (Widget, Int, Int, String, Int, String, Boolean) => Unit
 }
-mutable widths: Map<String, Int> = %[]
+export record Glyph { size: Int; width: Int }
+mutable widths: Map<String, Glyph> = %[]
+
+export def fitGlyph(ch: String, size: Int, bold: Boolean, space: Int): Glyph = {
+  val id = "#{size}/#{bold}/#{space}/" + ch
+  if(widths.containsKey(id)) return widths[id]
+  if(widths.size() > 1024) widths = %[]
+  // A fallback face can be wider than two fixed-pitch cells. Its
+  // hinted advance need not decrease at every step, so measure each fit.
+  mutable points = size
+  mutable pixels = textWidth(ch, points, bold)
+  while(pixels > space && points > 6) {
+    points -= 1
+    pixels = textWidth(ch, points, bold)
+  }
+  // Some systems draw a missing character as a fixed-size box even at
+  // the minimum size. Use a cell-bounded outline in that case.
+  val glyph = if(pixels > space) Glyph { size = 0; width = max(0, space - 4) }
+    else Glyph { size = points; width = pixels }
+  widths = widths.put(id, glyph)
+  glyph
+}
 
 def advance(size: Int, face: CodeFont?): Int = {
   if(face == null) return max(1, size - 2)
@@ -25,22 +51,15 @@ def advance(size: Int, face: CodeFont?): Int = {
 
 export def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid = {
   val stepX = advance(font, face)
-  val stepY = font * 2 + 1
-  Grid { width; height; font; stepX; stepY; cols = max(1, (width - 2 * originX) / stepX); rows = max(2, (height - originY) / stepY) }
+  val stepY = font * 2 + 1 + leading
+  Grid { width; height; font; stepX; stepY; cols = max(1, (width - originX - 8) / stepX); rows = max(2, (height - originY - 6) / stepY) }
 }
 
 // Map a mouse hit back to a code point. Either cell of a wide character,
 // or any cell of an expanded tab, selects the start of that grapheme.
 export def columnAt(line: String, cell: Int, tab: Int): Int = {
   if(cell <= 0) return 0
-  mutable x = 0
-  mutable col = 0
-  foreach(ch in graphemes(line)) {
-    x += cellWidth(ch, x, max(1, tab))
-    if(x > cell) return col
-    col += length(ch)
-  }
-  col
+  seekDisplay(line, cell, max(1, tab), true).col
 }
 
 export def keyName(event: KeyEvent): String = {
@@ -132,40 +151,46 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
     } else if(op == 75) {
       if(bg != body) fillRect(canvas, 0, y, grid.width, dy, bg)
     } else if(op == 113) {
+      caretX = x
+      caretY = y
+      caretHeight = dy
       val color = accent(light)
       if(arg == "6 ") fillRect(canvas, x, y + 2, 2, dy - 4, color)
-      else if(arg == "4 ") fillRect(canvas, x, y + dy - 3, dx, 2, color)
-      else drawRect(canvas, x, y + 1, dx, dy - 2, 2, color)
+      else if(arg == "4 ") fillRect(canvas, x, y + dy - 3, dx * frame.cursorCells, 2, color)
+      else drawRect(canvas, x, y + 1, dx * frame.cursorCells, dy - 2, 2, color)
     }
     if(stop + 1 == part.byteLength()) continue
     val run = part.byteSlice(stop + 1, part.byteLength())
     val ascii = length(run) == run.byteLength()
-    val cells = if(ascii) run.byteLength() else displayWidth(run)
+    val cells = if(ascii) run.byteLength() else widthOf(run)
     if(bg != body && cells > 0) fillRect(canvas, x, y, cells * dx, dy, bg)
     if(trim(run) == "") { x += cells * dx; continue }
     if(face != null && ascii) {
       val measure = face.measure
       if(measure(run, grid.font, bold) == cells * dx) {
         val draw = face.draw
-        draw(canvas, x, y + 2, run, grid.font, fg, bold)
+        draw(canvas, x, y + 2 + leading / 2, run, grid.font, fg, bold)
         x += cells * dx
         continue
       }
     }
-    foreach(ch in (if(ascii) split(run, "") else graphemes(run))) {
-      val width = if(ascii) 1 else displayWidth(ch)
+    foreach(cluster in (if(ascii) split(run, "") else graphemes(run))) {
+      // Some fallback fonts draw a standalone mark beside its base.
+      // Compose for painting only. Keep the original grid and file text.
+      val width = if(ascii) 1 else clusterCells(cluster)
+      val ch = if(!ascii && length(cluster) > 1) nfc(cluster) else cluster
       if(ch == "│") fillRect(canvas, x + dx / 2, y, 1, dy, shade("243"))
       else if(ch != " ") {
-        if(face != null) {
+        if(face != null && (width == 1 || !fallback)) {
           val draw = face.draw
-          draw(canvas, x, y + 2, ch, grid.font, fg, bold)
+          draw(canvas, x, y + 2 + leading / 2, ch, grid.font, fg, bold)
         }
         else {
-          val id = "#{grid.font}/#{bold}/" + ch
-          if(widths.size() > 1024) widths = %[]
-          if(!widths.containsKey(id)) widths = widths.put(id, textWidth(ch, grid.font, bold))
-          val offset = (width * dx - widths[id]) / 2
-          drawText(canvas, x + offset, y + 1, ch, grid.font, fg, bold)
+          val glyph = fitGlyph(ch, grid.font, bold, width * dx)
+          val offset = (width * dx - glyph.width) / 2
+          val top = y + 1 + leading / 2 + (grid.font - glyph.size) * 2 / 3
+          if(glyph.size > 0) drawText(canvas, x + offset, top, ch, glyph.size, fg, bold)
+          else if(glyph.width > 1) drawRect(canvas, x + offset, y + dy / 4, glyph.width, dy / 2, 1, fg)
         }
       }
       x += width * dx

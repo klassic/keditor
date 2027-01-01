@@ -1,0 +1,134 @@
+module desktop_panels
+
+import std.gui.{Widget, MouseEvent, fillRect, drawText}
+import std.math.{min, max, clamp}
+import text_cells.{cellOf, fitCells}
+import std.path.{basename}
+import commands.{directory, toggleBranch, requestOpen, panel, wrap}
+import recent.{rememberFile}
+import document
+import motion.{Pos}
+import edit.{inserting, tabstop, indentation}
+import explorer.{DirectoryPage, browse}
+import desktop_grid.{Grid, originX, originY, accent, columnAt}
+import screen.{gutterWidth, fitsPair, panePair}
+import keys.{resetInput}
+
+mutable tree: DirectoryPage? = null
+mutable treeTop = 0
+mutable size = 230
+mutable drag = ""
+mutable horizontal = 0
+mutable verticalRange = 0
+
+export def openTree(name: String): Unit = {
+  val page = browse(if(name == "") "." else name, false)
+  directory = page.directory
+  rememberFile(directory, true)
+  tree = page
+  treeTop = 0
+  resetInput()
+}
+
+export def toggleTree(): Unit = {
+  if(tree == null) openTree(directory) else tree = null
+}
+
+export def preparePanels(width: Int): Unit = {
+  originX = 8 + (if(tree == null || width < 480) 0 else min(width / 2, size))
+}
+
+def ratio(value: Int, total: Int, extent: Int): Int = {
+  if(total < 1) return 0
+  int(long(clamp(value, 0, total)) * long(extent) / long(total))
+}
+
+export def paintPanels(paper: Widget, grid: Grid, light: Boolean): Unit = {
+  val edge = originX - 8
+  val page = tree
+  val track = if(light) "#E3E9F1" else "#10141C"
+  val ink = if(light) "#263651" else "#D9E0EB"
+  val muted = if(light) "#8797A9" else "#53637B"
+  if(page != null && edge > 0) {
+    val limit = max(1, (edge - 24) / 8)
+    fillRect(paper, 0, originY, edge, grid.height - originY, track)
+    fillRect(paper, edge - 2, originY, 2, grid.height - originY, muted)
+    drawText(paper, 12, originY + 4, fitCells(basename(page.directory), limit, "…"), 10, accent(light), true)
+    foreach(i in range(0, max(0, (grid.height - originY) / 25 - 1))) {
+      val n = treeTop + i
+      if(n >= page.labels.size()) break
+      val y = originY + (i + 1) * 25
+      val entry = page.labels[n]
+      val label = if(endsWith(entry, "/")) entry else indentation(entry) + basename(page.paths[n])
+      val selected = page.paths[n] == path
+      drawText(paper, 12, y + 4, fitCells(label, limit, "…"), 10, if(selected) accent(light) else ink, selected)
+    }
+  }
+  horizontal = 0
+  verticalRange = 0
+  if(!panel.isEmpty()) return ()
+  val height = max(1, grid.height - originY - 8)
+  val rows = max(1, grid.rows - 2)
+  val cols = max(1, grid.cols - gutterWidth(lines.size(), grid.cols, true))
+  val width = grid.width - originX - 8
+  if(lines.size() > rows) {
+    verticalRange = lines.size() - rows
+    val thumb = clamp(ratio(rows, lines.size(), height), min(20, height), height)
+    fillRect(paper, grid.width - 8, originY, 8, height, track)
+    fillRect(paper, grid.width - 7, originY + ratio(top, verticalRange, height - thumb), 6, thumb, muted)
+  }
+  if(!wrap && width > 20 && line().byteLength() <= 65536) {
+    val cells = cellOf(line(), length(line()), tabstop) + 1
+    if(cells > cols) {
+      horizontal = cells - cols
+      val thumb = clamp(ratio(cols, cells, width), 20, width)
+      fillRect(paper, originX, grid.height - 6, width, 6, track)
+      fillRect(paper, originX + ratio(left, horizontal, width - thumb), grid.height - 6, thumb, 5, muted)
+    }
+  }
+}
+
+export def handlePanel(grid: Grid, e: MouseEvent): Boolean = {
+  if(e.action == "release") { drag = ""; return false }
+  val edge = originX - 8
+  val page = tree
+  if(e.action == "wheel" && page != null && e.x < edge) {
+    treeTop = clamp(treeTop - 3 * e.wheel, 0, max(0, page.labels.size() - 1))
+    return true
+  }
+  if(e.action == "press" && e.button == "left" && e.y >= originY) {
+    drag = ""
+    if(edge > 0 && e.x >= edge - 5 && e.x < edge + 4) drag = "tree"
+    else if(page != null && e.x < edge) {
+      val index = treeTop + (e.y - originY) / 25 - 1
+      if(e.y < originY + 25) openTree(page.directory)
+      else if(index == 0) openTree(page.paths[0])
+      else if(index >= 0 && index < page.paths.size()) {
+        val target = page.paths[index]
+        if(Dir#isDirectory(target)) toggleBranch(page.labels, page.paths, index)
+        else if(Dir#isFile(target)) { resetInput(); requestOpen(target, true) }
+        else openTree(page.directory)
+      }
+      return true
+    } else if(verticalRange > 0 && e.x >= grid.width - 8) drag = "scroll"
+    else if(horizontal > 0 && e.y >= grid.height - 6) drag = "pan"
+    else if(other != null && panel.isEmpty() && fitsPair(grid.cols, grid.rows, vertical)) {
+      val (first, second) = panePair(grid.cols, grid.rows, vertical)
+      if(vertical && (e.x - originX) / grid.stepX == first.width ||
+          !vertical && (e.y - originY) / grid.stepY == second.y - 1) drag = "split"
+    }
+  } else if(e.action != "drag") return false
+  if(drag == "") return false
+  if(drag == "tree") size = clamp(e.x, 120, max(120, grid.width / 2))
+  else if(drag == "scroll") {
+    top = ratio(e.y - originY, grid.height - originY - 8, verticalRange)
+    position(Pos { row = clamp(row, top, min(lines.size() - 1, top + max(0, grid.rows - 3))); col }, inserting())
+  } else if(drag == "pan") {
+    left = ratio(e.x - originX, grid.width - originX - 8, horizontal)
+    position(Pos { row; col = columnAt(line(), left, tabstop) }, inserting())
+  } else if(drag == "split") {
+    val percent = if(vertical) ratio(e.x - originX, grid.cols * grid.stepX, 100) else ratio(e.y - originY, (grid.rows - 1) * grid.stepY, 100)
+    splitPercent = clamp(percent, 20, 80)
+  }
+  true
+}

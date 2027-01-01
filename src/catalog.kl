@@ -1,0 +1,155 @@
+module catalog
+
+import plugins
+import std.json.{decode, encode}
+import std.file.{fileInfo, replaceFile, readAll}
+import std.result.{attempt}
+import recovery.{stateHome}
+
+record Entry { name: String; manifest: String; enabled: Boolean; settings: Map<String, String>? = null }
+mutable records: Array<Entry> = Array#empty()
+mutable store = ""
+mutable inspected: LoadedPlugin? = null
+mutable inspectedText = ""
+
+def absolute(name: String): Boolean = startsWith(name, "/") || (length(name) > 2 && name[1] == ":" && name[2] == "/")
+
+def ensureLoaded(entry: Entry): Unit = {
+  if(!absolute(entry.manifest)) __fail("Expected an absolute plugin path")
+  val plugin = readPlugin(entry.manifest)
+  if(plugin.meta.name != entry.name) __fail("Plugin name changed. Inspect it again")
+  val loaded = loadedByName(entry.name)
+  if(loaded != null && loaded.path != entry.manifest) __fail("Name is already in use")
+  val result = if(loaded == null) pluginLoad(entry.manifest) else pluginReload(entry.name)
+  if(startsWith(result, "Plugin error:")) __fail(result)
+  pluginPreferences(entry.name, entry.settings ?? %[])
+}
+
+export def restoreCatalog(): String = {
+  val root = replaceAll(stateHome(), "\\", "/")
+  if(!absolute(root)) return "No absolute plugin settings directory"
+  val file = root + "/plugins.json"
+  val info = fileInfo(file, false)
+  if(info != null && (info.isLink || !info.isFile)) return "Ignoring unsafe plugin settings file"
+  if(info != null) records = decode(readAll(file))
+  store = file
+  mutable warning = ""
+  foreach(item in records) if(item.enabled) attempt(() => ensureLoaded(item)) match {
+    case Ok(_) => ()
+    case Err(reason) => warning = "Cannot load " + item.name + ". " + reason
+  }
+  warning
+}
+
+def persist(next: Array<Entry>): Unit = {
+  if(store == "") __fail("Restart without --clean to manage installed plugins")
+  Dir#mkdirs(stateHome())
+  replaceFile(store, encode(next))
+  records = next
+}
+
+export def inspectPlugin(name: String): Array<String> = {
+  inspected = null
+  if(!absolute(name)) __fail("Use :inspect with an absolute .kplugin path")
+  val info = fileInfo(name, false)
+  if(info == null || info.isLink || !info.isFile) __fail("Choose a regular manifest")
+  inspectedText = readAll(name)
+  val p = readPlugin(name)
+  inspected = p
+  val m = p.meta
+  val spec = m.filetype
+  val labels: Array<String> = Array#empty()
+  labels.push(m.name + "  " + (m.release ?? "") + "  " + (m.author ?? ""))
+  labels.push(m.description ?? "")
+  labels.push("Source: " + (m.source ?? "not specified"))
+  labels.push("Manifest: " + name)
+  labels.push("Program: " + p.executable)
+  labels.push("Commands: " + join(m.commands, " "))
+  labels.push("Hooks: " + join(m.hooks, " "))
+  labels.push("Formats: " + (if(spec == null) "any" else join(spec.patterns, ", ")))
+  labels.push("An executable receives all lines, the path, cursor and selection.")
+  labels.push("It runs with your account permissions. Verify the source and binary first.")
+  labels.push("Esc to leave. Only if trusted: :install " + m.name)
+  labels
+}
+
+export def installPlugin(name: String): Unit = {
+  val p = inspected ?? __fail("Inspect a manifest first with :inspect /path/to/name.kplugin")
+  if(p.meta.name != name || readAll(p.path) != inspectedText) __fail("Inspect this plugin again")
+  foreach(item in records) if(item.name == name) __fail("Already installed. Use :reload or :remove")
+  val entry = Entry { name; manifest = p.path; enabled = true }
+  val fresh = loadedByName(name) == null
+  ensureLoaded(entry)
+  val next = records.copy()
+  next.push(entry)
+  mutable saved = false
+  {
+    persist(next)
+    saved = true
+    inspected = null
+  } cleanup if(!saved && fresh) { pluginUnload(name); () }
+}
+
+export def managedPlugins(): Array<String> = {
+  val labels: Array<String> = Array#empty()
+  foreach(item in records) {
+    val p: LoadedPlugin? = attempt(() => readPlugin(item.manifest)) match {
+      case Ok(value) => value
+      case Err(_) => null
+    }
+    val state = if(!item.enabled) "off" else if(loadedByName(item.name) == null) "missing" else "on"
+    val title = "[" + state + "] " + item.name
+    if(p == null) labels.push(title + "   " + item.manifest)
+    else {
+      val m = p.meta
+      val spec = m.filetype
+      labels.push(title + "   " + (m.release ?? "") + "   " + (m.author ?? "") + "   " + (m.description ?? "") +
+        (if(spec == null) "" else "   " + join(spec.patterns, ", ")))
+    }
+  }
+  if(labels.isEmpty()) __fail("No installed plugins. Use :inspect /path/to/name.kplugin")
+  labels
+}
+
+export def managedName(i: Int): String = records[i].name
+export def managedPath(i: Int): String = records[i].manifest
+
+export def configurePlugin(arg: String): Unit = {
+  val space = indexOf(arg, " ")
+  val eq = indexOf(arg, "=")
+  if(space < 1 || eq <= space + 1) __fail("Use :pluginset Name key=value")
+  val name = arg.take(space)
+  val key = substring(arg, space + 1, eq)
+  foreach(i in range(0, records.size())) if(records[i].name == name) {
+    val next = records.copy()
+    val current: Map<String, String> = next[i].settings ?? %[]
+    val settings = current.put(key, arg.drop(eq + 1))
+    next[i] = next[i].copy(settings = settings)
+    persist(next)
+    pluginPreferences(name, settings)
+    return ()
+  }
+  __fail("Install the plugin before configuring it")
+}
+
+export def managePlugin(action: String, name: String): Unit = {
+  foreach(i in range(0, records.size())) if(records[i].name == name) {
+    val item = records[i]
+    val next = records.copy()
+    val loaded = loadedByName(name)
+    if(action == "enable") {
+      ensureLoaded(item)
+      next[i] = item.copy(enabled = true)
+    } else if(action == "remove") { next.removeAt(i); () }
+    else next[i] = item.copy(enabled = false)
+    mutable saved = false
+    {
+      persist(next)
+      saved = true
+    } cleanup if(!saved && action == "enable" && loaded == null) { pluginUnload(name); () }
+    if(action != "enable" && loaded != null && loaded.path == item.manifest) { pluginUnload(name); () }
+    if(action == "remove") pluginPreferences(name, %[])
+    return ()
+  }
+  __fail("Plugin is not installed. Use :plugins for session plugins")
+}

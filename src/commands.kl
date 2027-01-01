@@ -1,21 +1,43 @@
 module commands
 
 import document
+import japanese.{isCp932, encodingArgument}
+import recovery.{recoveryList, recoverDraft}
 import edit
 import motion
 import plugins
 import filetype.{typeCommands, toggled}
 import std.regex.{regex}
+import std.result.{attempt}
 import substitute
+import preview
+import workshop
 import std.math.{max, min}
 import help
 import explorer
+import workspace
+import language
+import catalog
+import recent
 import std.path.{dirname}
 
 export mutable running: Boolean = true
 export mutable numbering: Boolean = true
 export mutable relative: Boolean = false
 export mutable syntax: Boolean = true
+export mutable wrap: Boolean = false
+export mutable whitespace: Boolean = false
+export mutable guides: Boolean = false
+export mutable brackets: Boolean = true
+export mutable foldStart: Int = -1
+export mutable foldEnd: Int = -1
+mutable foldUid = -1
+mutable foldTick = -1
+
+export def folded(): Boolean = {
+  val doc = bufferAt(active)
+  foldUid == doc.uid && foldTick == doc.tick && foldStart >= 0
+}
 export mutable ignoreCase: Boolean = false
 export mutable autocomplete: Boolean = true
 export mutable highlight: Boolean = true
@@ -29,12 +51,13 @@ export mutable panelRow: Int = 0
 export mutable panelTop: Int = 0
 export mutable panelTitle: String = ""
 export mutable readOnly: Boolean = false
-mutable directory = ""
+export mutable directory: String = ""
 mutable paths: Array<String> = Array#empty()
 mutable showHidden = false
 val outlineRows: Array<Int> = Array#empty()
 
 export def filetypeCommands(): List<String> = {
+  if(endsWith(path, ".kl")) return ["Filetype", "Check", "Format", "Outline", "Comment", "definition", "references"]
   val lang = languageFor(path)
   ["Filetype"] + (if(lang == null) [] else typeCommands(lang.spec))
 }
@@ -73,10 +96,23 @@ export def chooseOutline(): Unit = {
 }
 
 def commentRows(first: Int, last: Int): Unit = {
+  if(endsWith(path, ".kl")) {
+    mutable remove = true
+    foreach(i in range(first, last + 1)) if(!startsWith(trimLeft(lines[i]), "//")) remove = false
+    checkpoint()
+    foreach(i in range(first, last + 1)) {
+      val prefix = indentation(lines[i])
+      val body = trimLeft(lines[i])
+      lines[i] = prefix + (if(remove) body.drop(2).withoutPrefix(" ") else "// " + body)
+    }
+    position(here())
+    return ()
+  }
   val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
   val updated = toggled(lines, first, last, lang.spec)
   foreach(i in range(first, last + 1)) if(updated[i] != lines[i]) {
-    if(inserting()) beginInsertEdit() else checkpoint()
+    checkpoint()
+    if(inserting()) startInsert(mode == "REPLACE")
     lines = updated
     position(here(), inserting())
     return ()
@@ -92,14 +128,153 @@ export def showPanel(title: String, content: Array<String>): Unit = {
 
 export def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
 
+mutable scan: Scan? = null
+mutable readyResults: Scan? = null
+mutable background = false
+mutable matches: Array<Hit> = Array#empty()
+mutable resultIndex = 0
+mutable resultTitle = ""
+mutable originId = -1
+mutable origin: Window? = null
+
+export def cancelScan(): Unit = {
+  scan = null
+  background = false
+}
+
+export def scanning(): Boolean = scan != null
+export def searchInBackground(): Boolean = background
+
+export def hideSearch(): Unit = {
+  if(scan == null) return ()
+  background = true
+  panel = Array#empty()
+  status = "Searching    :results to view    :grepstop to cancel"
+}
+
+export def resultsOpen(): Boolean = !panel.isEmpty() && startsWith(panelTitle, "Results  ")
+
+def showResults(): Unit = {
+  if(matches.isEmpty()) __fail("No results")
+  val labels: Array<String> = Array#empty()
+  foreach(hit in matches) labels.push(hit.label)
+  showPanel(resultTitle, labels)
+  panelRow = resultIndex
+}
+
+export def presentHits(hits: Array<Hit>, description: String): Unit = {
+  origin = windowHere()
+  originId = bufferAt(active).uid
+  matches = hits
+  resultIndex = 0
+  resultTitle = "Results  " + description
+  if(hits.isEmpty()) {
+    panel = Array#empty()
+    status = "No results  " + description
+  } else showResults()
+}
+
+def showScan(job: Scan): Unit = {
+  val note = if(job.hits.size() >= 5000) "First 5000" else "#{job.hits.size()}"
+  presentHits(job.hits, note + "   skipped #{job.skipped[0]}")
+}
+
+export def hasResults(): Boolean = scanning() || readyResults != null || !matches.isEmpty()
+
+export def hasOrigin(): Boolean = {
+  if(origin == null) return false
+  foreach(i in range(0, bufferCount())) if(bufferAt(i).uid == originId) return true
+  false
+}
+
+def viewResults(): Unit = {
+  val job = scan
+  val ready = readyResults
+  if(job != null) {
+    background = false
+    showPanel("Searching", Array#fromList([scanStatus(job)]))
+  } else if(ready != null) {
+    readyResults = null
+    showScan(ready)
+  } else showResults()
+}
+
+export def pollScan(wait: Int = 0): Boolean = {
+  val job = scan ?? return false
+  if(!background && (panel.isEmpty() || panelTitle != "Searching")) { cancelScan(); return false }
+  if(!advanceScan(job, max(wait, 12))) {
+    if(!background) panel[0] = scanStatus(job)
+    return false
+  }
+  val hidden = background
+  cancelScan()
+  if(hidden) {
+    readyResults = job
+    status = "Found #{job.hits.size()}    :results to view"
+  } else showScan(job)
+  true
+}
+
+def startScan(arg: String, names: Boolean, hidden: Boolean): Unit = {
+  val root = if(directory != "") directory else if(path == "" || dirname(path) == "") "." else dirname(path)
+  scan = searchFiles(root, arg, names)
+  readyResults = null
+  if(hidden) return hideSearch()
+  viewResults()
+  pollScan(50)
+  ()
+}
+
+export def chooseResult(background: Boolean = false): Unit = {
+  resultIndex = panelRow
+  val hit = matches[resultIndex]
+  requestOpen(hit.file, background, hit.legacy, Pos { row = hit.row; col = hit.col })
+  panel = Array#empty()
+  status = ":results  list    :back  return to previous position"
+}
+
+def goBack(): Unit = {
+  val w = origin ?? __fail("No previous position")
+  foreach(i in range(0, bufferCount())) if(bufferAt(i).uid == originId) {
+    switchBuffer(i)
+    position(w.cursor)
+    top = w.top
+    left = w.left
+    return ()
+  }
+  __fail("Previous buffer was closed")
+}
+
 export def explore(folder: String): Unit = {
   val page = browse(if(folder == "") "." else folder, showHidden)
   paths = page.paths
   directory = page.directory
+  rememberFile(directory, true)
   showPanel("Files  " + directory, page.labels)
 }
 
-export def chooseFile(key: String): Unit = {
+export def toggleBranch(labels: Array<String>, files: Array<String>, selected: Int): Unit = {
+  val parent = files[selected]
+  if(selected == 0 || !Dir#isDirectory(parent)) return ()
+  val index = selected + 1
+  val prefix = parent.withoutSuffix("/") + "/"
+  if(index < files.size() && startsWith(files[index], prefix)) {
+    while(index < files.size() && startsWith(files[index], prefix)) {
+      files.removeAt(index)
+      labels.removeAt(index)
+    }
+  } else {
+    val children = browse(parent, showHidden)
+    val pad = indentation(labels[selected]) + "  "
+    foreach(i in range(1, children.paths.size())) {
+      files.insertAt(selected + i, children.paths[i])
+      labels.insertAt(selected + i, pad + children.labels[i])
+    }
+  }
+}
+
+export def chooseFile(key: String, background: Boolean = false): Unit = {
+  if(key == " ") return toggleBranch(panel, paths, panelRow)
   if(key == ".") {
     showHidden = !showHidden
     explore(directory)
@@ -107,7 +282,7 @@ export def chooseFile(key: String): Unit = {
     val name = paths[if(key == "-") 0 else panelRow]
     if(Dir#isDirectory(name)) explore(name)
     else {
-      openDocument(name)
+      requestOpen(name, background)
       panel = Array#empty()
     }
   }
@@ -144,7 +319,7 @@ export def findNext(text: String, direction: Boolean, times: Int): Unit = {
 
 export def setOptions(text: String): Unit = {
   if(text == "") {
-    status = "ts=#{tabstop} theme=#{theme} " + (if(crlf) "dos" else "unix") + (if(eol) " eol" else " noeol")
+    status = "ts=#{tabstop} theme=#{theme} " + formatLabel(bufferAt(active).state)
     return ()
   }
   foreach(option in text.words()) {
@@ -157,9 +332,19 @@ export def setOptions(text: String): Unit = {
     else if(name == "ic" || name == "ignorecase") ignoreCase = on
     else if(name == "ac" || name == "autocomplete") autocomplete = on
     else if(name == "syntax") syntax = on
+    else if(name == "wrap") wrap = on
+    else if(name == "list") whitespace = on
+    else if(name == "guides") guides = on
+    else if(name == "matchpairs") brackets = on
+    else if(name == "pairs") pairs = on
     else if(name == "hls" || name == "hlsearch") highlight = on
     else if(name == "ro" || name == "readonly") readOnly = on
-    else if(name == "eol" || name == "endofline") {
+    else if(startsWith(option, "fenc=") || startsWith(option, "fileencoding=")) setCp932(isCp932(option.drop(indexOf(option, "=") + 1)))
+    else if(name == "bomb" || name == "bom") {
+      if(cp932 && on) __fail("A BOM requires UTF-8. Use :set fenc=utf-8 bomb")
+      if(bom != on) checkpoint()
+      bom = on
+    } else if(name == "eol" || name == "endofline") {
       if(eol != on) checkpoint()
       eol = on
     } else if(startsWith(option, "ts=") || startsWith(option, "tabstop=")) {
@@ -178,37 +363,90 @@ export def setOptions(text: String): Unit = {
   }
 }
 
-def context(name: String): PluginContext = PluginContext {
-  path = name; lines; row; col; mode; anchorRow; anchorCol
+def context(name: String): PluginContext = {
+  val c = PluginContext { path = name; lines; row; col; mode; anchorRow; anchorCol }
+  if(mode != "V-SELECT" && mode != "VISUAL") return c
+  val end = inclusiveEnd()
+  if(row > anchorRow || row == anchorRow && col >= anchorCol) c.copy(mode = "VISUAL", row = end.row, col = end.col)
+  else c.copy(mode = "VISUAL", anchorRow = end.row, anchorCol = end.col)
 }
+
+export mutable pluginDialog: String = ""
+export mutable pluginSelected: Boolean = false
+val issuePositions: Array<Pos> = Array#empty()
+
+export def chooseDiagnostic(): Unit = position(issuePositions[panelRow])
 
 export def applyEffect(effect: PluginEffect): Unit = {
   if(!effect.ok) __fail(effect.message)
   foreach(option in effect.options) setOptions(option)
   if(effect.changed) {
-    if(inserting()) beginInsertEdit() else checkpoint()
+    checkpoint()
+    if(inserting()) startInsert(mode == "REPLACE")
     lines = effect.lines
   }
   position(Pos { row = effect.row; col = effect.col }, inserting())
   if(effect.message != "") status = effect.message
+  val selected = effect.selection
+  if(selected != null) {
+    mode = selected.mode
+    anchorRow = selected.row
+    anchorCol = selected.col
+    pluginSelected = true
+  }
+  val items = effect.items ?? []
+  if(!items.isEmpty()) showPanel("Plugin", Array#fromList(items))
+  val diagnostics = effect.diagnostics ?? []
+  if(!diagnostics.isEmpty()) {
+    issuePositions.clear()
+    val labels: Array<String> = Array#empty()
+    foreach(issue in diagnostics) {
+      labels.push("#{issue.row + 1}:#{issue.col + 1}  " + issue.message)
+      issuePositions.push(Pos { row = issue.row; col = issue.col })
+    }
+    showPanel("Diagnostics", labels)
+  }
+  val dialog = effect.dialog ?? ""
+  if(dialog != "") { status = dialog; pluginDialog = dialog }
 }
 
 export def hooks(event: String, name: String): Unit = {
-  foreach(plugin in pluginHooks(event)) applyEffect(pluginEvent(context(name), plugin, event))
+  foreach(plugin in pluginHooks(event, name)) applyEffect(pluginEvent(context(name), plugin, event))
 }
 
-export def openDocument(name: String, reload: Boolean = false): Unit = {
+// Hooks may edit the document. Keep their existing synchronous transaction.
+export def deferSave(): Boolean =
+  !readOnly && pluginHooks("pre-write", path).isEmpty() && pluginHooks("post-write", path).isEmpty() && startLargeSave()
+
+// Open hooks run against the active document and may change its contents.
+// Keep these, reloads and commands with dependent actions synchronous.
+export def requestOpen(name: String, background: Boolean, legacy: Boolean? = null, target: Pos? = null): Unit = {
+  if(background && pluginHooks("open", name).isEmpty() && startLargeOpen(name, legacy ?? false, target)) return ()
+  openDocument(name, false, legacy)
+  if(target != null) position(target)
+}
+
+export def openDocument(name: String, reload: Boolean = false, legacy: Boolean? = null, review: DiskVersion? = null): Unit = {
   val fresh = findBuffer(name) < 0 || reload
-  openBuffer(name, reload)
+  openBuffer(name, reload, legacy, review)
+  rememberFile(name, false, bufferAt(active).diskCp932)
   if(fresh) hooks("open", path)
 }
 
-export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
+export def saveDocument(name: String, force: Boolean, rename: Boolean, review: DiskVersion? = null): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
-  hooks("pre-write", name)
-  writeBuffer(name, force, rename)
+  requireIdleBuffer()
+  if(pluginHooks("pre-write", name).isEmpty()) writeBuffer(name, force, rename, review)
+  else {
+    validateSave(name, force, review)
+    withSaveRollback(() => {
+      hooks("pre-write", name)
+      writeBuffer(name, force, rename, review)
+    })
+  }
   hooks("post-write", name)
+  rememberFile(name, false, cp932)
 }
 
 def saveAll(force: Boolean): Unit = {
@@ -226,6 +464,7 @@ def quit(force: Boolean, all: Boolean): Unit = {
     focusOther()
     return singleWindow()
   }
+  if(saving()) __fail("Save in progress. Ctrl+G to cancel")
   if(!all && dirty() && !force) __fail("Unsaved changes. Use :w or :q!")
   foreach(i in range(0, bufferCount())) {
     if(bufferDirty(i) && (all || i != active)) {
@@ -233,6 +472,8 @@ def quit(force: Boolean, all: Boolean): Unit = {
       if(!force) __fail("Buffer #{i + 1} has changes. Use :wa or :qa!")
     }
   }
+  cancelOpen()
+  cancelPreview()
   running = false
 }
 
@@ -274,7 +515,7 @@ export record ExRange { first: Int; last: Int; rest: String; explicit: Boolean }
 def parseRange(text: String): ExRange = {
   if(startsWith(text, "%")) return ExRange { first = 0; last = lines.size() - 1; rest = text.drop(1); explicit = true }
   if(startsWith(text, "'<,'>")) return ExRange {
-    first = min(row, anchorRow); last = max(row, anchorRow)
+    first = min(row, anchorRow); last = if(mode == "V-SELECT") lastSelectedRow() else max(row, anchorRow)
     rest = text.drop(5); explicit = true
   }
   mutable i = 0
@@ -285,6 +526,92 @@ def parseRange(text: String): ExRange = {
   val b = if(addresses.size() == 1) a else rangeAddress(addresses[1])
   if(a > b || addresses.size() > 2) __fail("Invalid range")
   ExRange { first = a; last = b; rest = trimLeft(text.drop(i)); explicit = true }
+}
+
+mutable pendingPreview: Preview? = null
+mutable preparing: PreviewJob? = null
+mutable previewHidden = false
+
+export def previewing(): Boolean = preparing != null
+
+def previewPanel(): Boolean = !panel.isEmpty() && panelTitle == "Previewing"
+
+export def cancelPreview(): Unit = {
+  val job = preparing
+  if(job != null) job.stop.close()
+  preparing = null
+  pendingPreview = null
+  previewHidden = false
+  if(previewPanel()) panel = Array#empty()
+}
+
+export def hidePreview(): Unit = {
+  previewHidden = true
+  panel = Array#empty()
+  status = "Preparing replacements. :preview to review, :previewstop to cancel"
+}
+
+def showPreview(plan: Preview): Unit = {
+  verifyPreview(plan)
+  if(plan.items.isEmpty()) __fail("No matches")
+  val labels: Array<String> = Array#empty()
+  foreach(label in plan.labels) labels.push("[x] " + label)
+  pendingPreview = plan
+  showPanel("Replace", labels)
+}
+
+export def pollPreview(): Boolean = {
+  val job = preparing ?? return false
+  if(!previewHidden && !previewPanel()) { cancelPreview(); return false }
+  if(!job.work.isDone()) return false
+  preparing = null
+  if(previewPanel()) panel = Array#empty()
+  attempt(() => {
+    val plan = finishPreview(job) ?? __fail("Preview cancelled")
+    if(plan.items.isEmpty()) __fail("No matches")
+    if(previewHidden) {
+      pendingPreview = plan
+      status = "#{plan.items.size()} matches. :preview to review"
+    } else showPreview(plan)
+  }) match {
+    case Ok(_) => ()
+    case Err(reason) => status = reason
+  }
+  true
+}
+
+def previewCommand(arg: String, selected: Boolean, interactive: Boolean): Unit = {
+  if(arg == "") {
+    previewHidden = false
+    if(previewing()) return showPanel("Previewing", Array#fromList(["Preparing replacements…"]))
+    return showPreview(pendingPreview ?? __fail("No pending preview. Use :preview pattern => replacement"))
+  }
+  val cut = indexOf(arg, " => ")
+  if(cut < 1) __fail("Use :preview [flags] pattern => replacement")
+  val first = arg.take(cut)
+  val end = if(startsWith(first, "[")) indexOf(first, "] ") else -1
+  val flags = (if(end > 0) substring(first, 1, end) else "") + (if(selected) "s" else "")
+  val pattern = if(end > 0) first.drop(end + 2) else first
+  val replacement = arg.drop(cut + 4)
+  cancelPreview()
+  if(interactive && largePreview()) {
+    preparing = startPreview(pattern, replacement, flags)
+    showPanel("Previewing", Array#fromList(["Preparing replacements…"]))
+  } else showPreview(previewEdits(pattern, replacement, flags))
+}
+
+export def previewKey(key: String): Unit = {
+  val plan = pendingPreview ?? __fail("No pending edits")
+  if(key == " ") {
+    verifyPreview(plan)
+    val c = plan.items[panelRow]
+    plan.items[panelRow] = c.copy(enabled = !c.enabled)
+    panel[panelRow] = (if(c.enabled) "[ ] " else "[x] ") + plan.labels[panelRow]
+  } else {
+    pendingPreview = null
+    panel = Array#empty()
+    if(key == "enter") applyPreview(plan)
+  }
 }
 
 def replaceMatches(r: ExRange): Unit = {
@@ -330,7 +657,8 @@ export def configure(file: String): Unit = {
   }
 }
 
-export def execute(text: String): Unit = {
+export def execute(text: String, interactive: Boolean = false, insertCaret: Boolean = false): Unit = {
+  pluginSelected = false
   val r = parseRange(trimLeft(text))
   val cmd = r.rest
   if(cmd == "") {
@@ -345,11 +673,52 @@ export def execute(text: String): Unit = {
   val op = if(force) verb.take(length(verb) - 1) else verb
   val arg = if(space == -1) "" else trimLeft(cmd.drop(space + 1))
   val name = if(arg == "") path else filePath(arg)
+  if(op == "preview") return previewCommand(arg, r.explicit, interactive)
+  if(op == "previewstop") {
+    cancelPreview()
+    status = "Preview cancelled"
+    return ()
+  }
   if(r.explicit && (op == "w" || op == "write")) {
     if(readOnly && !force) __fail("Read-only mode")
     if(arg == "" && r.first == 0 && r.last == lines.size() - 1) return saveDocument(path, force, false)
     if(arg == "") __fail("A partial write needs a new file name")
     return writeRange(name, r.first, r.last, force)
+  }
+  if(op == "cursors") {
+    val target = if(arg == "") (if(visual()) min(anchorCol, col) else col) else arg.toIntOr(0) - 1
+    if(target < 0) __fail("Use :2,5cursors 1")
+    return beginCursors(r.first, r.last, target)
+  }
+  if(op == "fold") {
+    if(r.first == r.last) __fail("Select lines or use :2,5fold")
+    foldStart = r.first
+    foldEnd = r.last
+    foldUid = bufferAt(active).uid
+    foldTick = bufferAt(active).tick
+    row = r.first
+    col = 0
+    status = "Folded. Use :unfold or move into the range to read it"
+    return ()
+  }
+  if(op == "unfold") { foldStart = -1; return () }
+  if(op == "duplicate" || op == "moveup" || op == "movedown") {
+    if(op == "moveup" && r.first == 0 || op == "movedown" && r.last + 1 == lines.size()) return ()
+    checkpoint()
+    if(op == "duplicate") {
+      foreach(i in range(r.first, r.last + 1)) lines.insertAt(r.last + 1 + i - r.first, lines[i])
+      row += r.last - r.first + 1
+    } else if(op == "moveup") {
+      val previous = lines.removeAt(r.first - 1)
+      lines.insertAt(r.last, previous)
+      row -= 1
+    } else {
+      val next = lines.removeAt(r.last + 1)
+      lines.insertAt(r.first, next)
+      row += 1
+    }
+    position(here())
+    return ()
   }
   if(r.explicit && !["d", "delete", "y", "yank", ">", "<", "sort", "Comment"].contains(op) && !pluginHas(action(op))) __fail("Command does not accept a range")
   if(op == "w" || op == "write" || op == "saveas" || op == "wq" || op == "x") {
@@ -360,19 +729,59 @@ export def execute(text: String): Unit = {
     if(op != "wa") quit(false, true)
   } else if(op == "q" || op == "quit" || op == "qa" || op == "qall") quit(force, op == "qa" || op == "qall")
   else if(op == "e" || op == "edit") {
-    val same = name == path || findBuffer(name) == active
+    val (encoding, target) = encodingArgument(arg)
+    val file = if(target == "") path else filePath(target)
+    val same = file == path || findBuffer(file) == active
     if(same && dirty() && !force) __fail("Unsaved changes. Use :e! to discard")
-    openDocument(name, same)
+    if(same) openDocument(file, true, encoding) else requestOpen(file, interactive, encoding)
   } else if(op == "enew" || op == "new") openDocument("")
-  else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount())
-  else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount())
-  else if(op == "b" || op == "buffer") switchBuffer(if(arg.isInteger()) arg.toInt() - 1 else findBuffer(name))
+  else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount(), insertCaret)
+  else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount(), insertCaret)
+  else if(op == "b" || op == "buffer") switchBuffer(if(arg.isInteger()) arg.toInt() - 1 else findBuffer(name), insertCaret)
   else if(op == "bd" || op == "bdelete") closeBuffer(force)
+  else if(op == "pin") pinTab()
+  else if(op == "reopen") reopenTab()
+  else if(op == "tabmove") moveTab(arg.toIntOr(0) - 1)
+  else if(op == "goto") {
+    val coords = split(arg, ":")
+    val r = coords[0].toIntOr(0)
+    val c = if(coords.size() > 1) coords[1].toIntOr(0) else 1
+    if(r < 1 || r > lines.size() || c < 1 || coords.size() > 2) __fail("Use :goto line:column")
+    position(Pos { row = r - 1; col = c - 1 })
+  } else if(op == "grep" || op == "find") startScan(arg, op == "find", force)
+  else if(op == "grepstop") {
+    if(scan == null) __fail("No search in progress")
+    cancelScan()
+    if(panelTitle == "Searching") panel = Array#empty()
+    status = "Search cancelled"
+  }
+  else if(op == "results") viewResults()
+  else if(op == "back") goBack()
   else if(op == "ls" || op == "buffers") showBuffers()
   else if(op == "split" || op == "sp" || op == "vsplit" || op == "vs") splitWindow(op == "vsplit" || op == "vs", filePath(arg))
   else if(op == "only" || op == "on") singleWindow()
-  else if(op == "wincmd") focusOther()
+  else if(op == "wincmd") focusOther(insertCaret)
   else if(op == "Ex" || op == "Explore") explore(if(arg == "") dirname(path) else name)
+  else if(op == "recent") {
+    val entries = recentFiles()
+    if(entries.isEmpty()) __fail("No recent files")
+    showPanel("Recent", entries)
+  }
+  else if(op == "resume") {
+    restoreFiles((item, legacy, reuse) => openDocument(item, reuse, legacy), insertCaret)
+    directory = lastRoot()
+  }
+  else if(op == "newfile") {
+    if(readOnly || arg == "" || findBuffer(name) >= 0 || Dir#isFile(name)) __fail("Choose an unused file name in writable mode")
+    openBuffer("")
+    eol = false
+    saveDocument(name, false, true)
+  }
+  else if(op == "movefile" || op == "rename" || op == "trash") {
+    if(readOnly) __fail("Read-only mode")
+    if(op == "trash") trashFile(force)
+    else { moveFile(filePath(arg)); rememberFile(path, false, bufferAt(active).diskCp932) }
+  }
   else if(op == "r" || op == "read") readBelow(name)
   else if(op == "d" || op == "delete" || op == "y" || op == "yank" || op == ">" || op == "<") operate(op[0], rowSpan(r.first, r.last))
   else if(op == "sort") sortLines(r, force)
@@ -381,15 +790,44 @@ export def execute(text: String): Unit = {
   else if(op == "noh" || op == "nohlsearch") hideMatches = true
   else if(op == "undo" || op == "u" || op == "redo") undoChange(op != "redo")
   else if(op == "reg" || op == "registers") showRegisters()
-  else if(op == "f" || op == "file") status = "#{path}   #{row + 1}/#{lines.size()}  col #{col + 1}" + (if(crlf) " CRLF" else " LF") + (if(eol) "" else " [noeol]")
+  else if(op == "recover") {
+    if(arg == "" && !force) showPanel("Recovery", recoveryList())
+    else recoverDraft(arg.toIntOr(0) - 1, force)
+  }
+  else if(op == "diskdiff") showPanel("Disk changes", diskDiff())
+  else if(op == "f" || op == "file") status = "#{path}   #{row + 1}/#{lines.size()}  col #{col + 1}" + " " + formatLabel(bufferAt(active).state)
   else if(op == "help" || op == "h") showPanel("Help", helpLines())
   else if(op == "Filetype" || op == "ft") {
     val lang = languageFor(path)
     status = if(lang == null) "No filetype plugin" else lang.name + "  " + join(typeCommands(lang.spec), " ")
   }
+  else if(endsWith(path, ".kl") && !pluginHas(op) && ["definition", "references", "Check", "Format", "Outline"].contains(op)) {
+    if(op == "Format") return formatKlassic()
+    val method = if(op == "Outline") "documentSymbol" else if(op == "Check") "diagnostics" else op
+    val hits = languageHits(method)
+    if(hits.isEmpty()) { status = if(op == "Check") "No diagnostics" else "No " + op; return () }
+    if(op == "Outline") {
+      val labels: Array<String> = Array#empty()
+      outlineRows.clear()
+      foreach(h in hits) { labels.push(h.label); outlineRows.push(h.row) }
+      showPanel("Outline", labels)
+    } else {
+      presentHits(hits, op)
+      if(op == "definition") chooseResult()
+    }
+  }
   else if(op == "Outline" && !pluginHas(op)) showOutline()
   else if(op == "Comment" && !pluginHas(op)) commentRows(r.first, r.last)
   else if(op == "plugins") showPanel("Plugins", Array#fromList(split(pluginList(), " | ")))
+  else if(op == "inspect") showPanel("Inspect", inspectPlugin(filePath(arg)))
+  else if(op == "install") { installPlugin(arg); status = "Installed " + arg }
+  else if(op == "manage") showPanel("Installed", managedPlugins())
+  else if(op == "pluginset") { configurePlugin(arg); status = "Plugin settings saved" }
+  else if(["enable", "disable", "remove"].contains(op)) { managePlugin(op, arg); status = "Plugin registry updated" }
+  else if(op == "pluginnew") newProject(arg)
+  else if(op == "pluginbuild") buildProject(arg)
+  else if(op == "pluginsource" || op == "pluginsample") openBuffer(projectFolder(arg) + (if(op == "pluginsource") "/main.kl" else "/sample.txt"))
+  else if(op == "pluginuse") plugStatus(pluginLoad(projectFolder(arg) + "/" + arg + ".kplugin"))
   else if(op == "plugin") plugStatus(pluginLoad(filePath(arg)))
   else if(op == "plugindir") plugStatus(pluginDirectory(filePath(arg)))
   else if(op == "unload") plugStatus(pluginUnload(arg))

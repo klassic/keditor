@@ -1,0 +1,51 @@
+import std.file.{temporaryDirectory, readAll, write}
+import std.dir.{deleteTree}
+import std.test.{assertEquals}
+import document
+import commands.{execute, panel}
+import session.{sendKeys}
+import keys.{feed}
+import omni.{compiler}
+
+val root = temporaryDirectory("editor language ")
+{
+  val helper = root + "/helper.kl"
+  val main = root + "/main.kl"
+  val lib = "module helper\nexport def greet(n: String): String = n\n"
+  write(helper, lib)
+  write(main, "import helper\nprintln(greet(\"ke\"))\n")
+  openBuffer(helper)
+  openBuffer(main)
+  sendKeys("G0f\"ci\"abc<Esc>")
+  execute("goto 2:10")
+  execute("definition")
+  assertEquals(active, 0)
+  assertEquals(row, 1)
+  execute("Outline")
+  assert(contains(panel[0], "greet"))
+  feed("enter")
+  execute("back")
+  assertEquals(active, 1)
+  execute("references")
+  assert(panel.size() >= 2)
+  feed("escape")
+  sendKeys("G0ccprintln(  greet(2)  )<Esc>")
+  execute("Check")
+  assertEquals(panel.size(), 1)
+  assert(contains(panel[0], "expected String"))
+  feed("enter")
+  assertEquals(line()[col], "2")
+  sendKeys("s\"abc\"<Esc>")
+  execute("Format")
+  assertEquals(line(), "println(greet(\"abc\"))")
+  execute("Check")
+  assert(panel.isEmpty())
+  assertEquals(readAll(main), "import helper\nprintln(greet(\"ke\"))\n")
+  sendKeys("Go gre<C-x><C-o><Tab><Esc>")
+  assert(contains(line(), "greet"))
+  sendKeys("u")
+  execute("w")
+  val result = Process#run(compiler(), ["check", main])
+  if(result.exitCode != 0) __fail(result.stderr + result.stdout)
+} cleanup deleteTree(root)
+println("Klassic completion, navigation, diagnostics, format and corrected check passed")

@@ -13,7 +13,11 @@ export record PluginRequest {
   mode: String
   anchorRow: Int
   anchorCol: Int
+  settings: Map<String, String>? = null
 }
+
+export record PluginDiagnostic { row: Int; col: Int; message: String }
+export record PluginSelection { mode: String; row: Int; col: Int }
 
 // Omitted and null fields leave the corresponding part of the editor alone.
 export record PluginReply {
@@ -23,4 +27,8 @@ export record PluginReply {
   message: String? = null
   options: List<String>? = null
   error: String? = null
+  diagnostics: List<PluginDiagnostic>? = null
+  selection: PluginSelection? = null
+  items: List<String>? = null
+  dialog: String? = null
 }

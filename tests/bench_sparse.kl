@@ -1,0 +1,26 @@
+// Repeatedly apply one match at the end of a document with shared rows.
+// Run with --gc-hard-max=100663296 to stress transient Undo allocations.
+import document
+import preview
+import std.time.{nowMillis}
+openBuffer("")
+val sentence = "旅の途中で小さな駅に降りた。時刻表を見ながら、次の電車を待った。"
+val rows = 100000000 / (sentence.byteLength() + 1)
+lines = Array#new(rows, sentence)
+lines[lines.size() - 1] = "終点"
+println("ready rows=#{lines.size()}")
+foreach(i in range(0, 6)) {
+  val plan = previewEdits("終点", "出発", "")
+  println("prepared #{i}")
+  val start = nowMillis()
+  applyPreview(plan)
+  println("trial=#{i} elapsed=#{nowMillis()-start}ms")
+  assert(lines[lines.size() - 1] == "出発")
+  undoChange(true)
+  undoChange(false)
+  assert(lines[lines.size() - 1] == "出発")
+  undoChange(true)
+  assert(!dirty() && lines[lines.size() - 1] == "終点")
+  assert(lines.size() == rows)
+  foreach(j in range(0, rows - 1)) assert(lines[j] == sentence)
+}

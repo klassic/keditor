@@ -1,0 +1,41 @@
+// Run a six-key burst in one Undo group. Include the last backup in elapsed time.
+import std.file.{temporaryDirectory, readAll}
+import std.dir.{deleteTree}
+import std.time.{nowMillis}
+import document
+import keys.{feed}
+import recovery
+
+val mb = args()[0].toInt()
+val background = args()[1] == "background"
+val tmp = temporaryDirectory("ke-bench-draft-")
+{
+  openBuffer("")
+  val sentence = "旅の途中で小さな駅に降りた。時刻表を見ながら、次の電車を待った。"
+  lines = Array#new(mb * 1000000 / (sentence.byteLength() + 1), sentence)
+  startRecovery(tmp)
+  feed("i")
+  val start = nowMillis()
+  val times: Array<String> = Array#empty()
+  foreach(i in range(0, 6)) {
+    val first = nowMillis()
+    feed("x")
+    protectDrafts(background)
+    times.push(toString(nowMillis() - first))
+    assert(startsWith(lines[0], "x".repeat(i + 1)))
+    assert(!contains(status, "unavailable"))
+  }
+  val input = nowMillis() - start
+  while(drafting() && nowMillis() - start < 60000L) { sleep(10); pollDrafts() }
+  assert(!drafting() && !contains(status, "unavailable"))
+  println("MB=#{mb} background=#{background} keys=#{times.join(",")} input=#{input}ms complete=#{nowMillis() - start}ms")
+  val dir = Dir#listFull(tmp)[0]
+  val files = Dir#listFull(dir).filter((name) => endsWith(name, ".ke"))
+  assert(files.size() == 1)
+  foreach(name in files) {
+    val raw = readAll(name)
+    assert(raw.drop(indexOf(raw, "\n") + 1) == lines.join("\n"))
+  }
+  finishRecovery()
+  assert(Dir#list(tmp).isEmpty())
+} cleanup deleteTree(tmp)

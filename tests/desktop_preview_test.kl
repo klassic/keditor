@@ -1,0 +1,103 @@
+// Exercise long searches and paged replacements in a fresh editor process.
+import std.gui.{Widget, step, pressKey, close, insertText, click, isEnabled, checkRow, isRowChecked}
+import std.test.{assertEquals}
+import desktop.{createDesktop}
+import desktop_search.{findDialog}
+import desktop_preferences.{loadSettings}
+import document
+import edit.{mode, visual}
+import keys.{failed}
+import commands.{execute, openDocument}
+
+openDocument("")
+loadSettings(false, false)
+val app = createDesktop()
+{
+  step(false)
+  pressKey(app.paper, "F12")
+  step(false)
+  lines = Array#new(24000, "旅の途中で小さな駅に降りた。")
+  lines[23999] = "東京駅 大阪駅"
+  findDialog(app.win, () => (), (ui) => {
+    step(false)
+    insertText(ui.pattern, "東京")
+    step(false)
+    assert(!isEnabled(ui.apply))
+    click(ui.cancel)
+    step(false)
+  })
+  assert(!dirty() && lines[23999] == "東京駅 大阪駅")
+  def waitForPreview(button: Widget): Unit = {
+    val deadline = Time#nowMillis() + 15000L
+    while(!isEnabled(button) && Time#nowMillis() < deadline) {
+      sleep(10)
+      step(false)
+    }
+    assert(isEnabled(button))
+  }
+  lines[0] = "東北"
+  findDialog(app.win, () => (), (ui) => {
+    step(false)
+    insertText(ui.pattern, "東")
+    step(false)
+    sleep(145)
+    step(false)
+    insertText(ui.pattern, "京")
+    insertText(ui.replacement, "品川")
+    step(false)
+    assert(!isEnabled(ui.apply))
+    waitForPreview(ui.apply)
+    assertEquals(row, 23999)
+    click(ui.apply)
+    step(false)
+  })
+  assertEquals(lines[0], "東北")
+  assertEquals(lines[23999], "品川駅 大阪駅")
+  undoChange(true)
+  assert(!dirty() && lines[23999] == "東京駅 大阪駅")
+  execute("enew")
+  lines = Array#new(240, "駅")
+  findDialog(app.win, () => (), (ui) => {
+    step(false)
+    insertText(ui.pattern, "駅")
+    insertText(ui.replacement, "港")
+    step(false)
+    waitForPreview(ui.apply)
+    assert(isEnabled(ui.nextPage) && !isEnabled(ui.previousPage))
+    click(ui.clearChecks)
+    step(false)
+    checkRow(ui.list, 1)
+    click(ui.nextPage)
+    step(false)
+    assert(!isRowChecked(ui.list, 1))
+    checkRow(ui.list, 3)
+    click(ui.nextPage)
+    step(false)
+    assert(!isEnabled(ui.nextPage))
+    checkRow(ui.list, 39)
+    click(ui.previousPage)
+    step(false)
+    assert(isRowChecked(ui.list, 3))
+    click(ui.apply)
+    step(false)
+  })
+  foreach(i in range(0, 240)) assertEquals(lines[i], if([1, 103, 239].contains(i)) "港" else "駅")
+  undoChange(true)
+  assert(!dirty() && lines[1] == "駅" && lines[103] == "駅" && lines[239] == "駅")
+  pressKey(app.paper, "Ctrl+A")
+  step(false)
+  assert(!failed)
+  assert(mode == "V-SELECT" && row == 239 && col == 1)
+  findDialog(app.win, () => (), (ui) => {
+    step(false)
+    insertText(ui.pattern, "駅")
+    step(false)
+    click(ui.nextPage)
+    step(false)
+    click(ui.go)
+    step(false)
+  })
+  assertEquals(row, 100)
+  assert(!visual() && !dirty())
+} cleanup close(app.win)
+println("Cancelled preview, updated query and three checked pages with one Undo passed")

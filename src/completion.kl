@@ -1,7 +1,7 @@
 module completion
 
 import document.{line, lines, row, col, path, active, bufferCount, bufferLines, bufferPath}
-import plugins.{languageFor, sensitiveFile}
+import plugins.{languageFor, sensitiveFile, customWords}
 import motion.{wordCode}
 import std.path.{fileExtension}
 import std.unicode.{codePoints, textOfCodePoints}
@@ -83,6 +83,7 @@ export def wordMenu(manual: Boolean, ignoreCase: Boolean): Completion? = {
     if(lang != null) foreach(word in lang.spec.words.words()) offer(word, lang.name)
     return if(items.isEmpty()) null else Completion { start; items }
   }
+  foreach((word, source) in customWords()) offer(word, source)
   scan(line(), true, "buffer")
   mutable distance = 1
   while((row >= distance || row + distance < lines.size()) && (manual || distance < 128) && budget > 0 && items.size() < limit) {

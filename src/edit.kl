@@ -3,13 +3,16 @@ module edit
 import document
 import motion
 import std.math.{min, max, clamp}
-import std.unicode.{upperCase, lowerCase, displayWidth}
+import std.unicode.{upperCase, lowerCase}
+import text_cells.{cellOf}
 
 export mutable mode: String = "NORMAL"
 export mutable anchorRow: Int = 0
 export mutable anchorCol: Int = 0
 export mutable register: String = ""
 export mutable autoIndent: Boolean = true
+export mutable pairs: Boolean = false
+export val carets: Array<(Int, Int)> = Array#empty()
 export mutable expandTab: Boolean = true
 export mutable tabstop: Int = 4
 
@@ -35,10 +38,29 @@ export def selection(): Span = {
   val b = if(block) max(col, anchorCol) else if(forward) col else anchorCol
   Span {
     start = Pos { row = first; col = a }
-    end = Pos { row = last; col = if(block) b + 1 else min(length(lines[last]), b + 1) }
+    end = Pos { row = last; col = if(mode == "V-SELECT") b else if(block) b + 1 else clusterEnd(lines[last], b) }
     linewise = false
   }
 }
+
+export def selectTo(origin: Pos, dest: Pos): Unit = {
+  anchorRow = origin.row
+  anchorCol = origin.col
+  position(dest, true)
+  mode = if(origin == here()) "NORMAL" else "V-SELECT"
+}
+
+// The v1 plugin protocol and Vim row commands use inclusive endpoints.
+// A range ending at column zero doesn't include any text on that row.
+export def inclusiveEnd(): Pos = {
+  val end = selection().end
+  if(end.row == 0 && end.col == 0) return end
+  if(end.col > 0) Pos { row = end.row; col = end.col - 1 }
+  else Pos { row = end.row - 1; col = length(lines[end.row - 1]) }
+}
+
+export def lastSelectedRow(): Int =
+  if(!visual()) row else if(mode == "V-SELECT") inclusiveEnd().row else max(row, anchorRow)
 
 export def visualMode(next: String): Unit = {
   if(!visual()) {
@@ -96,41 +118,57 @@ def storeClip(clip: Clip, yank: Boolean): Unit = {
 
 mutable started = false
 mutable blockLast = -1
-mutable blockStart = 0
 mutable blockRow = 0
+val blockColumns: Array<Int> = Array#empty()
 
 export def startInsert(replace: Boolean = false, changed: Boolean = false): Unit = {
+  carets.clear()
   mode = if(replace) "REPLACE" else "INSERT"
   started = changed
   blockLast = -1
 }
 
-export def blockInsert(after: Boolean, changed: Boolean = false): Unit = {
-  val span = selection()
-  row = span.start.row
-  col = min(length(line()), if(after) span.end.col else span.start.col)
+// The same code-point column can intersect a different cluster on every
+// row. For a change, record the insertion sites before cutting the block.
+def beginBlock(span: Span, changed: Boolean): Unit = {
   startInsert(false, changed)
+  row = span.start.row
+  col = blockColumns[0]
   blockLast = span.end.row
-  blockStart = col
   blockRow = row
 }
 
+export def blockInsert(after: Boolean): Unit = {
+  val span = selection()
+  blockColumns.clear()
+  foreach(i in range(span.start.row, span.end.row + 1)) {
+    val s = lines[i]
+    val at = if(after) clusterEnd(s, span.end.col - 1) else clusterStart(s, span.start.col)
+    blockColumns.push(if(i != span.start.row && length(s) < (if(after) span.end.col else span.start.col)) -1 else at)
+  }
+  beginBlock(span, false)
+}
+
 export def beginInsertEdit(): Unit = {
-  if(!started) checkpoint()
+  if(!started) checkpoint() else touchBuffer()
   started = true
 }
 
 export def finishInsert(): Unit = {
-  if(started && row == blockRow && blockLast > row && col > blockStart) {
-    val added = substring(line(), blockStart, col)
+  carets.clear()
+  if(started && row == blockRow && blockLast > row && col > blockColumns[0]) {
+    touchBuffer()
+    val added = substring(line(), blockColumns[0], col)
     mutable i = row + 1
     while(i <= blockLast && i < lines.size()) {
       val s = lines[i]
-      if(length(s) >= blockStart) lines[i] = s.take(blockStart) + added + s.drop(blockStart)
+      val at = blockColumns[i - row]
+      if(at >= 0 && at <= length(s)) lines[i] = s.take(at) + added + s.drop(at)
       i += 1
     }
   }
   blockLast = -1
+  blockColumns.clear()
   mode = "NORMAL"
   col = max(0, col - 1)
   position(here())
@@ -169,7 +207,10 @@ export def insertRows(at: Int, pieces: Array<String>, count: Int): Unit = {
 // individual lines. Used by bracketed paste and character registers.
 export def insertText(text: String, replace: Boolean = false): Unit = {
   val before = line().take(col)
-  val after = line().drop(min(length(line()), col + (if(replace) length(text) else 0)))
+  // In Replace mode, additional code points of the same typed character
+  // must not consume another character from the original line.
+  val overwrite = replace && (col == 0 || text.byteLength() == 1 || clusterStart(before + text, col) == col)
+  val after = line().drop(if(overwrite) clusterEnd(line(), col) else col)
   if(!contains(text, "\n")) {
     lines[row] = before + text + after
     col += length(text)
@@ -198,7 +239,45 @@ export def completeWord(start: Int, word: String): Unit = {
   col = end
 }
 
+export def pasteChunk(key: String): Unit = {
+  if(blockLast < 0) started = false
+  insertKey(key)
+  if(blockLast < 0) started = false
+}
+
+export def beginCursors(first: Int, last: Int, column: Int): Unit = {
+  startInsert()
+  row = first
+  col = clusterStart(line(), column)
+  foreach(i in range(first + 1, last + 1)) carets.push((i, clusterStart(lines[i], column)))
+  status = "#{last - first + 1} cursors    Esc to finish"
+}
+
 export def insertKey(key: String): Unit = {
+  if(carets.isEmpty()) return singleKey(key)
+  if(key == "escape" || key == "ctrl-c") return finishInsert()
+  if(key == "enter" || contains(key, "\n") || contains(key, "\r")) {
+    status = "Finish multiple cursors with Esc before inserting a line break"
+    return ()
+  }
+  if(["up", "down", "ctrl-w", "ctrl-u"].contains(key)) return ()
+  def apply(): Unit = {
+    if((key == "backspace" && col == 0) || (key == "delete" && col == length(line()))) return ()
+    singleKey(key)
+  }
+  apply()
+  val main = here()
+  foreach(i in range(0, carets.size())) {
+    val (r, c) = carets[i]
+    row = r
+    col = c
+    apply()
+    carets[i] = (row, col)
+  }
+  position(main, true)
+}
+
+def singleKey(key: String): Unit = {
   if(key == "escape" || key == "ctrl-c") return finishInsert()
   if(key == "insert") {
     mode = if(mode == "INSERT") "REPLACE" else "INSERT"
@@ -206,20 +285,23 @@ export def insertKey(key: String): Unit = {
   }
   if(key == "left" || key == "right" || key == "home" || key == "end" || key == "up" || key == "down") {
     blockLast = -1
-    if(key == "left") col = max(0, col - 1)
-    if(key == "right") col = min(length(line()), col + 1)
-    if(key == "home") col = 0
-    if(key == "end") col = length(line())
-    if(key == "up" || key == "down") {
-      row = clamp(row + (if(key == "up") -1 else 1), 0, lines.size() - 1)
-      col = min(col, length(line()))
-    }
+    position(insertionMotion(lines, here(), key, false), true)
     return ()
+  }
+  if(pairs && mode == "INSERT" && length(key) == 1) {
+    val at = indexOf("([{", key)
+    if(at >= 0) {
+      beginInsertEdit()
+      insertText(key + ")]}"[at])
+      col -= 1
+      return ()
+    }
+    if(contains(")]}", key) && col < length(line()) && line()[col] == key) { col += 1; return () }
   }
   if(key == "backspace" || key == "ctrl-w" || key == "ctrl-u") {
     if(col > 0) {
       beginInsertEdit()
-      mutable a = col - 1
+      mutable a = insertionMotion(lines, here(), "left", false).col
       if(key == "ctrl-w") a = move(lines, here(), "b", 1, "", 1).col
       if(key == "ctrl-u") a = 0
       a = clamp(a, 0, col - 1)
@@ -236,7 +318,7 @@ export def insertKey(key: String): Unit = {
   } else if(key == "delete") {
     if(col < length(line())) {
       beginInsertEdit()
-      lines[row] = line().take(col) + line().drop(col + 1)
+      lines[row] = line().take(col) + line().drop(insertionMotion(lines, here(), "right", false).col)
     } else if(row + 1 < lines.size()) {
       beginInsertEdit()
       val rest = lines.removeAt(row + 1)
@@ -249,7 +331,7 @@ export def insertKey(key: String): Unit = {
     insertText("\n" + prefix)
   } else if(key == "tab") {
     beginInsertEdit()
-    val offset = displayWidth(line().take(col)) % tabstop
+    val offset = cellOf(line(), col, tabstop) % tabstop
     insertText(if(expandTab) " ".repeat(tabstop - offset) else "\t")
   } else if(startsWith(key, "paste:")) {
     beginInsertEdit()
@@ -279,12 +361,14 @@ export def operate(op: String, span: Span, save: Boolean = true): Unit = {
   val cut = op == "d" || op == "c"
   val shiftRows = op == ">" || op == "<" || op == "="
   val pieces: Array<String> = Array#empty()
+  if(block && op == "c") blockColumns.clear()
   if(op != "y" && save) checkpoint()
   mutable i = a.row
   while(i <= b.row) {
     val s = lines[i]
-    val start = if(span.linewise || !block && i != a.row) 0 else min(length(s), a.col)
-    val end = if(span.linewise || !block && i != b.row) length(s) else min(length(s), b.col)
+    val start = if(block) clusterStart(s, a.col) else if(span.linewise || i != a.row) 0 else min(length(s), a.col)
+    val end = if(block) clusterEnd(s, b.col - 1) else if(span.linewise || i != b.row) length(s) else min(length(s), b.col)
+    if(block && op == "c") blockColumns.push(if(i != a.row && length(s) < a.col) -1 else start)
     val part = substring(s, start, end)
     pieces.push(part)
     if(shiftRows) {
@@ -315,7 +399,7 @@ export def operate(op: String, span: Span, save: Boolean = true): Unit = {
     }
   }
   if(op == "y") status = if(span.linewise) "#{pieces.size()} lines yanked" else "Yanked"
-  if(op == "c" && block) return blockInsert(false, true)
+  if(op == "c" && block) return beginBlock(span, true)
   mode = "NORMAL"
   position(a, op == "c" || !save)
   if(shiftRows || span.linewise) firstNonblank()
@@ -341,17 +425,18 @@ export def put(after: Boolean, count: Int): Unit = {
     insertRows(at, pieces, count)
     firstNonblank()
   } else if(clip.kind == "block") {
-    val at = col + (if(after && !over) 1 else 0)
+    val at = if(after && !over) clusterEnd(line(), col) else col
     mutable i = row
     foreach(s in split(clip.text, "\n")) {
       if(i == lines.size()) lines.push("")
       val target = lines[i].padEnd(at, " ")
-      lines[i] = target.take(at) + s.repeat(count) + target.drop(at)
+      val dest = clusterStart(target, at)
+      lines[i] = target.take(dest) + s.repeat(count) + target.drop(dest)
       i += 1
     }
     col = at
   } else {
-    if(after && !over) col = min(length(line()), col + 1)
+    if(after && !over) col = clusterEnd(line(), col)
     val start = here()
     insertText(clip.text.repeat(count))
     if(row != start.row) position(start)

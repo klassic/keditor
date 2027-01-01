@@ -1,4 +1,5 @@
 import screen
+import text_cells.{cellOf, seekDisplay, fitCells, padCells, widthOf}
 import completion.{Completion, Candidate}
 import std.test.{assertEquals}
 import std.terminal.{withoutStyles}
@@ -11,6 +12,83 @@ def sample(): View = View {
   anchorRow = 0; anchorCol = 4; query = ""
   numbering = true; relative = false; tabstop = 4; syntax = true
   buffer = 1; total = 2; theme = "dark"
+}
+
+@test
+def a_scrolled_prompt_never_starts_with_a_detached_mark() = {
+  foreach(pair in ["ﾊﾟ", "か\u3099"]) {
+    foreach(tail in ["abcdef", "駅abcd"]) {
+      val prompt = "/" + pair + tail
+      val v = sample().copy(prompt = prompt, caret = length(prompt), mode = "SEARCH", status = "")
+      val frame = render(v, 8, 6)
+      assert(frame.text.contains(tail))
+      assert(!frame.text.contains(pair[1]))
+      assert(frame.text.contains("\u001b[6;7H"))
+    }
+  }
+}
+
+@test
+def clipping_and_padding_preserve_spacing_marks() = {
+  assertEquals(widthOf("AﾊﾟｶﾞB"), 6)
+  assertEquals(fitCells("ﾊﾟ駅", 1, ""), "")
+  assertEquals(fitCells("ﾊﾟ駅", 2, ""), "ﾊﾟ")
+  assertEquals(fitCells("ﾊﾟ駅", 3, "…"), "ﾊﾟ…")
+  assertEquals(padCells("ｶﾞ", 3), "ｶﾞ ")
+}
+
+@test
+def halfwidth_kana_occupies_two_cells_but_one_edit_position() = {
+  foreach(pair in ["ﾊﾟ", "ｶﾞ", "か\u3099"]) {
+    val line = "A" + pair + "駅"
+    assertEquals(cellOf(line, 2, 4), 1)
+    assertEquals(cellOf(line, 3, 4), 3)
+    assertEquals(seekDisplay(line, 2, 4, true).col, 1)
+    assertEquals(seekDisplay(line, 3, 4, true).col, 3)
+    val view = sample().copy(lines = Array#fromList([line]), row = 0, col = 1, mode = "NORMAL")
+    assertEquals(render(view, 30, 6).cursorCells, 2)
+  }
+  assertEquals(cellOf("ﾟ", 1, 4), 1)
+  assertEquals(cellOf("ﾊ", 1, 4), 1)
+}
+
+@test
+def kana_at_right_edge_scrolls_and_wraps_together() = {
+  val mapping: Array<Segment> = Array#empty()
+  val v = sample().copy(lines = Array#fromList(["12345678901234ﾊﾟ駅"]), row = 0, col = 14,
+    mode = "NORMAL", mapping = mapping)
+  assertEquals(render(v, 20, 7).left, 1)
+  val frame = render(v.copy(wrap = true), 20, 7)
+  assertEquals(mapping[1].left, 14)
+  assertEquals(frame.cursorCells, 2)
+  assert(frame.text.contains("ﾊﾟ駅"))
+}
+
+@test
+def multiline_tokens_continue_after_vertical_scroll() = {
+  val v = sample().copy(lines = Array#fromList(["/*", "val a", "*/", "val b = \"\"\"", "def abc", "\"\"\""]),
+    row = 1, col = 0, top = 1)
+  val frame = render(v, 56, 9)
+  assert(frame.text.contains("\u001b[38;5;245mval a"))
+  assert(frame.text.contains("\u001b[38;5;150mdef abc"))
+}
+
+@test
+def wrapped_rows_preserve_clusters_and_cursor_mapping() = {
+  val mapping: Array<Segment> = Array#empty()
+  val line = "12345678901234駅e\u0301\t🙂"
+  val v = sample().copy(lines = Array#fromList([line, "末尾"]), row = 0, col = 15,
+    wrap = true, mapping = mapping, whitespace = true)
+  val frame = render(v, 20, 7)
+  assert(mapping.size() >= 3)
+  assertEquals(mapping[0].width, 14)
+  assertEquals(mapping[1].left, 14)
+  assertEquals(mapping[1].row, 0)
+  assertEquals(mapping[2].row, 1)
+  assert(frame.text.contains("駅e\u0301") && frame.text.contains("→") && frame.text.contains("¶"))
+  assertEquals(seekDisplay(line, mapping[1].left + 2, 4, true).col, 15)
+  assertEquals(seekDisplay(line, mapping[1].left + 3, 4, true).col, 17)
+  assert(frame.text.endsWith("\u001b[2;8H\u001b[6 q\u001b[?25h"))
 }
 
 @test
@@ -46,6 +124,20 @@ def completionPaginationAndUntrustedText(): Unit = {
     val text = render(v.copy(theme = "mono"), width, height).text
     assert(!text.contains(";0H") && text.endsWith("\u001b[?25h"))
   }
+}
+
+@test
+def cursorCoversTheWholeVisibleGrapheme(): Unit = {
+  val v = sample().copy(lines = Array#fromList(["A駅e\u0301\t😀"]), row = 0, col = 1, mode = "NORMAL")
+  assertEquals(render(v, 40, 6).cursorCells, 2)
+  assertEquals(render(v.copy(col = 2), 40, 6).cursorCells, 1)
+  assertEquals(render(v.copy(col = 3), 40, 6).cursorCells, 1)
+  assertEquals(render(v.copy(col = 4), 40, 6).cursorCells, 1)
+  assertEquals(renderPair(v.copy(mode = "REPLACE", col = 5), sample(), 80, 8, true, false).cursorCells, 2)
+  assertEquals(renderPair(v.copy(col = 0), v, 80, 8, true, true).cursorCells, 1)
+  assertEquals(render(v.copy(wrap = true, lines = Array#fromList(["12345678901234駅"]), col = 14), 20, 6).cursorCells, 2)
+  assertEquals(render(v.copy(prompt = ":w", caret = 2), 40, 6).cursorCells, 1)
+  assertEquals(render(v, 1, 6).cursorCells, 1)
 }
 
 @test
@@ -179,4 +271,39 @@ def smallSplitFallsBackToActivePane(): Unit = {
   val other = v.copy(path = "second.kl")
   assertEquals(renderPair(v, other, 49, 20, true, false), render(v, 49, 20))
   assertEquals(renderPair(v, other, 80, 9, false, true), render(v, 80, 9))
+}
+
+@test
+def long_mixed_lines_keep_horizontal_coordinates() = {
+  val text = "駅" + "a".repeat(150000) + "\tB東京e\u0301Z"
+  val v = sample().copy(lines = Array#fromList([text]), row = 0, col = 150007, numbering = false)
+  val frame = render(v, 20, 4)
+  assertEquals(frame.left, 149992)
+  assert(contains(withoutStyles(frame.text), "B東京e\u0301Z"))
+}
+@test
+def standard_selection_paints_only_the_selected_chars(): Unit = {
+  val v = sample().copy(mode = "V-SELECT", row = 0, col = 10, theme = "mono", syntax = false)
+  foreach(view in [v, v.copy(col = 4, anchorCol = 10)]) {
+    val frame = render(view, 92, 8)
+    assert(frame.text.contains("\u001b[7manswer\u001b"))
+    assert(frame.text.contains("6 chars"))
+  }
+  val nl = v.copy(lines = Array#fromList(["A", "B"]), anchorCol = 1, row = 1, col = 0, whitespace = true)
+  val frame = render(nl, 92, 8)
+  assert(frame.text.contains("1 char "))
+  assert(frame.text.contains("A\u001b[7m¶"))
+  assert(!frame.text.contains("\u001b[7mB"))
+}
+
+@test
+def selection_highlights_and_counts_whole_graphemes(): Unit = {
+  val v = sample().copy(lines = Array#fromList(["abc", "A👩‍💻B", "Aか\u3099B", "abc"]),
+    mode = "V-BLOCK", row = 3, col = 2, anchorCol = 2, theme = "mono", syntax = false)
+  val frame = render(v, 92, 8)
+  assert(frame.text.contains("\u001b[7m👩‍💻\u001b"))
+  assert(frame.text.contains("\u001b[7mか\u3099\u001b"))
+  assert(frame.text.contains("4 chars"))
+  val select = v.copy(mode = "V-SELECT", row = 1, col = 4, anchorRow = 1, anchorCol = 1)
+  assert(render(select, 92, 8).text.contains("1 char "))
 }

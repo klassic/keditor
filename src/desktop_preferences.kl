@@ -1,0 +1,110 @@
+module desktop_preferences
+
+import commands.{theme, wrap, whitespace, guides}
+import edit.{pairs, autoIndent}
+import document.{status, readText}
+import recovery.{stateHome}
+import std.file.{replaceFile}
+import std.json.{encode, decode}
+import std.result.{attempt}
+import std.math.{clamp}
+import std.gui.{Widget, windowSize, dialog, showDialog, close, button, label, numberBox, value, checkbox, isChecked, shortcut}
+
+record Settings {
+  standard: Boolean
+  size: Int
+  spacing: Int
+  uiFallback: Boolean
+  light: Boolean
+  width: Int
+  height: Int
+  wrap: Boolean?
+  whitespace: Boolean?
+  guides: Boolean?
+  pairs: Boolean?
+  indent: Boolean?
+}
+
+export mutable standard: Boolean = false
+export mutable zoom: Int = 14
+export mutable leading: Int = 0
+export mutable fallback: Boolean = true
+export mutable startWidth: Int = 1060
+export mutable startHeight: Int = 710
+mutable settingsFile = ""
+
+export def rememberPlacement(): Boolean = settingsFile != "" && !hasEnv("KE_STATE_HOME")
+
+export def loadSettings(vim: Boolean, remember: Boolean): Unit = {
+  // Match ke on first launch. Only a saved preference opts into Standard.
+  standard = false
+  val root = stateHome()
+  settingsFile = if(remember && root != "") root + "/desktop.json" else ""
+  if(settingsFile == "" || !Dir#isFile(settingsFile)) return ()
+  attempt(() => {
+    val s: Settings = decode(readText(settingsFile))
+    if(!vim) {
+      standard = s.standard
+      theme = if(s.light) "light" else "dark"
+      wrap = s.wrap ?? false
+      whitespace = s.whitespace ?? false
+      guides = s.guides ?? false
+      pairs = s.pairs ?? false
+      autoIndent = s.indent ?? true
+    }
+    zoom = clamp(s.size, 9, 28)
+    leading = clamp(s.spacing, 0, 12)
+    fallback = s.uiFallback
+    startWidth = clamp(s.width, 480, 7680)
+    startHeight = clamp(s.height, 300, 4320)
+  }) match {
+    case Ok(_) => ()
+    case Err(_) => status = "Ignoring invalid desktop settings"
+  }
+}
+
+export def rememberSettings(win: Widget): Unit = {
+  if(settingsFile == "") return ()
+  attempt(() => {
+    val (w, h) = windowSize(win)
+    val s = Settings { standard; size = zoom; spacing = leading; uiFallback = fallback; light = theme == "light"; width = w; height = h
+      wrap; whitespace; guides; pairs; indent = autoIndent }
+    Dir#mkdirs(stateHome())
+    replaceFile(settingsFile, encode(s))
+  }) match {
+    case Ok(_) => ()
+    case Err(reason) => status = "Cannot save settings. " + reason
+  }
+}
+
+export def preferences(win: Widget): Unit = {
+  val box = dialog(win, "Editor settings", 450, 540).padding(16).spacing(8)
+  label(box, "Fixed-pitch font size (pt)")
+  val size = numberBox(box, 9, 28, zoom)
+  label(box, "Extra space between lines (px)")
+  val spacing = numberBox(box, 0, 12, leading)
+  val wide = checkbox(box, "Use system UI font for wide characters", fallback)
+  val light = checkbox(box, "Light theme", theme == "light")
+  val typing = checkbox(box, "Standard editing (F12 switches to Vim)", standard)
+  val wrapping = checkbox(box, "Wrap long lines", wrap)
+  val marks = checkbox(box, "Show spaces, tabs and line ends", whitespace)
+  val rails = checkbox(box, "Show indentation guides", guides)
+  val pairing = checkbox(box, "Automatically close brackets", pairs)
+  val indent = checkbox(box, "Keep indentation on new lines", autoIndent)
+  button(box, "Apply", () => {
+    zoom = value(size)
+    leading = value(spacing)
+    fallback = isChecked(wide)
+    theme = if(isChecked(light)) "light" else "dark"
+    standard = isChecked(typing)
+    wrap = isChecked(wrapping)
+    whitespace = isChecked(marks)
+    guides = isChecked(rails)
+    pairs = isChecked(pairing)
+    autoIndent = isChecked(indent)
+    rememberSettings(win)
+    close(box)
+  })
+  shortcut(box, "Escape", () => close(box))
+  showDialog(box)
+}

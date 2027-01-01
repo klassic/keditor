@@ -1,0 +1,143 @@
+module recent
+
+import document
+import std.json.{decode, encode}
+import std.file.{fileInfo, replaceFile}
+import std.result.{attempt}
+import std.math.{clamp, max}
+import motion.{Pos}
+import recovery.{stateHome}
+
+record Entry { file: String; row: Int; col: Int; top: Int; left: Int; pinned: Boolean; cp932: Boolean? }
+// Tab indices change when a file has disappeared. Identify a second
+// view by path, including when both views refer to the same document.
+record Split { file: String; row: Int; col: Int; top: Int; left: Int; vertical: Boolean; activeFirst: Boolean; percent: Int }
+record Session { files: Array<Entry>; recent: Array<String>; root: String; focus: String; japanese: Array<String>?; split: Split? }
+mutable history: Array<String> = Array#empty()
+mutable legacyFiles: Array<String> = Array#empty()
+mutable previous: Session? = null
+mutable location = ""
+mutable file = ""
+
+def absolute(name: String): String = {
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val raw = if(windows) replaceAll(name, "\\", "/") else name
+  if(startsWith(raw, "/") || windows && length(raw) > 2 && raw[1] == ":") raw
+  else (if(windows) replaceAll(Dir#current(), "\\", "/") else Dir#current()) + "/" + raw
+}
+
+export def loadHistory(): Unit = {
+  val root = stateHome()
+  if(root == "") return ()
+  val name = root + "/session.json"
+  val info = fileInfo(name, false)
+  if(info != null) {
+    if(!info.isFile || info.isLink) return ()
+    val session: Session = decode(readText(name))
+    previous = session
+    history = session.recent.copy()
+    legacyFiles = session.japanese ?? Array#empty()
+    location = session.root
+  }
+  file = name
+}
+
+export def rememberFile(name: String, folder: Boolean = false, legacy: Boolean = false): Unit = {
+  if(name == "") return ()
+  val value = absolute(name)
+  if(folder) location = value
+  foreach(i in range(0, history.size())) if(history[i] == value) {
+    history.removeAt(i)
+    break
+  }
+  history.insertAt(0, value)
+  if(history.size() > 50) { history.pop(); () }
+  legacyFiles = legacyFiles.filter((f) => f != value && history.contains(f))
+  if(legacy) legacyFiles.push(value)
+}
+
+export def recentFiles(): Array<String> = history.copy()
+export def recentCp932(name: String): Boolean = legacyFiles.contains(name)
+export def lastRoot(): String = location
+
+export def saveHistory(): Unit = {
+  if(file == "") return ()
+  attempt(() => {
+    val files: Array<Entry> = Array#empty()
+    foreach(i in range(0, bufferCount())) {
+      val b = bufferAt(i)
+      if(b.path == "" || !Dir#isFile(b.path)) continue
+      val point = b.state.cursor
+      files.push(Entry { file = absolute(b.path); row = point.row; col = point.col; top = b.top; left = b.left; pinned = pinned(i); cp932 = b.diskCp932 })
+    }
+    Dir#mkdirs(stateHome())
+    val focus = if(path == "") "" else absolute(path)
+    mutable split: Split? = null
+    val w = other
+    if(w != null && files.any((entry) => entry.file == focus)) {
+      val name = bufferPath(w.index)
+      val target = if(name == "") "" else absolute(name)
+      if(files.any((entry) => entry.file == target))
+        split = Split { file = target; row = w.cursor.row; col = w.cursor.col; top = w.top; left = w.left; vertical; activeFirst; percent = splitPercent }
+    }
+    val data = Session { files; recent = history; root = location; focus; japanese = legacyFiles; split }
+    replaceFile(file, encode(data))
+  }) match {
+    case Ok(_) => ()
+    case Err(reason) => printlnError("Cannot save session. " + reason)
+  }
+}
+
+def restoreSplit(view: Split, insertCaret: Boolean): Unit = {
+  val i = findBuffer(view.file)
+  if(i < 0 || !Dir#isFile(view.file)) return ()
+  val content = bufferLines(i)
+  val r = clamp(view.row, 0, content.size() - 1)
+  val c = clamp(view.col, 0, max(0, length(content[r]) - (if(insertCaret) 0 else 1)))
+  other = Window { index = i; cursor = Pos { row = r; col = c }; top = clamp(view.top, 0, r); left = max(0, view.left) }
+  vertical = view.vertical
+  activeFirst = view.activeFirst
+  splitPercent = clamp(view.percent, 20, 80)
+}
+
+export def restoreFiles(open: (String, Boolean, Boolean) => Unit, insertCaret: Boolean): Unit = {
+  val session = previous ?? __fail("No previous session")
+  val keep = if(other != null) windowHere() else null
+  // A blank startup tab is expendable. An undone edit, a pinned tab
+  // or an existing split still belongs to the current session.
+  val blank = keep == null && bufferCount() == 1 && path == "" && !dirty() && !pinned(active) &&
+    bufferAt(active).tick == 0 && marks.size() == 0 && lines.size() == 1 && line() == ""
+  mutable count = 0
+  mutable problem = ""
+  foreach(item in session.files) {
+    if(findBuffer(item.file) >= 0 || !Dir#isFile(item.file)) continue
+    val reuse = blank && count == 0 && path == ""
+    val opened = attempt(() => open(item.file, item.cp932 ?? false, reuse)) match {
+      case Ok(_) => true
+      case Err(reason) => {
+        if(problem == "") problem = reason
+        false
+      }
+    }
+    if(!opened) continue
+    position(Pos { row = item.row; col = item.col }, insertCaret)
+    top = clamp(item.top, 0, row)
+    left = max(0, item.left)
+    if(item.pinned) pinTab()
+    count += 1
+  }
+  if(keep != null) {
+    switchBuffer(keep.index, true)
+    top = keep.top
+    left = keep.left
+  } else {
+    val index = findBuffer(session.focus)
+    if(index >= 0) {
+      switchBuffer(index, insertCaret)
+      val split = session.split
+      if(split != null && Dir#isFile(session.focus)) restoreSplit(split, insertCaret)
+    }
+  }
+  val label = if(count == 1) "1 file" else "#{count} files"
+  status = "Restored " + label + ". " + (if(problem == "") "Use :recover for drafts" else problem)
+}

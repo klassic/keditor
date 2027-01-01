@@ -7,15 +7,71 @@ keditor                                                 QUICK HELP
 
       j/k  scroll    Ctrl-D/U  half page    gg/G  ends    q  close
 
-GETTING STARTED
+VIM NORMAL MODE (default in ke and gke)
+  i                  Start typing. Esc returns to Normal mode.
+  F12 in gke         Switch between Vim and Standard editing
+
+GKE STANDARD EDITING
+  Type to edit       Press F12 to return to Vim
+  Ctrl-O  Ctrl-S     Open and save. File > Reload from disk reads it back
+  Shift + arrows     Select text. Ctrl-A selects all. Esc clears selection
+  Ctrl-C  Ctrl-X     Copy or cut the selection
+  Ctrl-V             Paste at cursor or replace selection
+  Ctrl-Z  Ctrl-Y     Undo and redo
+  Ctrl-F  Ctrl-H     Find and replace
+  Ctrl-Shift-P       Search available commands by name
+  Ctrl-P             Enter a command without the leading colon
+  Ctrl-Space         Request Klassic completion
+  Ctrl-G             Cancel opening or saving a large file
+  Ctrl-I             Compose text at the cursor
+  Plugins menu       New plugin, then Build current plugin
+                     Open plugin sample, select lines with Shift+Down
+                     Run plugin command, then Ctrl-Z to undo
+
+VIM AND TERMINAL
+  Japanese (Windows) Turn the IME on while typing. Confirm a candidate once
+  Ctrl-I             Pause automatic IME or open the manual input field
+  h  l  x  r         Move, delete or replace one whole character
+                     Combining marks stay with their base letter
   i                  Start typing at the cursor
   Esc                Return to Normal mode
   :w notes.txt       Write to a file. Press Enter to run a command
   Ctrl-S  :w         Save the current file
+  Ctrl-G             Cancel opening or saving a large file
+  :e file            Type while opening to keep focus on the current tab
+  :e ++enc=cp932 file   Open Windows Shift_JIS (default is UTF-8)
+  :set fenc=utf-8    Convert on next save. Use fenc=cp932 for Shift_JIS
+  :set ff=dos        Set CRLF. Use ff=unix for LF, bomb for UTF-8 BOM
   :wq  :x            Save and quit. :x writes only if changed
   :q  :q!            Quit, or discard unsaved changes and quit
   u  Ctrl-R  .       Undo, redo, repeat the last change
   F1  :help          Show this guide
+
+EVERYDAY EDITING
+  :recent            Recent files and folders
+  :resume            Restore tabs, pins and split views from disk
+                     Quit with :qa or File > Quit to keep both views
+  :recover           Open the last completed draft as an unnamed copy
+                     Recent typing can still be waiting for backup
+  :Ex folder         Space expands a directory, Enter opens it
+  :find mk           Fuzzy file search in the selected directory
+  :grep [.kl] word   Search saved files. Enter continues, Esc cancels
+  :grep ++enc=cp932 [.txt] word   Search Windows Shift_JIS files
+  :grep! word        Keep editing during search. :grepstop cancels
+  Tab in search      Return to the document while the search continues
+  :results  :back    Return to results or to the original position
+  :goto 12:4         Jump to line 12, character 4
+  :preview a => b    Space toggles a change, Enter applies, Esc cancels
+                     While preparing, Tab returns to the document
+  :preview           Review pending changes after Tab
+  :previewstop       Cancel pending changes
+  Find and replace   100 per page. Check all / Uncheck all span all pages
+  :set wrap list     Wrap lines and show whitespace. Prefix no to disable
+  :2,5cursors 1      Insert in four lines at once, Esc finishes
+  :2,5fold  :unfold  Collapse a range or expand it
+  :definition        Jump to a Klassic definition. :references lists uses
+  :pluginnew Name    Create a Klassic project, then :pluginbuild Name
+  :manage            Manage explicitly installed plugins
 
 MOVING
   h j k l            Left, down, up, right. Arrow keys also work

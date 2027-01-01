@@ -1,0 +1,11 @@
+import document
+import session.{editorFrame}
+import std.time.{nowMillis}
+openBuffer("")
+lines[0] = "駅" + "a".repeat(2000000) + "東京"
+col = 2000001
+val start = nowMillis()
+editorFrame(100, 40)
+val time = nowMillis() - start
+println("frame: #{time} ms")
+assert(time < 300L)

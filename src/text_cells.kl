@@ -1,0 +1,122 @@
+module text_cells
+
+import std.math.{min, max}
+import std.unicode.{displayWidth, graphemes, cutToWidth}
+
+// U+FF9E and U+FF9F occupy cells of their own even though they belong
+// to the preceding kana for editing. See klassic/klassic#1052.
+def spacingMark(text: String): Boolean = contains(text, "ﾞ") || contains(text, "ﾟ")
+
+export def clusterCells(ch: String): Int = {
+  val width = displayWidth(ch)
+  if(ch.byteLength() < 6 || !spacingMark(ch)) return width
+  val base = codePoint(ch)
+  if(base < codePoint("ｦ") || base > codePoint("ﾝ")) return width
+  mutable cells = 1
+  foreach(c in ch) if(c == "ﾞ" || c == "ﾟ") cells += 1
+  max(cells, width)
+}
+
+export def widthOf(text: String): Int = {
+  if(!spacingMark(text)) return displayWidth(text)
+  mutable cells = 0
+  foreach(ch in graphemes(text)) cells += clusterCells(ch)
+  cells
+}
+
+export def fitCells(text: String, limit: Int, ending: String): String = {
+  if(!spacingMark(text)) return cutToWidth(text, limit, ending)
+  if(widthOf(text) <= limit) return text
+  mutable room = limit - widthOf(ending)
+  if(room < 0) return ""
+  mutable end = 0
+  foreach(ch in graphemes(text)) {
+    room -= clusterCells(ch)
+    if(room < 0) break
+    end += length(ch)
+  }
+  text.take(end) + ending
+}
+
+export def padCells(text: String, width: Int): String = text + " ".repeat(max(0, width - widthOf(text)))
+
+export def control(code: Int): Boolean = code < 32 || (code >= 127 && code <= 159)
+
+export def cellWidth(ch: String, cell: Int, tab: Int): Int = {
+  if(ch == "\t") return tab - cell % tab
+  if(ch.byteLength() == 1 || control(codePoint(ch))) return 1
+  clusterCells(ch)
+}
+
+// Skip runs of single-cell text without allocating a string per glyph.
+// Revisit the last ASCII byte when the next character could be a mark.
+export record Offset { bytes: Int; col: Int; cell: Int }
+
+export def seekDisplay(line: String, limit: Int, tab: Int, byCell: Boolean): Offset = {
+  val size = line.byteLength()
+  mutable bytes = 0
+  mutable col = 0
+  mutable cell = 0
+  while(bytes < size && (if(byCell) cell else col) < limit) {
+    mutable end = min(size, bytes + 262144)
+    while(end < size && (line.byteAt(end) & 192) == 128) end -= 1
+    mutable chunk = line.byteSlice(bytes, end)
+    // Split chunks that contain non-ASCII text, to keep the grapheme
+    // iterator bounded even on files containing a single long line.
+    while(end - bytes > 192 && (length(chunk) != end - bytes || contains(chunk, "\t"))) {
+      end = if(line.byteAt(bytes) >= 128 || line.byteAt(bytes) == 9) bytes + 128 else bytes + (end - bytes) / 2
+      while(end < size && (line.byteAt(end) & 192) == 128) end -= 1
+      chunk = line.byteSlice(bytes, end)
+    }
+    if(length(chunk) == end - bytes && !contains(chunk, "\t")) {
+      val extra = if(end < size && line.byteAt(end) >= 128) 1 else 0
+      val skip = min(end - bytes - extra, limit - (if(byCell) cell else col))
+      if(skip > 0) {
+        bytes += skip
+        cell += skip
+        col += skip
+        continue
+      }
+    }
+    val clusters = graphemes(chunk)
+    val count = clusters.size()
+    mutable remaining = count
+    foreach(ch in clusters) {
+      remaining -= 1
+      if(remaining == 0 && end < size && count > 1) break
+      val width = cellWidth(ch, cell, tab)
+      if(if(byCell) cell + width > limit else col + length(ch) > limit)
+        return Offset { bytes; col; cell }
+      col += length(ch)
+      bytes += ch.byteLength()
+      cell += width
+    }
+  }
+  Offset { bytes; col; cell }
+}
+
+// Place a cursor inside a multi-code-point cluster on its first cell.
+export def cellOf(line: String, col: Int, tab: Int): Int = {
+  if(col <= 0) return 0
+  if(col > 512) return seekDisplay(line, col, tab, false).cell
+  mutable i = 0
+  mutable x = 0
+  while(i < line.byteLength() && i < col) {
+    val b = line.byteAt(i)
+    if(b >= 128) break
+    x += if(b == 9) tab - x % tab else 1
+    i += 1
+  }
+  if(i == line.byteLength() || (i == col && line.byteAt(i) < 128)) return x
+  // The first non-ASCII code point could be a mark on the prior letter.
+  if(i > 0 && line.byteAt(i - 1) >= 32) {
+    i -= 1
+    x -= 1
+  }
+  foreach(ch in graphemes(substring(line, i, min(length(line), col + 1)))) {
+    i += length(ch)
+    if(i > col) break
+    x += cellWidth(ch, x, tab)
+  }
+  x
+}

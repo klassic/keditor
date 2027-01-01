@@ -1,0 +1,45 @@
+// Wide glyphs must use a Japanese-capable face, even when Latin is a
+// single fixed-pitch run. The next character still starts on the grid.
+import std.gui.{window, canvas, show, close, monoTextWidth, textWidth}
+import desktop_grid.{CodeFont, paintFrame, gridSize, columnAt, originX, fitGlyph}
+import screen.{Frame}
+import std.test.{assertEquals}
+
+val win = window("Font routing", 400, 180)
+val paper = canvas(win, 360, 120)
+show(win)
+{
+  val latin: Array<String> = Array#empty()
+  val face = CodeFont {
+    measure = (s, size, bold) => length(s) * 10
+    draw = (widget, x, y, s, size, color, bold) => latin.push("#{x - originX} " + s)
+  }
+  val grid = gridSize(360, 120, 13, face)
+  paintFrame(paper, grid, Frame { text = "\u001b[1;1HA駅B"; top = 0; left = 0 }, false, face)
+  assertEquals(latin.toList(), ["0 A", "30 B"])
+  latin.clear()
+  paintFrame(paper, grid, Frame { text = "\u001b[1;1HAか\u3099e\u0301B"; top = 0; left = 0 }, false, face)
+  assertEquals(latin.toList(), ["0 A", "30 é", "40 B"])
+  assertEquals(columnAt("A駅e\u0301\t🚃Z", 2, 4), 1)
+  assertEquals(columnAt("A駅e\u0301\t🚃Z", 9, 4), 5)
+  assertEquals(columnAt("A駅e\u0301\t🚃Z", 10, 4), 6)
+  latin.clear()
+  paintFrame(paper, grid, Frame { text = "\u001b[1;1HAﾊﾟｶﾞB"; top = 0; left = 0 }, false, face)
+  assertEquals(latin.toList(), ["0 A", "50 B"])
+  assertEquals(columnAt("AﾊﾟB", 2, 4), 1)
+  // Force the minimum-width fallback even on hosts with all fonts installed.
+  val tiny = fitGlyph("駅", 14, false, 1)
+  assertEquals(tiny.size, 0)
+  assertEquals(tiny.width, 0)
+  foreach(size in range(9, 29)) {
+    val space = 2 * ((monoTextWidth("0000000000000000", size) + 8) / 16)
+    foreach(ch in ["駅", "雨", "東", "🚃"]) {
+      val glyph = fitGlyph(ch, size, false, space)
+      if(glyph.size == 0) {
+        foreach(pt in range(6, size + 1)) assert(textWidth(ch, pt) > space)
+      } else assertEquals(glyph.width, textWidth(ch, glyph.size))
+      assert(glyph.width <= space)
+      if(textWidth(ch, size) <= space) assertEquals(glyph.size, size)
+    }
+  }
+} cleanup close(win)

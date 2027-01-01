@@ -1,21 +1,39 @@
 module session
 
 import std.math.{max, clamp}
-import screen.{render, renderPair, View, Frame}
+import screen.{render, renderPair, View, Frame, Segment, fitsPair, panePair}
 import document
+import japanese.{isCp932}
+import recovery
+import catalog.{restoreCatalog}
+import recent.{loadHistory, saveHistory}
+import preview.{highlights}
+import std.result.{attempt}
 import edit
 import commands
 import keys
 
-export def editorFrame(width: Int, height: Int): Frame = {
+export mutable preferVim: Boolean = false
+export mutable rememberDesktop: Boolean = true
+export val screenRows: Array<Segment> = Array#empty()
+
+export def editorFrame(width: Int, height: Int, idle: String = ""): Frame = {
   val overlay = panel.size() > 0
   val w = other
-  pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
-    else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
+  pageHeight = max(1, height - 2)
+  if(!overlay && w != null && !vertical && fitsPair(width, height, vertical)) {
+    val (first, second) = panePair(width, height, vertical)
+    pageHeight = (if(activeFirst) first.height else second.height) - 1
+  }
   val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
-  val hint = if(panelTitle == "Buffers") "Enter  switch    q  close"
+  val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
+    else if(panelTitle == "Previewing") "Tab  edit while preparing    Esc  cancel"
+    else if(panelTitle == "Installed") "Enter  inspect    e  enable    d  disable    r  reload    x  unregister"
+    else if(resultsOpen()) "Enter  jump    :results  return to list    :back  original position"
+    else if(panelTitle == "Searching") "Enter  continue    Tab  edit while searching    Esc  cancel"
+    else if(panelTitle == "Buffers") "Enter  switch    q  close"
     else if(panelTitle == "Outline") "Enter  jump    q  close"
-    else if(exploring()) "Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
+    else if(exploring()) "Space  expand    Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
   val view = View {
     lines = if(overlay) panel else lines
     row = if(overlay) panelRow else row
@@ -25,9 +43,15 @@ export def editorFrame(width: Int, height: Int): Frame = {
     mode = showing
     path = if(overlay) panelTitle else path
     dirty = !overlay && dirty()
-    status = if(overlay && !failed) hint else status
+    status = if(opening() && !failed) "Opening…  Ctrl+G to cancel" else if(saving() && !failed) "Saving…  Ctrl+G to cancel" else if(overlay && !failed) hint else if(status == "") idle else status
     prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
     query = if(!overlay && highlight && !hideMatches) query else ""
+    preview = if(overlay) null else highlights
+    format = if(overlay) "" else formatLabel(bufferAt(active).state)
+    wrap = wrap && !overlay; whitespace = whitespace && !overlay; guides = guides && !overlay
+    mapping = screenRows; brackets
+    cursors = if(!overlay && inserting() && !carets.isEmpty()) carets else null
+    foldStart = if(!overlay && folded()) foldStart else -1; foldEnd
     numbering = !overlay && numbering
     relative = !overlay && relative
     tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase; menu
@@ -38,8 +62,8 @@ export def editorFrame(width: Int, height: Int): Frame = {
     val r = clamp(w.cursor.row, 0, content.size() - 1)
     val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
     val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
-      mode = "NORMAL", path = b.path, dirty = bufferDirty(w.index), buffer = w.index + 1,
-      status = "", prompt = "", caret = 0, pending = "", menu = null)
+      mode = "NORMAL", preview = null, path = b.path, format = formatLabel(b.state), dirty = bufferDirty(w.index), buffer = w.index + 1,
+      status = "", prompt = "", caret = 0, pending = "", menu = null, mapping = null, cursors = null, foldStart = -1)
     renderPair(view, passive, width, height, vertical, activeFirst)
   }
   if(overlay) panelTop = frame.top else {
@@ -74,11 +98,12 @@ export def sendKeys(text: String): Unit = {
   }
 }
 
-export def startEditor(command: String, interactive: () => Unit): Unit = {
+export def startEditor(command: String, interactive: () => Unit, timed: Boolean = true): Unit = {
   val argv = Array#fromList(args())
   val files: Array<String> = Array#empty()
   val startup: Array<String> = Array#empty()
   mutable batch = false
+  mutable legacy: Boolean? = null
   mutable config = if(hasEnv("KE_CONFIG")) getEnv("KE_CONFIG") else ""
   mutable bundled = hasEnv("KEDITOR_HOME") && !hasEnv("KE_CONFIG")
   mutable options = true
@@ -90,21 +115,22 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     else if(arg == "--") options = false
     else if(arg == "--help" || arg == "-h") {
       println("keditor — a text editor with Vim keybindings")
-      println("#{command} [--clean] [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
+      println("#{command} [--clean] [--encoding utf-8|cp932] [--config FILE] [--plugin FILE] [--plugin-dir DIR] [-R] [-c COMMAND] [--keys KEYS] [--headless] [--] [FILE ...]")
       println("i inserts, Esc returns to Normal, :w saves, :q quits, F1 opens the guide.")
       return ()
     } else if(arg == "--version") {
-      println("keditor 0.2.1")
+      println("keditor 0.3.0")
       return ()
     } else if(arg == "--headless") batch = true
-    else if(arg == "--clean") { config = ""; bundled = false }
+    else if(arg == "--clean") { config = ""; bundled = false; rememberDesktop = false }
     else if(arg == "-R") readOnly = true
-    else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config") {
+    else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config" || arg == "--encoding") {
       if(i == argv.size()) __fail("Expected a value after " + arg)
       val value = argv[i]
       i += 1
       if(arg == "--config" || arg == "--plugin" || arg == "--plugin-dir") bundled = false
       if(arg == "--config") config = value
+      else if(arg == "--encoding") legacy = isCp932(value)
       else if(arg == "--plugin") execute("plugin " + value)
       else if(arg == "--plugin-dir") execute("plugindir " + value)
       else startup.push((if(arg == "-c") ":" else "k") + value)
@@ -118,16 +144,25 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     foreach(mapping in ["f2 Check", "f3 Format", "f4 Outline", "f5 Stats", "f8 Prefix //", "f9 Unprefix //"])
       execute("map " + mapping)
   }
+  preferVim = config != "" || !startup.isEmpty()
   if(config != "") configure(filePath(config))
+  val warning = if(!rememberDesktop) "" else attempt(() => restoreCatalog()) match {
+    case Ok(message) => message
+    case Err(reason) => "Ignoring plugin catalog. " + reason
+  }
   if(files.size() == 0) files.push("")
+  if(rememberDesktop && !batch) attempt(() => loadHistory()) match {
+    case Ok(_) => ()
+    case Err(reason) => printlnError("Ignoring previous session. " + reason)
+  }
   foreach(file in files) {
     if(file != "" && Dir#isDirectory(file)) {
       if(bufferCount() == 0) openDocument("")
       explore(file)
-    } else openDocument(file)
+    } else requestOpen(file, timed && !batch && files.size() == 1 && startup.isEmpty(), legacy)
   }
   switchBuffer(0)
-  status = "F1  Help    i  Insert    :w  Save    :q  Quit"
+  status = if(warning != "") warning else "F1  Help    i  Insert    :w  Save    :q  Quit"
   foreach(action in startup) if(running) {
     if(action[0] == ":") {
       resetInput()
@@ -135,5 +170,13 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     } else sendKeys(action.drop(1))
   }
   if(batch) print(fileText())
-  else if(running) interactive()
+  else if(running) {
+    val home = stateHome()
+    if(home != "") attempt(() => startRecovery(home + "/recovery")) match {
+      case Ok(_) => protectDrafts(false)
+      case Err(message) => status = "Recovery unavailable. Save a copy. " + message
+    }
+    interactive()
+    if(!running) { finishRecovery(); saveHistory() }
+  }
 }

@@ -106,3 +106,51 @@ def search_wraps_and_handles_overlapping_matches() = {
   assertEquals(search(lines, p(1, 3), "日本", true, false) ?? p(-1, 0), p(1, 3))
   assert(search(lines, p(0, 0), "x", true, false) == null)
 }
+@test
+def cluster_edges_and_vertical_motion(): Unit = {
+  val s = "x".repeat(2000) + "e" + "\u0301".repeat(64) + "🇯🇵".repeat(20) + "\t"
+  assertEquals(clusterAt(s, 2000), (2000, 2065))
+  assertEquals(clusterAt(s, 2064), (2000, 2065))
+  assertEquals(clusterAt(s, 2104), (2103, 2105))
+  val lines = Array#fromList(["東京", "A👩‍💻B"])
+  assertEquals(insertionMotion(lines, p(0, 2), "down", true), p(1, 1))
+  assertEquals(insertionMotion(lines, p(1, 0), "left", true), p(0, 2))
+  assertEquals(insertionMotion(lines, p(0, 2), "right", false), p(0, 2))
+}
+
+@test
+def word_and_find_motions_span_whole_graphemes(): Unit = {
+  val lines = Array#fromList(["か\u3099く 駅 👩‍💻!"])
+  val start = p(0, 0)
+  assertEquals(wordAt(lines, start), "か\u3099く")
+  assertEquals(move(lines, start, "w", 0, "", 8), p(0, 4))
+  assertEquals(move(lines, p(0, 4), "b", 0, "", 8), start)
+  assertEquals(move(lines, start, "e", 0, "", 8), p(0, 2))
+  assertEquals(move(lines, p(0, 9), "T", 0, "👩", 8), p(0, 9))
+  expectSpan(motionRange(lines, start, "cw", 0, "", 8), start, p(0, 3))
+  expectSpan(motionRange(lines, p(0, 2), "i", 0, "w", 8), start, p(0, 3))
+  expectSpan(motionRange(lines, start, "t", 0, "!", 8), start, p(0, 9))
+}
+
+@test
+def counted_motion_over_a_long_mixed_line(): Unit = {
+  val unit = "か\u3099👩‍💻\t🇯🇵e\u0301"
+  val text = "a".repeat(140) + unit.repeat(50)
+  foreach(i in range(0, 51)) {
+    val here = 140 + i * length(unit)
+    assertEquals(stepClusters(text, 0, 140 + i * 5), here)
+    assertEquals(stepClusters(text, length(text), (i - 50) * 5), here)
+  }
+  assertEquals(stepClusters(text, 0, 391, true), -1)
+  assertEquals(stepClusters(text, 0, 390, true), length(text))
+}
+
+@test
+def operators_never_cut_through_a_cluster(): Unit = {
+  val lines = Array#fromList(["A👩‍💻か\u3099駅"])
+  expectSpan(motionRange(lines, p(0, 6), "|", 3, "", 8), p(0, 1), p(0, 6))
+  expectSpan(motionRange(lines, p(0, 0), "|", 4, "", 8), p(0, 0), p(0, 1))
+  assertEquals(move(lines, p(0, 1), "t", 1, "💻", 8), p(0, 1))
+  val symbol = Array#fromList(["1️⃣!"])
+  expectSpan(motionRange(symbol, p(0, 0), "i", 0, "w", 8), p(0, 0), p(0, 3))
+}

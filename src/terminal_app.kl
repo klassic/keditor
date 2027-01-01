@@ -1,0 +1,67 @@
+module terminal_app
+
+import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, readKey, withRawTerminal}
+import document.{status, saving, opening, cancelOpen}
+import std.result.{attempt}
+import session.{startEditor, editorFrame}
+import edit.{mode}
+import recovery.{protectDrafts, drafting, pollDrafts}
+import commands.{running, mappings, searchInBackground, pollScan, previewing, pollPreview, cancelPreview}
+import keys.{feed, pollOpen, pollSave, interactiveFiles}
+import plugins.{pluginKey}
+
+val csi = "\u001b["
+
+// Let the platform wait for a key while this thread publishes completed
+// saves and advances background searches. No polling when idle.
+def pending(): Boolean = drafting() || previewing() || opening() || saving() || searchInBackground()
+
+def advance(): Boolean = {
+  val prepared = pollPreview()
+  val opened = pollOpen()
+  val written = pollSave()
+  val results = searchInBackground() && pollScan()
+  val before = status
+  if(written) protectDrafts() else pollDrafts()
+  if(status != before || prepared || opened || written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
+  pending()
+}
+
+def interactive(wait: ((() => Boolean) => String?)?): Unit = {
+  if(!isInputTerminal() || !isTerminal()) __fail("Interactive mode needs a terminal. Use --headless --keys for scripts.")
+  withRawTerminal(() => {
+    {
+      print(csi + "?1049h" + csi + "?2004h" + csi + "?7l")
+      print(editorFrame(terminalColumns(), terminalRows()).text)
+      interactiveFiles = wait != null
+      while(running) {
+        val key = if(wait != null && pending()) wait(advance) else readKey()
+        if(key == null) break
+        // Unix terminals combine a fast Esc followed by a letter into Alt.
+        if(startsWith(key, "alt-") && pluginKey(mode, key) == "" && !mappings.containsKey(key)) {
+          feed("escape")
+          feed(key.drop(4))
+        } else feed(key)
+        if(running) protectDrafts(wait != null)
+        if(running && searchInBackground()) { pollScan(); () }
+        if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
+      }
+      cancelOpen()
+      cancelPreview()
+      if(running) protectDrafts(false)
+      while(saving()) {
+        if(!pollSave()) sleep(15)
+      }
+    } cleanup {
+      print(csi + "0m" + csi + "0 q" + csi + "?25h" + csi + "?7h" + csi + "?2004l" + csi + "?1049l")
+    }
+  })
+}
+
+export def launch(wait: ((() => Boolean) => String?)? = null): Unit = attempt(() => startEditor("ke", () => interactive(wait), wait != null)) match {
+  case Ok(_) => ()
+  case Err(error) => {
+    printlnError("ke: " + error)
+    Process#exit(1)
+  }
+}

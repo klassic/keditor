@@ -1,10 +1,91 @@
 module desktop_input
 
-import std.gui.{Widget, prompt}
+import std.gui.{Widget, prompt, dialog, showDialog, close, button, row, label, textArea, setReadOnly, shortcut}
+import std.gui.{listBox, textField, setItems, focus, onEnter, onActivate, onEdit, selected, select, setEnabled, show}
+import std.math.{clamp}
+
+// A single command supplies the same label and callback to every surface.
+// Only the main menu registers an accelerator. The context menu and
+// palette display it without installing a second window-wide handler.
+export record DesktopCommand {
+  id: String
+  label: String
+  keys: String
+  icon: String
+  run: () => Unit
+  language: Boolean
+  widgets: Array<Widget>
+}
+
+export def description(action: DesktopCommand): String =
+  action.label + (if(action.keys == "") "" else "    " + action.keys)
+
+export record PaletteDialog { input: Widget; list: Widget; run: Widget; cancel: Widget }
+
+export def paletteChoice(owner: Widget, options: List<DesktopCommand>, ready: ((PaletteDialog) => Unit)? = null, title: String = "Command palette"): DesktopCommand? = {
+  val box = dialog(owner, title, 500, 460).padding(12).spacing(8)
+  val input = textField(box)
+  val list = listBox(box, options.map(description)).grow()
+  val actions = row(box)
+  mutable shown = options
+  mutable answer: DesktopCommand? = null
+  def runSelected(): Unit = {
+    val n = selected(list)
+    if(n >= 0 && n < shown.size()) { answer = shown[n]; close(box) }
+  }
+  val apply = button(actions, "Run", () => runSelected())
+  val cancel = button(actions, "Cancel", () => close(box))
+  def moveBy(amount: Int): Unit = {
+    if(!shown.isEmpty()) select(list, clamp(selected(list) + amount, 0, shown.size() - 1))
+  }
+  onEdit(input, (value) => {
+    val term = toLowerCase(trim(value))
+    shown = options.filter((entry) => contains(toLowerCase(description(entry)), term) || toLowerCase(entry.id) == term)
+    setItems(list, shown.map(description))
+    setEnabled(apply, !shown.isEmpty())
+    moveBy(-shown.size())
+  })
+  onEnter(input, () => runSelected())
+  onActivate(list, (n) => {
+    if(n >= 0 && n < shown.size()) { answer = shown[n]; close(box) }
+  })
+  shortcut(box, "Down", () => moveBy(1))
+  shortcut(box, "Up", () => moveBy(-1))
+  shortcut(box, "Escape", () => close(box))
+  select(list, 0)
+  focus(input)
+  if(ready == null) showDialog(box)
+  else {
+    show(box)
+    ready(PaletteDialog { input; list; run = apply; cancel })
+  }
+  answer
+}
+
+export record Decision { title: String; message: String; detail: String; buttons: Map<String, Widget> }
+
+export def decide(owner: Widget, title: String, message: String, choices: List<String>, detail: String = "", ready: ((Decision) => Unit)? = null): String = {
+  val box = dialog(owner, title, 580, if(detail == "") 170 else 440).padding(16).spacing(12)
+  mutable answer = "Cancel"
+  label(box, message)
+  if(detail != "") setReadOnly(textArea(box, detail).grow())
+  val actions = row(box)
+  mutable buttons: Map<String, Widget> = %[]
+  foreach(choice in choices + ["Cancel"]) {
+    buttons = buttons.put(choice, button(actions, choice, () => { answer = choice; close(box) }))
+  }
+  shortcut(box, "Escape", () => close(box))
+  if(ready == null) showDialog(box)
+  else {
+    show(box)
+    ready(Decision { title; message; detail; buttons })
+  }
+  answer
+}
 
 // A native entry field also accepts IME composition on backends whose
 // canvas only receives individual key events.
-export def inputString(win: Widget): String = prompt(win, "Insert text at the cursor") match {
+export def inputString(win: Widget, message: String = "Insert text at the cursor"): String = prompt(win, message) match {
   case None => ""
   case Some(value) => value
 }

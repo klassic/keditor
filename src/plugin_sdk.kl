@@ -1,0 +1,79 @@
+module plugin_sdk
+
+import plugin_api
+import std.json.{decode, encode}
+import std.math.{min, max}
+import std.result.{attempt}
+import std.unicode.{graphemes}
+
+// One invocation, one immutable request envelope, one validated reply.
+export def serve(handler: (PluginRequest) => PluginReply): Unit = {
+  val reply = attempt(() => {
+    val request: PluginRequest = decode(stdin())
+    if(request.version != 1) __fail("Expected protocol v1")
+    handler(request)
+  }) match {
+    case Ok(value) => value
+    case Err(reason) => PluginReply { error = reason }
+  }
+  println(encode(reply))
+}
+
+export def selectedRows(doc: PluginRequest): (Int, Int) =
+  if(startsWith(doc.mode, "V")) (min(doc.row, doc.anchorRow), max(doc.row, doc.anchorRow)) else (doc.row, doc.row)
+
+export def setting(doc: PluginRequest, key: String, fallback: String): String = {
+  val values = doc.settings ?? return fallback
+  values.getOrElse(key, fallback)
+}
+
+export def selectRange(first: Int, from: Int, last: Int, to: Int, mode: String = "VISUAL"): PluginReply =
+  PluginReply { row = last; col = to; selection = PluginSelection { mode; row = first; col = from } }
+
+// The callback receives a one-based ordinal within the selection.
+export def mapLines(doc: PluginRequest, change: (Int, String) => String): PluginReply = {
+  val (first, last) = selectedRows(doc)
+  val lines = doc.lines.copy()
+  foreach(i in range(first, last + 1)) lines[i] = change(i - first + 1, lines[i])
+  PluginReply { lines; row = first; col = 0 }
+}
+
+export def mapSelection(doc: PluginRequest, change: (String) => String): PluginReply = {
+  val (first, last) = selectedRows(doc)
+  val forward = doc.row > doc.anchorRow || doc.row == doc.anchorRow && doc.col >= doc.anchorCol
+  val block = doc.mode == "V-BLOCK"
+  val chars = doc.mode == "VISUAL"
+  val lines = doc.lines.copy()
+  foreach(i in range(first, last + 1)) {
+    val line = lines[i]
+    val size = length(line)
+    mutable a = min(size, if(block) min(doc.col, doc.anchorCol) else if(chars && i == first) (if(forward) doc.anchorCol else doc.col) else 0)
+    mutable b = min(size, if(block) max(doc.col, doc.anchorCol) + 1 else if(chars && i == last) (if(forward) doc.col else doc.anchorCol) + 1 else size)
+    // A v1 block only carries its two corners. Expand a partially
+    // covered character independently on every intervening row.
+    if(block && a < b && line.byteLength() != size) {
+      mutable at = 0
+      foreach(g in graphemes(line)) {
+        val next = at + length(g)
+        if(at < a && a < next) a = at
+        if(b <= next) { b = next; break }
+        at = next
+      }
+    }
+    lines[i] = line.take(a) + change(substring(line, a, b)) + line.drop(b)
+  }
+  PluginReply { lines }
+}
+
+export def insertAtCursor(doc: PluginRequest, text: String): PluginReply = {
+  val lines = doc.lines.copy()
+  val line = lines[doc.row]
+  val parts = split(text, "\n")
+  val tail = line.drop(doc.col)
+  lines[doc.row] = line.take(doc.col) + parts[0]
+  foreach(i in range(1, parts.size())) lines.insertAt(doc.row + i, parts[i])
+  val row = doc.row + parts.size() - 1
+  val col = length(lines[row])
+  lines[row] = lines[row] + tail
+  PluginReply { lines; row; col }
+}

@@ -1,38 +1,4 @@
-import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows, eachKey, withRawTerminal}
-import std.result.{attempt}
-import session.{startEditor, editorFrame}
-import edit.{mode}
-import commands.{running, mappings}
-import keys.{feed}
-import plugins.{pluginKey}
+import terminal_app.{launch}
 
-val csi = "\u001b["
-
-def interactive(): Unit = {
-  if(!isInputTerminal() || !isTerminal()) __fail("Interactive mode needs a terminal. Use --headless --keys for scripts.")
-  withRawTerminal(() => {
-    {
-      print(csi + "?1049h" + csi + "?2004h" + csi + "?7l")
-      print(editorFrame(terminalColumns(), terminalRows()).text)
-      eachKey((key) => {
-        // Unix terminals combine a fast Esc followed by a letter into Alt.
-        if(startsWith(key, "alt-") && pluginKey(mode, key) == "" && !mappings.containsKey(key)) {
-          feed("escape")
-          feed(key.drop(4))
-        } else feed(key)
-        if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
-        running
-      })
-    } cleanup {
-      print(csi + "0m" + csi + "0 q" + csi + "?25h" + csi + "?7h" + csi + "?2004l" + csi + "?1049l")
-    }
-  })
-}
-
-attempt(() => startEditor("ke", () => interactive())) match {
-  case Ok(_) => ()
-  case Err(error) => {
-    printlnError("ke: " + error)
-    Process#exit(1)
-  }
-}
+// Portable entry point. build.kl also supplies the host's timed input.
+launch()

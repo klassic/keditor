@@ -1,0 +1,50 @@
+// One fresh process per case. The caller measures peak resident memory.
+import std.time.{nanos}
+import std.file.{temporaryDirectory, write}
+import std.dir.{deleteTree}
+import document
+import japanese.{encodeCp932}
+import session.{sendKeys, editorFrame}
+import commands.{findNext}
+import motion.{Pos}
+
+val argv = args()
+val kind = argv[0]
+val mb = argv[1].toIntOr(1)
+val folder = temporaryDirectory("ke-bench-")
+val file = folder + "/文書.kl"
+def prepare(): Unit = {
+  val sentence = "駅で電車を待ちながら、明日の打ち合わせの資料を読み直した。午後には雨が降るそうだ。"
+  val line = if(kind == "cp932") encodeCp932(sentence + "\r\n") else if(kind == "ja") sentence + "\n"
+  else if(kind == "long") "abcdef01" else "export def example(value: String): String = value + value + value + value + value + value + value\n"
+  write(file, line.repeat(mb * 1000000 / line.byteLength()) + "END_MARK\n")
+}
+
+def measure(label: String, task: () => Unit): Unit = {
+  val t = nanos()
+  task()
+  println("#{kind},#{mb},#{label},#{(nanos() - t) / 1000L}")
+}
+
+{
+  prepare()
+  measure("open", () => { openBuffer(file, false, kind == "cp932"); editorFrame(100, 34); () })
+  val count = lines.size()
+  foreach(i in [0, 1, 2]) {
+    measure("jump#{i}", () => {
+      row = (count - 1) * i / 2
+      position(Pos { row; col = if(kind == "long") length(line()) * i / 2 else 0 })
+      editorFrame(100, 34)
+      ()
+    })
+    measure("input#{i}", () => { sendKeys("i変<Esc>"); editorFrame(100, 34); () })
+    if(i == 1) measure("scroll", () => { sendKeys("<Page Down>"); editorFrame(100, 34); () })
+  }
+  row = 0
+  col = 0
+  measure("search", () => findNext(if(kind == "long") "END_MAR" else "END_MARK", true, 1))
+  measure("save", () => writeBuffer(file, false, false))
+  val expected = fileText()
+  measure("reopen", () => openBuffer(file, true))
+  assert(fileText() == expected && contains(expected, "変"))
+} cleanup deleteTree(folder)

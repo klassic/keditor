@@ -1,0 +1,120 @@
+module composer
+
+import std.gui.{Widget, panel, canvas, textField, place, onResize, onEnter, setVisible, isVisible, setText, text, focus, setAccessibleName, setFont, canvasSize, hasFocus}
+import std.math.{min, max}
+import desktop_grid.{caretX, caretY, caretHeight}
+import desktop_preferences.{zoom}
+import document.{active, bufferAt, row, col}
+
+mutable sourceId = -1
+mutable sourceTick = -1
+mutable sourceRow = -1
+mutable sourceCol = -1
+export mutable automatic: Boolean = false
+mutable preedit = 0
+mutable suspended = false
+
+export record EditorArea { paper: Widget; field: Widget }
+
+export def editorArea(win: Widget): EditorArea = {
+  // Otherwise each placed canvas becomes the panel's minimum size and
+  // the window can grow but can no longer shrink.
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val holder = panel(win).grow()
+  if(windows || hasEnv("DISPLAY") || hasEnv("WAYLAND_DISPLAY")) { holder.width(300).height(180); () }
+  val front = if(windows) textField(holder) else null
+  val paper = canvas(holder, 300, 180)
+  val field = front ?? textField(holder)
+  setAccessibleName(field, "Compose text at the caret. Enter to insert. Ctrl+I to cancel.")
+  setVisible(field, false)
+  place(paper, 0, 0, 300, 180)
+  onResize(holder, (w, h) => place(paper, 0, 0, max(1, w), max(1, h)))
+  EditorArea { paper; field }
+}
+
+export def composing(area: EditorArea): Boolean =
+  isVisible(area.field) && (!automatic || preedit > 0 || text(area.field) != "")
+
+export def moveComposer(area: EditorArea): Unit = {
+  if(!isVisible(area.field)) return ()
+  if(!sameTarget()) return endComposition(area)
+  val (w, h) = canvasSize(area.paper)
+  val width = if(!automatic) 400 else if(preedit == 0) 4 else min(400, 28 + preedit * (zoom * 3 / 2 + 1))
+  val x = max(0, min(caretX, w - min(width, 140)))
+  val height = max(32, caretHeight + 4)
+  setFont(area.field, zoom, false)
+  place(area.field, x, max(0, min(caretY - 2, h - height)), min(width, w - x), height)
+}
+
+def sameTarget(): Boolean = {
+  val current = bufferAt(active)
+  sourceId == current.uid && sourceTick == current.tick && sourceRow == row && sourceCol == col
+}
+
+export def endComposition(area: EditorArea): Unit = {
+  automatic = false
+  preedit = 0
+  setVisible(area.field, false)
+  setText(area.field, "")
+  focus(area.paper)
+}
+
+def beginComposition(area: EditorArea, autoStart: Boolean): Unit = {
+  automatic = autoStart
+  val current = bufferAt(active)
+  sourceId = current.uid
+  sourceTick = current.tick
+  sourceRow = row
+  sourceCol = col
+  setVisible(area.field, true)
+  moveComposer(area)
+  focus(area.field)
+}
+
+export def toggleComposition(area: EditorArea): Unit = {
+  if(isVisible(area.field)) {
+    if(automatic) suspended = true
+    return endComposition(area)
+  }
+  beginComposition(area, false)
+}
+
+// Native IME state: -1 inactive, 0 off, 1 ready, 1 + preedit length otherwise.
+// The native field owns preedit, clause selection and cancellation. Only
+// consume committed text once the input method has finished composition.
+export def syncComposition(area: EditorArea, state: Int, enabled: Boolean, apply: (String) => Unit): Unit = {
+  if(state < 0) return ()
+  if(state == 0) suspended = false
+  if(!automatic) {
+    if(enabled && !suspended && state == 1 && !isVisible(area.field) && hasFocus(area.paper))
+      beginComposition(area, true)
+    return ()
+  }
+  if(!enabled || !sameTarget()) return endComposition(area)
+  if(!hasFocus(area.field)) {
+    if(hasFocus(area.paper)) endComposition(area)
+    return ()
+  }
+  val units = max(0, state - 1)
+  if(preedit != units) {
+    preedit = units
+    moveComposer(area)
+  }
+  if(preedit > 0) return ()
+  val value = text(area.field)
+  if(value != "") {
+    endComposition(area)
+    apply(value)
+  } else if(state == 0) endComposition(area)
+}
+
+export def onCommit(area: EditorArea, apply: (String) => Unit): Unit =
+  onEnter(area.field, () => {
+    val newline = automatic
+    val value = text(area.field)
+    endComposition(area)
+    if(sameTarget()) {
+      if(value != "") apply(value)
+      if(newline) apply("\n")
+    }
+  })

@@ -1,9 +1,12 @@
 module keys
 
 import document
+import recovery.{recoverDraft}
+import recent.{recentCp932, rememberFile}
 import edit
 import commands
 import plugins
+import catalog.{managedName, managedPath}
 import motion
 import completion
 import omni.{symbolMenu, filterSymbols}
@@ -14,6 +17,38 @@ export mutable prompt: String = ""
 export mutable caret: Int = 0
 export mutable pageHeight: Int = 22
 export mutable failed: Boolean = false
+export mutable interactiveFiles: Boolean = false
+
+export def pollOpen(): Boolean = {
+  if(!opening()) return false
+  attempt(() => finishOpen()) match {
+    case Ok(name) => {
+      if(name == null) return false
+      rememberFile(name, false, bufferAt(findBuffer(name)).diskCp932)
+      failed = false
+    }
+    case Err(message) => { failed = true; status = message }
+  }
+  true
+}
+
+export def pollSave(): Boolean = {
+  if(!saving()) return false
+  val target = savingPath()
+  attempt(() => finishSave()) match {
+    case Ok(name) => {
+      if(name == null) return false
+      rememberFile(name, false, bufferAt(findBuffer(name)).diskCp932)
+      failed = false
+    }
+    case Err(message) => {
+      failed = true
+      status = if(target == path) message else "Save failed for #{target}  #{message}"
+    }
+  }
+  true
+}
+
 export mutable menu: Completion? = null
 mutable ctrlX = false
 
@@ -54,6 +89,7 @@ def clearPending(): Unit = {
 }
 
 export def resetInput(): Unit = {
+  if(!searchInBackground()) cancelScan()
   menu = null
   if(inserting()) finishInsert()
   mode = "NORMAL"
@@ -94,8 +130,8 @@ def promptKey(key: String): Unit = {
     if(history.size() > 100) history.removeAt(0)
     prompt = ""
     if(prefix == ":") {
-      execute(text)
-      if(visual()) mode = "NORMAL"
+      execute(text, interactiveFiles && depth == 0)
+      if(visual() && !pluginSelected) mode = "NORMAL"
     } else {
       forward = prefix == "/"
       findNext(if(text == "") query else text, forward, countOrOne())
@@ -106,14 +142,15 @@ def promptKey(key: String): Unit = {
     clearPending()
   } else if(key == "up" || key == "ctrl-p") recall(-1)
   else if(key == "down" || key == "ctrl-n") recall(1)
-  else if(key == "left") caret = max(1, caret - 1)
-  else if(key == "right") caret = min(length(prompt), caret + 1)
+  else if(key == "left") caret = max(1, clusterStart(prompt, caret - 1))
+  else if(key == "right") caret = clusterEnd(prompt, caret)
   else if(key == "home" || key == "ctrl-b") caret = 1
   else if(key == "end" || key == "ctrl-e") caret = length(prompt)
   else if(key == "backspace" && caret > 1) {
-    prompt = prompt.take(caret - 1) + prompt.drop(caret)
-    caret -= 1
-  } else if(key == "delete" && caret < length(prompt)) prompt = prompt.take(caret) + prompt.drop(caret + 1)
+    val start = max(1, clusterStart(prompt, caret - 1))
+    prompt = prompt.take(start) + prompt.drop(caret)
+    caret = start
+  } else if(key == "delete" && caret < length(prompt)) prompt = prompt.take(caret) + prompt.drop(clusterEnd(prompt, caret))
   else if(key == "ctrl-u") {
     prompt = prompt[0] + prompt.drop(caret)
     caret = 1
@@ -133,10 +170,44 @@ def promptKey(key: String): Unit = {
 }
 
 def panelKey(key: String): Unit = {
-  if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
+  if(panelTitle == "Installed") {
+    if(key == "enter") return execute("inspect " + managedPath(panelRow))
+    if(["e", "d", "r", "x"].contains(key)) {
+      val action = if(key == "e") "enable" else if(key == "d") "disable" else if(key == "r") "reload" else "remove"
+      val name = managedName(panelRow)
+      execute(action + " " + name)
+      panel = Array#empty()
+      if(key != "x") execute("manage")
+      return ()
+    }
+  }
+  if(panelTitle == "Previewing") {
+    if(key == "tab") return hidePreview()
+    if(["escape", "ctrl-c", "q", "f1"].contains(key)) {
+      cancelPreview()
+      status = "Preview cancelled"
+    }
+    return ()
+  }
+  if(panelTitle == "Searching") {
+    if(key == "tab") return hideSearch()
+    if(key == "enter") { pollScan(50); return () }
+    if(["q", "escape", "ctrl-c", "f1"].contains(key)) cancelScan()
+  }
+  if(resultsOpen() && key == "enter") return chooseResult(interactiveFiles && depth == 0)
+  if(panelTitle == "Replace" && [" ", "enter", "escape", "ctrl-c", "q"].contains(key)) return previewKey(key)
+  if(exploring() && (key == "enter" || key == "-" || key == "." || key == " ")) return chooseFile(key, interactiveFiles && depth == 0)
+  if(panelTitle == "Recent" && key == "enter") {
+    val name = panel[panelRow]
+    if(Dir#isDirectory(name)) return explore(name)
+    if(!Dir#isFile(name)) __fail("File no longer exists: " + name)
+    requestOpen(name, interactiveFiles && depth == 0, recentCp932(name))
+  }
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
     if(key == "enter" && panelTitle == "Outline") chooseOutline()
+    if(key == "enter" && panelTitle == "Diagnostics") chooseDiagnostic()
+    if(key == "enter" && panelTitle == "Recovery") recoverDraft(panelRow)
     panel = Array#empty()
     clearPending()
   } else if(key == "g" && awaiting != "g") awaiting = "g"
@@ -194,9 +265,10 @@ def doMotion(key: String, arg: String): Unit = {
 def replaceChar(key: String): Unit = {
   if(length(key) != 1 && key != "enter" && key != "tab") return ()
   val n = countOrOne()
-  if(col + n > length(line())) return ()
+  val end = stepClusters(line(), col, n, true)
+  if(end < 0) return ()
   checkpoint()
-  lines[row] = line().take(col) + line().drop(col + n)
+  lines[row] = line().take(col) + line().drop(end)
   if(key == "enter") insertText("\n")
   else {
     insertText((if(key == "tab") "\t" else key).repeat(n))
@@ -308,7 +380,7 @@ def normalKey(key: String): Unit = {
   if(key == ";" || key == ",") {
     if(lastFind == "") __fail("No previous character search")
     val repeatKey = if(key == ";") lastFind else if(lastFind == "f") "F" else if(lastFind == "F") "f" else if(lastFind == "T") "t" else "T"
-    val adjacent = col + (if(repeatKey == "t") 1 else -1)
+    val adjacent = if(repeatKey == "t") clusterEnd(line(), col) else if(col == 0) -1 else clusterStart(line(), col - 1)
     if((repeatKey == "t" || repeatKey == "T") && adjacent >= 0 && adjacent < length(line()) && line()[adjacent] == lastTarget) {
       digits = n + 1
       multiplier = 0
@@ -336,18 +408,18 @@ def normalKey(key: String): Unit = {
     digits = 0
     return ()
   } else if(key == "i" || key == "a" || key == "I" || key == "A" || key == "R" || key == "insert") {
-    if(key == "a") col = min(length(line()), col + 1)
+    if(key == "a") col = clusterEnd(line(), col)
     if(key == "A") col = length(line())
     if(key == "I") col = length(indentation(line()))
     startInsert(key == "R")
   } else if(key == "o" || key == "O") openLine(key == "o")
   else if(key == "x" || key == "delete" || key == "s" || key == "X" || key == "~") {
-    val a = if(key == "X") max(0, col - n) else col
-    val b = if(key == "X") col else min(length(line()), col + n)
+    val a = if(key == "X") stepClusters(line(), col, -n) else col
+    val b = if(key == "X") col else stepClusters(line(), col, n)
     if(a < b) {
       operate(if(key == "s") "c" else if(key == "~") "~" else "d",
         Span { start = Pos { row; col = a }; end = Pos { row; col = b }; linewise = false })
-      if(key == "~") col = min(b, length(line()) - 1)
+      if(key == "~") position(Pos { row; col = b })
     } else if(key == "s") startInsert()
   } else if(key == "D" || key == "C") {
     operator = if(key == "D") "d" else "c"
@@ -386,6 +458,7 @@ def accept(shown: Completion, key: String, keepKey: Boolean): Unit = {
 }
 
 def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
+  if(!carets.isEmpty()) return insertKey(key)
   if(startsWith(key, "complete:")) {
     val edit = key.drop(9)
     val sep = indexOf(edit, ":")
@@ -427,6 +500,7 @@ def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
       if(key == "escape" || length(key) == 1 && !wordCode(codePoint(key))) return accept(shown, key, true)
     }
   }
+  if(startsWith(key, "paste:")) return pasteChunk(key)
   val previousRow = row
   insertKey(key)
   if(key == "backspace" || length(key) == 1 && wordCode(codePoint(key))) {
@@ -446,6 +520,8 @@ def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
 }
 
 def dispatch(key: String): Unit = {
+  if(key == "ctrl-g" && opening()) return cancelOpen()
+  if(key == "ctrl-g" && saving()) return cancelSave()
   val shown = menu
   val extended = ctrlX
   ctrlX = false
@@ -456,6 +532,7 @@ def dispatch(key: String): Unit = {
     if(inserting()) finishInsert()
     sequence.clear()
     clearPending()
+    if(interactiveFiles && depth == 0 && deferSave()) return ()
     return saveDocument(path, false, false)
   }
   if(key == "f1") return execute("help")
@@ -466,9 +543,11 @@ def dispatch(key: String): Unit = {
     return ()
   }
   if(startsWith(key, "paste:") && !inserting()) {
+    // Replace a Standard selection and paste under the same checkpoint.
+    val standardSelection = mode == "V-SELECT"
     if(visual()) operate("c", selection()) else startInsert()
     insertKey(key)
-    finishInsert()
+    if(standardSelection) startInsert() else finishInsert()
     return clearPending()
   }
   if(awaiting == "" && operator == "" && key != "escape") {
@@ -477,7 +556,7 @@ def dispatch(key: String): Unit = {
     if(cmd != "") {
       sequence.clear()
       execute(if(visual() && mapped != "") "'<,'>" + cmd else cmd)
-      if(visual()) mode = "NORMAL"
+      if(visual() && !pluginSelected) mode = "NORMAL"
       return clearPending()
     }
   }
@@ -503,6 +582,7 @@ def step(key: String): Unit = {
 // A bad command must never leave the terminal or a pending operator stuck.
 export def feed(key: String): Unit = {
   if(!running) return ()
+  stayOnDocument()
   failed = false
   status = ""
   attempt(() => step(key)) match {

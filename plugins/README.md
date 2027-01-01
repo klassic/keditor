@@ -1,5 +1,7 @@
 # keditor のプラグイン
 
+[最初のプラグインと SDK](WORKSHOP-ja.md) | [Plugin tutorial and SDK reference](WORKSHOP.md)
+
 keditor はコマンドやイベントごとにプラグインの実行ファイルを起動します。Klassic で書く場合、[型定義](../src/plugin_api.kl) をインポートすると、リクエストと返信をレコードのまま扱えます。別の言語でも、同じ JSON を標準入出力で受け渡せば利用できます。
 
 **信頼できるプラグインだけを読み込んでください。** 実行ファイルにはエディタと同じ利用者権限があり、環境変数やファイルにもアクセスできます。呼び出しのたびに編集中のバッファ全体が渡ります。作業ディレクトリからの自動読み込みは行いません。
@@ -112,6 +114,8 @@ println(encode(PluginReply { lines = req.lines; row = req.row + 1; message = "Du
 `row` と `col` は 0 始まりの行番号と Unicode コードポイント位置です。タブ幅や端末の表示セル数には左右されません。`VISUAL`、`V-LINE`、`V-BLOCK` では選択の始点が `anchorRow` と `anchorCol`、終点がカーソルです。前後が逆の場合もあります。ファイル名未設定時の `path` は空文字です。
 
 イベントに登録すると `event` に `open`、`pre-write`、`post-write` のいずれかが入り、`command` と `arguments` は空文字になります。保存を中止させるには `pre-write` で `{"error":"保存できない理由"}` を返します。保存完了後の `post-write` では書き込みを取り消せません。
+
+`"hookSuffixes":[".kl",".txt"]` を指定すると、パスの末尾が一致する場合だけイベントが届きます。大文字と小文字は区別します。空の配列と空文字は指定できません。省略するとすべてのパスが対象です。手動で実行するコマンドには影響しません。たとえば [hygiene](hygiene.kplugin) は保存時に .kl だけを受け取ります。
 
 ```json
 {

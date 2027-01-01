@@ -1,0 +1,225 @@
+module desktop_search
+
+import std.gui.{Widget, show, dialog, textField, text, checkbox, isChecked, onEdit, onToggle, label, setText, onEnter, showDialog, close, button, row, listBox, setItems, select, setCheckable, isRowChecked, checkRow, onSelect, shortcut, setEnabled, focus, every}
+import std.result.{attempt}
+import std.math.{min}
+import document.{position, here, active, bufferAt, top, left}
+import motion.{Pos}
+import preview
+import edit.{visual}
+import keys.{resetInput}
+
+export record SearchBox {
+  box: Widget; pattern: Widget; replacement: Widget; list: Widget; apply: Widget; cancel: Widget; go: Widget
+  previousPage: Widget; nextPage: Widget; clearChecks: Widget
+}
+
+export def findDialog(owner: Widget, redraw: () => Unit, ready: ((SearchBox) => Unit)? = null): Unit = {
+  val box = dialog(owner, "Find and replace", 680, 510).padding(14).spacing(8)
+  val start = here()
+  val firstRow = top
+  val firstColumn = left
+  val original = bufferAt(active)
+  val large = largePreview()
+  val findRow = row(box)
+  label(findRow, "Find")
+  val pattern = textField(findRow).grow()
+  val counter = label(findRow, "0 / 0")
+  val replaceRow = row(box)
+  label(replaceRow, "Replace with")
+  val replacement = textField(replaceRow).grow()
+  val opts = row(box)
+  val raw = checkbox(opts, "Regex")
+  val exact = checkbox(opts, "Match case", true)
+  val words = checkbox(opts, "Whole word")
+  val limited = checkbox(opts, "Selection", visual())
+  setEnabled(limited, visual())
+  val pages = row(box)
+  val previousPage = button(pages, "Previous page")
+  val nextPage = button(pages, "Next page")
+  val pageLabel = label(pages, "").grow()
+  val all = button(pages, "Check all")
+  val clearChecks = button(pages, "Uncheck all")
+  val list = listBox(box, []).grow()
+  setCheckable(list)
+  val buttons = row(box)
+  val apply = button(buttons, "Apply checked")
+  val previous = button(buttons, "Previous")
+  val following = button(buttons, "Next")
+  val go = button(buttons, "Go to match")
+  val cancel = button(buttons, "Cancel")
+  mutable current: Preview? = null
+  mutable job: PreviewJob? = null
+  mutable due = 0L
+  mutable index = -1
+  mutable keep = false
+  mutable page = -1
+  mutable filling = false
+  val pageSize = 100
+  def valid(): Boolean = {
+    val b = bufferAt(active)
+    b.uid == original.uid && b.tick == original.tick
+  }
+  def controls(enabled: Boolean): Unit = {
+    foreach(item in [apply, previous, following, go, all, clearChecks]) setEnabled(item, enabled)
+    if(!enabled) {
+      setEnabled(previousPage, false)
+      setEnabled(nextPage, false)
+    }
+  }
+  def stopWork(): Unit = {
+    due = 0L
+    val old = job
+    job = null
+    if(old != null) old.stop.close()
+  }
+  def clear(message: String): Unit = {
+    stopWork()
+    current = null
+    highlights = null
+    index = -1
+    page = -1
+    controls(false)
+    setItems(list, [])
+    setText(pageLabel, "")
+    setText(counter, message)
+    redraw()
+  }
+  // Only one page lives in the native list. Store decisions before replacing
+  // its rows, including changes made with the keyboard.
+  def remember(plan: Preview): Unit = {
+    if(page < 0) return ()
+    foreach(i in range(page, min(page + pageSize, plan.items.size())))
+      plan.items[i] = plan.items[i].copy(enabled = isRowChecked(list, i - page))
+  }
+  def display(plan: Preview, first: Int): Unit = {
+    val n = plan.items.size()
+    val end = min(n, first + pageSize)
+    val labels: Array<String> = Array#empty()
+    foreach(i in range(first, end)) labels.push(plan.labels[i])
+    page = first
+    filling = true
+    setItems(list, labels.toList())
+    foreach(i in range(first, end)) checkRow(list, i - first, plan.items[i].enabled)
+    filling = false
+    setEnabled(previousPage, first > 0)
+    setEnabled(nextPage, end < n)
+    setText(pageLabel, if(n > pageSize) "#{first + 1}–#{end} of #{n}" else "")
+  }
+  def visit(i: Int): Unit = {
+    val plan = current ?? return ()
+    if(filling || i < 0 || i >= plan.items.size() || index == i) return ()
+    if(!valid()) return clear("Text changed. Search again.")
+    if(i < page || i >= page + pageSize || page < 0) {
+      remember(plan)
+      display(plan, i / pageSize * pageSize)
+    }
+    index = i
+    val c = plan.items[i]
+    setText(counter, "#{i + 1} / #{plan.items.size()}")
+    select(list, i - page)
+    if(!isChecked(limited)) position(Pos { row = c.line; col = c.first }, true)
+    redraw()
+  }
+  def mark(value: Boolean): Unit = {
+    val plan = current ?? return ()
+    foreach(i in range(0, plan.items.size())) plan.items[i] = plan.items[i].copy(enabled = value)
+    foreach(i in range(0, min(pageSize, plan.items.size() - page))) checkRow(list, i, value)
+  }
+  def present(plan: Preview): Unit = {
+    verifyPreview(plan)
+    current = plan
+    highlights = plan
+    if(plan.items.isEmpty()) setText(counter, "0 / 0")
+    else { controls(true); visit(0) }
+  }
+  def refresh(): Unit = {
+    if(!valid()) return clear("Text changed. Search again.")
+    if(isChecked(limited)) position(start, true)
+    val flags = (if(isChecked(raw)) "r" else "") + (if(isChecked(exact)) "" else "i") +
+      (if(isChecked(words)) "w" else "") + (if(isChecked(limited)) "s" else "")
+    if(large) job = startPreview(text(pattern), text(replacement), flags)
+    else present(previewEdits(text(pattern), text(replacement), flags))
+  }
+  def advance(): Unit = {
+    val pending = job
+    if(pending != null) {
+      val plan = finishPreview(pending) ?? return ()
+      job = null
+      present(plan)
+    } else if(due != 0L && Time#nowMillis() >= due) {
+      due = 0L
+      refresh()
+    }
+  }
+  def report(work: () => Unit): Unit = attempt(work) match {
+    case Ok(_) => ()
+    case Err(reason) => clear(reason.take(40))
+  }
+  def update(): Unit = {
+    val empty = text(pattern) == ""
+    clear(if(!empty && large) "Searching…" else "0 / 0")
+    if(empty) return ()
+    if(large) due = Time#nowMillis() + 120L
+    else report(refresh)
+  }
+  def next(delta: Int): Unit = {
+    val plan = current ?? return ()
+    val n = plan.items.size()
+    if(n > 0) visit((index + n + delta) % n)
+  }
+  def jump(): Unit = {
+    val plan = current ?? return ()
+    verifyPreview(plan)
+    val c = plan.items[index]
+    resetInput()
+    position(Pos { row = c.line; col = c.first }, true)
+    keep = true
+    close(box)
+  }
+  def commit(): Unit = {
+    val plan = current ?? return ()
+    verifyPreview(plan)
+    remember(plan)
+    resetInput()
+    position(start, true)
+    applyPreview(plan)
+    keep = true
+    close(box)
+  }
+  onSelect(list, (i) => { if(i >= 0 && page >= 0) visit(page + i) })
+  onEdit(pattern, (s) => update())
+  onEdit(replacement, (s) => update())
+  foreach(option in [raw, exact, words, limited]) onToggle(option, (value) => update())
+  onEnter(pattern, () => next(1))
+  shortcut(box, "F3", () => next(1))
+  shortcut(box, "Shift+F3", () => next(-1))
+  shortcut(box, "Escape", () => close(box))
+  previous.onClick(() => next(-1))
+  following.onClick(() => next(1))
+  previousPage.onClick(() => visit(page - pageSize))
+  nextPage.onClick(() => visit(page + pageSize))
+  all.onClick(() => mark(true))
+  clearChecks.onClick(() => mark(false))
+  go.onClick(() => report(jump))
+  cancel.onClick(() => close(box))
+  apply.onClick(() => report(commit))
+  controls(false)
+  if(large) every(box, 20, () => report(advance))
+  focus(pattern)
+  {
+    if(ready == null) showDialog(box)
+    else {
+      show(box)
+      ready(SearchBox { box; pattern; replacement; list; apply; cancel; go; previousPage; nextPage; clearChecks })
+    }
+  } cleanup {
+    stopWork()
+    highlights = null
+    if(!keep && valid()) {
+      position(start, true)
+      top = firstRow
+      left = firstColumn
+    }
+  }
+}

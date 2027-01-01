@@ -1,6 +1,6 @@
 module motion
 
-import std.unicode.{codePoints, isDigits, isLetters, isSpaces}
+import std.unicode.{graphemes, codePoints, isDigits, isLetters, isSpaces}
 import std.string.{codePoint, fromCodePoint}
 
 // Row and column count lines and Unicode scalar values, starting at zero.
@@ -27,6 +27,90 @@ def rows(a: Int, b: Int): Span =
 def chars(start: Pos, end: Pos): Span = Span { start; end; linewise = false }
 
 def before(a: Pos, b: Pos): Boolean = a.row < b.row || a.row == b.row && a.col < b.col
+
+// Keep insertion positions in code points, but move over a complete grapheme.
+// Grow the window only when a cluster touches a cut edge. Regional indicator
+// pairs depend on the parity of the whole run to the left.
+def regional(ch: String): Boolean = codePoint(ch) >= 127462 && codePoint(ch) <= 127487
+
+export def clusterAt(text: String, index: Int): (Int, Int) = {
+  val n = length(text)
+  if(index < 0) return (0, 0)
+  if(index >= n) return (n, n)
+  if(text.byteLength() == n) return (index, index + 1)
+  mutable radius = 16
+  while(true) {
+    mutable a = max(0, index - radius)
+    val b = min(n, index + radius)
+    if(regional(text[index])) {
+      while(a > 0 && regional(text[a])) a -= 1
+    }
+    mutable start = a
+    foreach(cluster in graphemes(substring(text, a, b))) {
+      val end = start + length(cluster)
+      if(index < end) {
+        if((a == 0 || start > a) && (b == n || end < b)) return (start, end)
+        break
+      }
+      start = end
+    }
+    radius *= 2
+  }
+  (index, index + 1)
+}
+
+export def clusterStart(text: String, index: Int): Int = {
+  if(index <= 0) return 0
+  val (at, _) = clusterAt(text, index)
+  at
+}
+
+export def clusterEnd(text: String, index: Int): Int = {
+  val (_, end) = clusterAt(text, index)
+  end
+}
+
+// Coordinates stay in code points. Vim counts refer to whole characters.
+// Only r requires exactly that many characters to be available.
+export def stepClusters(text: String, index: Int, count: Int, exact: Boolean = false): Int = {
+  val n = length(text)
+  if(n == text.byteLength()) {
+    if(exact && count > n - index) return -1
+    return clamp(index + count, 0, n)
+  }
+  mutable at = index
+  mutable left = count
+  // A run of N code points covers at most N clusters. Round the far
+  // edge out, then account for any multi-code-point characters.
+  while(left > 0 && at < n) {
+    val end = clusterEnd(text, min(n, at + left) - 1)
+    left -= if(left == 1) 1 else graphemes(substring(text, at, end)).size()
+    at = end
+  }
+  while(left < 0 && at > 0) {
+    val start = clusterStart(text, max(0, at + left))
+    left += if(left == -1) 1 else graphemes(substring(text, start, at)).size()
+    at = start
+  }
+  if(exact && left != 0) -1 else at
+}
+
+export def insertionMotion(lines: Array<String>, from: Pos, key: String, cross: Boolean): Pos = {
+  val r = from.row
+  val s = lines[r]
+  if(key == "left") {
+    if(cross && from.col == 0 && r > 0) return pos(r - 1, length(lines[r - 1]))
+    return pos(r, clusterStart(s, from.col - 1))
+  }
+  if(key == "right") {
+    if(cross && from.col == length(s) && r + 1 < lines.size()) return pos(r + 1, 0)
+    return pos(r, clusterEnd(s, from.col))
+  }
+  if(key == "home") return pos(r, 0)
+  if(key == "end") return pos(r, length(s))
+  val target = clamp(r + (if(key == "up") -1 else 1), 0, lines.size() - 1)
+  pos(target, clusterStart(lines[target], from.col))
+}
 
 // Search each line just once, apart from the starting line. A backwards
 // search accepts matches that start before the cursor and overlap it.
@@ -117,7 +201,7 @@ def wordMotion(lines: Array<String>, from: Pos, key: String, steps: Int, operati
         i = runEnd(cs, i, big) - 1
         continue
       }
-      if(toEnd || change) i += 1
+      if(toEnd || change) i = clusterEnd(lines[row], i)
       else if(i < cs.size()) i = runEnd(cs, i, big)
       while(true) {
         while(i < cs.size() && wordClass(cs[i], big) == 0) i += 1
@@ -144,12 +228,17 @@ def findChar(text: String, from: Pos, key: String, count: Int, arg: String): Pos
   val wanted = codePoint(arg)
   val dir = if(key == "f" || key == "t") 1 else -1
   val cs = codePoints(text)
-  mutable i = from.col + dir
+  mutable i = if(dir > 0) clusterEnd(text, from.col) else from.col - 1
   mutable left = count
   while(0 <= i && i < cs.size()) {
     if(cs[i] == wanted) {
       left -= 1
-      if(left == 0) return pos(from.row, if(key == "t" || key == "T") i - dir else i)
+      if(left == 0) {
+        val at = clusterStart(text, i)
+        if(key == "t") return pos(from.row, clusterStart(text, at - 1))
+        if(key == "T") return pos(from.row, clusterEnd(text, at))
+        return pos(from.row, at)
+      }
     }
     i += dir
   }
@@ -171,10 +260,15 @@ def paragraph(lines: Array<String>, from: Pos, dir: Int, steps: Int): Pos = {
 
 // Search from a position for an unmatched closing bracket (or, in
 // reverse, an opening one). The start itself participates in the scan.
-def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int, count: Int): Pos? = {
+def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int, count: Int, limit: Int = -1): Pos? = {
   mutable r = start.row
   mutable depth = count
+  mutable room = limit
   while(0 <= r && r < lines.size()) {
+    if(limit >= 0) {
+      room -= lines[r].byteLength() + 1
+      if(room < 0) return null
+    }
     val cs = codePoints(lines[r])
     mutable i = if(r == start.row) start.col else if(dir > 0) 0 else cs.size() - 1
     while(0 <= i && i < cs.size()) {
@@ -190,7 +284,8 @@ def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int,
   null
 }
 
-def matching(lines: Array<String>, from: Pos): Pos? = {
+export def matching(lines: Array<String>, from: Pos, limit: Int = -1): Pos? = {
+  if(limit >= 0 && lines[from.row].byteLength() > limit) return null
   val cs = codePoints(lines[from.row])
   mutable i = from.col
   while(i < cs.size()) {
@@ -198,7 +293,7 @@ def matching(lines: Array<String>, from: Pos): Pos? = {
     if(n >= 0) {
       val dir = if(n % 2 == 0) 1 else -1
       val wanted = codePoint("()[]{}"[n + dir])
-      return bracket(lines, pos(from.row, i + dir), dir, wanted, cs[i], 1)
+      return bracket(lines, pos(from.row, i + dir), dir, wanted, cs[i], 1, limit)
     }
     i += 1
   }
@@ -217,17 +312,18 @@ def target(lines: Array<String>, from: Pos, key: String, count: Int, arg: String
   val n = max(1, count)
   val r = from.row
   val c = from.col
-  if(key == "h" || key == "left" || key == "backspace") return pos(r, max(0, c - n))
+  if(key == "h" || key == "left" || key == "backspace") return pos(r, stepClusters(lines[r], c, -n))
   if(key == "l" || key == "right" || key == " ") {
-    if(operating) return pos(r, min(length(lines[r]), c + n))
-    return onLine(lines, r, c + n)
+    val end = stepClusters(lines[r], c, n)
+    if(operating) return pos(r, end)
+    return onLine(lines, r, end)
   }
   if(key == "j" || key == "down") return onLine(lines, r + n, c)
   if(key == "k" || key == "up") return onLine(lines, r - n, c)
   if(key == "gg" || key == "G") return firstText(lines, if(count == 0 && key == "G") lines.size() - 1 else n - 1)
   if(key == "0" || key == "home") return pos(r, 0)
   if(key == "^") return firstText(lines, r)
-  if(key == "|") return onLine(lines, r, n - 1)
+  if(key == "|") return onLine(lines, r, clusterStart(lines[r], n - 1))
   if(key == "$" || key == "end" || key == "g_") {
     val line = min(lines.size() - 1, r + n - 1)
     val text = if(key == "g_") trimRight(lines[line]) else lines[line]
@@ -255,8 +351,10 @@ def target(lines: Array<String>, from: Pos, key: String, count: Int, arg: String
   null
 }
 
-export def move(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int): Pos =
-  target(lines, from, key, count, arg, height, false) ?? from
+export def move(lines: Array<String>, from: Pos, key: String, count: Int, arg: String, height: Int): Pos = {
+  val to = target(lines, from, key, count, arg, height, false) ?? from
+  pos(to.row, clusterStart(lines[to.row], to.col))
+}
 
 def wordObject(text: String, from: Pos, around: Boolean, big: Boolean, steps: Int): Span? = {
   val cs = codePoints(text)
@@ -273,7 +371,7 @@ def wordObject(text: String, from: Pos, around: Boolean, big: Boolean, steps: In
     if(b < cs.size() && wordClass(cs[b], big) == 0) b = runEnd(cs, b, big)
     else if(a > 0 && wordClass(cs[a - 1], big) == 0) a = runStart(cs, a - 1, big)
   }
-  chars(pos(from.row, a), pos(from.row, b))
+  chars(pos(from.row, clusterStart(text, a)), pos(from.row, clusterEnd(text, b - 1)))
 }
 
 def paragraphObject(lines: Array<String>, from: Pos, around: Boolean, steps: Int): Span = {
@@ -361,11 +459,11 @@ export def motionRange(lines: Array<String>, from: Pos, key: String, count: Int,
     return chars(from, pos(last, length(lines[last])))
   }
   val backwards = before(to, from)
-  val a = if(backwards) to else from
+  val a = if(backwards) pos(to.row, clusterStart(lines[to.row], to.col)) else from
   val b = if(backwards) from else to
   val changingWord = (key == "cw" || key == "cW") && from.col < length(lines[from.row]) && wordClass(codePoint(lines[from.row][from.col]), false) != 0
   val inclusive = changingWord || Set#contains(%("$" "end" "g_" "e" "E" "ge" "gE" "f" "t" "%"), key)
-  if(inclusive) return chars(a, pos(b.row, min(length(lines[b.row]), b.col + 1)))
+  if(inclusive) return chars(a, pos(b.row, clusterEnd(lines[b.row], b.col)))
   if(a.row == b.row && a.col == b.col) return null
-  chars(a, b)
+  chars(a, pos(b.row, clusterEnd(lines[b.row], b.col - 1)))
 }

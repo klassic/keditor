@@ -7,11 +7,19 @@ import std.result.{attempt, fail, unwrap}
 
 // Drain output while writing input, even for messages larger than a pipe.
 // Bound both the I/O and waiting for an exit after the child closes stdout.
-export def requestProcess(program: String, arguments: List<String>, request: String, timeout: Int): String = {
+export def requestProcess(program: String, arguments: List<String>, request: String, timeout: Int, tail: String = ""): String = {
   val child = startProcess(program, arguments, joinErrors = true)
   val replies: Channel<Result<String, String>> = channel()
   val deadline = Time#nowMillis() + long(timeout)
-  thread(() => replies.send(attempt(() => child.exchange(request))))
+  thread(() => replies.send(attempt(() => {
+    if(tail == "") child.exchange(request)
+    else {
+      // Keep the server alive for asynchronous publishDiagnostics.
+      child.write(request)
+      sleep(550)
+      child.exchange(tail)
+    }
+  })))
   val response = replies.receiveWithin(timeout)
   val remaining = deadline - Time#nowMillis()
   val status = child.waitWithin(if(remaining > 0L) remaining else 0L)

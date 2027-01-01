@@ -1,0 +1,15 @@
+import japanese.{encodeCp932, decodeCp932}
+import std.bytes.{rawText}
+import std.encoding.{fromHex}
+import std.test.{assertEquals, assertFails}
+
+@test
+def cp932PreservesDuplicateVendorCodesAndRejectsSubstitutions() = {
+  val original = rawText(fromHex("814081608740eeeffa40"))
+  val text = "　～①ⅰⅰ"
+  assertEquals(decodeCp932(original), text)
+  assertEquals(encodeCp932(text, original), original)
+  assertEquals(decodeCp932(encodeCp932(text)), text)
+  foreach(ch in ["🙂", "〜", "¥", "e\u0301"]) assertFails(() => encodeCp932(ch))
+  foreach(data in ["00", "80", "8100", "817f", "fc4c", "ff", "82"]) assertFails(() => decodeCp932(rawText(fromHex(data))))
+}
