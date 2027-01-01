@@ -351,6 +351,69 @@ def visual_substitution_and_bad_regex_recovery() = {
 }
 
 @test
+def save_as_only_replaces_the_reviewed_destination(): Unit = {
+  val target = temporaryFile()
+  val other = temporaryFile()
+  {
+    fresh("本文")
+    typeKeys("A!\u001b")
+    write(target, "old\r\n")
+    val reviewed = replacementTarget(target) ?? __fail("Missing file")
+    write(other, "old\r\n")
+    assertFails(() => saveDocument(other, true, true, reviewed))
+    assertEquals(readAll(other), "old\r\n")
+    write(target, "new\r\n")
+    assertFails(() => saveDocument(target, true, true, reviewed))
+    assertEquals(readAll(target), "new\r\n")
+    assert(dirty() && path == "")
+    assertEquals(line(), "本文!")
+    undoChange(true)
+    assertEquals(line(), "本文")
+    undoChange(false)
+    delete(target)
+    assertFails(() => saveDocument(target, true, true, reviewed))
+    assert(!Dir#isFile(target) && dirty() && path == "")
+    write(target, "latest")
+    saveDocument(target, true, true, replacementTarget(target))
+    assertEquals(readAll(target), "本文!\n")
+    assert(path == target && !dirty())
+  } cleanup {
+    if(Dir#isFile(target)) delete(target)
+    delete(other)
+  }
+}
+
+@test
+def overwrite_compares_cp932_bytes_and_bom_before_discarding_changes(): Unit = {
+  val file = temporaryFile()
+  {
+    writeBytes(file, Array#fromList([130B, 160B, 13B, 10B]))
+    openBuffer(file, false, true)
+    typeKeys("A!\u001b")
+    writeBytes(file, Array#fromList([130B, 162B, 13B, 10B]))
+    val (review, diff) = diskComparison()
+    assert(contains(diff.join("\n"), "い"))
+    writeBytes(file, Array#fromList([130B, 164B, 13B, 10B]))
+    assertFails(() => saveDocument(file, true, false, review))
+    assertEquals(readBytes(file).toList(), [130B, 164B, 13B, 10B])
+    assertEquals(fileText(), "あ!\r\n")
+    val (current, _) = diskComparison()
+    saveDocument(file, true, false, current)
+    assertEquals(readBytes(file).toList(), [130B, 160B, 33B, 13B, 10B])
+    write(file, "\ufeffdraft")
+    openDocument(file, true, false)
+    typeKeys("A!\u001b")
+    write(file, "\ufeffother")
+    val (utf, _) = diskComparison()
+    write(file, "other")
+    assertFails(() => openDocument(file, true, review = utf))
+    assertFails(() => saveDocument(file, true, false, utf))
+    assert(dirty() && bom && !eol && fileText() == "\ufeffdraft!")
+    assertEquals(readAll(file), "other")
+  } cleanup delete(file)
+}
+
+@test
 def conflict_and_saved_revision_are_independent_of_history() = {
   val name = temporaryFile()
   {

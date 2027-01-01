@@ -8,14 +8,18 @@ import std.bytes.{printBytes}
 import std.test.{assertEquals, assertFails}
 import std.file.{readAll, temporaryDirectory}
 import std.dir.{deleteTree}
-import commands.{execute}
-import document.{openBuffer, fileText, dirty, here}
+import commands.{execute, saveDocument}
+import document.{openBuffer, fileText, dirty, here, path, replacementTarget}
 import session.{sendKeys}
 
 def fixture(): Unit = {
   val request: PluginRequest = decode(stdin())
   if(request.event == "open") println("""{"options":["number","tabstop=2"]}""")
   else if(request.event == "pre-write" && endsWith(request.path, "/hang.kl")) sleep(5000)
+  else if(request.event == "pre-write" && endsWith(request.path, "/second-writer.kl") && readAll(request.path) == "reviewed\n") {
+    write(request.path, "newer version\n")
+    println("""{"message":"another writer saved"}""")
+  }
   else if(request.event == "pre-write") println("""{"error":"write veto","lines":["bad"]}""")
   else if(request.event == "post-write") println("""{"message":"file saved"}""")
   else if(request.arguments == "timeout") sleep(5000)
@@ -96,6 +100,18 @@ def saveFailures(): Unit = {
       assert(dirty())
       assertEquals(readAll(name), "original\n")
     }
+    // The hygiene hook trims the draft, then the fixture changes the
+    // destination. Refuse the stale Save As and roll back the entire edit.
+    val target = root + "/second-writer.kl"
+    write(target, "reviewed\n")
+    val version = replacementTarget(target)
+    assert(version != null)
+    assertFails(() => saveDocument(target, true, true, version))
+    assertEquals(readAll(target), "newer version\n")
+    assertEquals(readAll(name), "original\n")
+    assertEquals(fileText(), "original draft  \n")
+    assert(path == name && dirty() && here() == cursor)
+    println("Pre-write external change preserved both files, draft and history")
     sendKeys("<C-r>")
     assertEquals(fileText(), "original draft  !\n")
     sendKeys("u")

@@ -1,4 +1,5 @@
 // Manual concurrency test. Build as build/save_race, run from the checkout.
+// Pass --reviewed to simulate Overwrite after accepting the displayed version.
 // A second process changes the target during a deliberately long conversion.
 import document
 import std.dir.{deleteTree}
@@ -9,7 +10,7 @@ import std.time.{nowMillis}
 import std.result.{attempt}
 import std.test.{assertEquals}
 
-if(!args().isEmpty()) {
+if(!args().isEmpty() && args()[0] != "--reviewed") {
   val root = args()[0]
   write(root + "/ready", "")
   val limit = nowMillis() + 5000L
@@ -31,6 +32,7 @@ val tmp = temporaryDirectory("ke concurrent save ")
   checkpoint()
   lines[0] = "あ".repeat(6000000)
   val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+  val review = if(args().isEmpty()) null else diskComparison()
   val child = startProcess("build/save_race" + ext, [tmp])
   val limit = nowMillis() + 5000L
   while(!Dir#isFile(tmp + "/ready")) {
@@ -39,7 +41,13 @@ val tmp = temporaryDirectory("ke concurrent save ")
   }
   val start = nowMillis()
   write(tmp + "/start", "")
-  val message = attempt(() => writeBuffer(file, false, false)) match {
+  val message = attempt(() => {
+    if(review == null) writeBuffer(file, false, false)
+    else {
+      val (version, _) = review
+      writeBuffer(file, true, false, version)
+    }
+  }) match {
     case Ok(_) => "Unexpected success"
     case Err(reason) => reason
   }
@@ -49,7 +57,7 @@ val tmp = temporaryDirectory("ke concurrent save ")
   println("Save started #{start}, external write #{done}, save ended #{stop}")
   println(message + "  Target after save: #{readAll(file).byteLength()} bytes")
   assert(start < done && done < stop)
-  assert(contains(message, "File changed on disk"))
+  assert(contains(message, if(review == null) "File changed on disk" else "File changed again"))
   assertEquals(readAll(file), "external")
   assert(dirty() && length(line()) == 6000000)
 } cleanup deleteTree(tmp)

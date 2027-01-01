@@ -105,6 +105,8 @@ View → File tree で左のツリーを開閉します。フォルダ名をク�
 
 File → Save all はタブ順に保存します。途中でキャンセルしても、それまでの保存は有効です。終了時は未保存の文書ごとに Save、Discard、Cancel を選べます。途中で Cancel を押すと、先に Discard を選んだ文書も開いたまま残ります。新しい文書の編集中に同じ名前のファイルが外部で作られた場合も、保存時に差分を表示します。外部で削除された場合は Save as で別名保存するか、Overwrite で元の場所に作り直せます。
 
+比較中に別のアプリがもう一度保存すると、`gke` は Overwrite と Reload from disk を中止し、編集中の本文を残します。Ctrl-S を押し直して最新の差分を確認してください。Save as で既存ファイルの置き換えを確認している間に保存先が変わった場合は、もう一度 Save as を選び、保存先を確認します。
+
 外部で変更されたときは `:diskdiff` でディスクと本文を比較します。`:saveas 別の名前` なら両方を残せます。`:e!` は編集を破棄し、`:w!` はディスク上のファイルを上書きします。GUI の保存時にも選択できます。`:set bomb` と `:set nobomb` で UTF-8 BOM、`:set ff=dos` と `:set ff=unix` で CRLF / LF、`:set eol` と `:set noeol` で最終改行を指定します。
 
 #### Windows の Shift_JIS で書かれた文書を編集する

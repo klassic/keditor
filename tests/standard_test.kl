@@ -3,6 +3,7 @@ import std.gui.{dragAt, Widget, step, pressKey, close, clipboard, setClipboard}
 import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
+import std.result.{attempt}
 import std.bytes.{readBytes, writeBytes}
 import desktop.{typingHint, createDesktop, palette, visitDirty}
 import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
@@ -208,6 +209,28 @@ val tmp = temporaryDirectory("ke standard ")
     assertEquals(readAll(copy), "y\n")
     send("End")
     send("Z")
+    val beforeReview = here()
+    // The other writer can save again while the comparison is open.
+    // Same-length changes and a recreated empty file must invalidate it.
+    foreach(action in ["Overwrite", "Reload from disk", "Recreate"]) {
+      val removed = action == "Recreate"
+      if(removed) delete(copy) else write(copy, "外部1\n")
+      val later = if(removed) "" else "外部2\n"
+      val result = attempt(() => visitDirty(app, false, (ui) => {
+        assert(contains(ui.detail, if(removed) "removed" else "外部1"))
+        write(copy, later)
+        click(ui.buttons[if(removed) "Overwrite" else action])
+        step(false)
+      }))
+      assertEquals(readAll(copy), later)
+      assertEquals(fileText(), "yz\n")
+      assert(dirty() && here() == beforeReview)
+      result match {
+        case Err(reason) => assert(contains(reason, "changed again"))
+        case Ok(_) => __fail("Accepted a stale " + action)
+      }
+    }
+    println("Stale overwrite, reload and recreation left both copies intact")
     write(copy, "新しい版\n")
     visitDirty(app, false, (ui) => { click(ui.buttons["Reload from disk"]); step(false); () })
     assertEquals(fileText(), "新しい版\n")

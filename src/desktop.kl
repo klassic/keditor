@@ -216,9 +216,9 @@ def saveOne(app: Desktop, saveAs: Boolean, ready: ((Decision) => Unit)? = null):
         val target = filePath(name)
         if(readOnly) __fail("Read-only mode")
         if(findBuffer(target) != active) {
-          val replace = Dir#isFile(target)
-          if(replace && !confirmDanger(app.win, "Replace this file?", target, "Replace")) return false
-          saveDocument(target, replace, true)
+          val review = replacementTarget(target)
+          if(review != null && !confirmDanger(app.win, "Replace this file?", target, "Replace")) return false
+          saveDocument(target, review != null, true, review)
           return !dirty()
         }
       }
@@ -241,16 +241,18 @@ def diskConflict(message: String): Boolean =
 def resolveConflict(app: Desktop, ready: ((Decision) => Unit)?): Boolean = {
   // An external editor may have changed the file encoding, or left a
   // partial write. Never offer to discard either copy without a diff.
-  val choice = attempt(() => diskDiff().join("\n")) match {
-    case Ok(diff) => {
-      val choices = if(Dir#isFile(path)) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
-      decide(app.win, "File changed on disk", path, choices, diff, ready)
+  val (review, diff) = attempt(() => diskComparison()) match {
+    case Ok(comparison) => comparison
+    case Err(reason) => {
+      val choice = decide(app.win, "Cannot compare with disk", path, ["Save as…"], reason, ready)
+      return choice == "Save as…" && saveOne(app, true, ready)
     }
-    case Err(reason) => decide(app.win, "Cannot compare with disk", path, ["Save as…"], reason, ready)
   }
-  if(choice == "Reload from disk" && Dir#isFile(path)) openDocument(path, true)
+  val choices = if(review.raw != null) ["Reload from disk", "Save as…", "Overwrite"] else ["Save as…", "Overwrite"]
+  val choice = decide(app.win, "File changed on disk", path, choices, diff.join("\n"), ready)
+  if(choice == "Reload from disk") openDocument(path, true, review = review)
   else if(choice == "Save as…") return saveOne(app, true, ready)
-  else if(choice == "Overwrite") saveDocument(path, true, false)
+  else if(choice == "Overwrite") saveDocument(path, true, false, review)
   else return false
   !dirty()
 }

@@ -426,23 +426,23 @@ export def requestOpen(name: String, background: Boolean, legacy: Boolean? = nul
   if(target != null) position(target)
 }
 
-export def openDocument(name: String, reload: Boolean = false, legacy: Boolean? = null): Unit = {
+export def openDocument(name: String, reload: Boolean = false, legacy: Boolean? = null, review: DiskVersion? = null): Unit = {
   val fresh = findBuffer(name) < 0 || reload
-  openBuffer(name, reload, legacy)
+  openBuffer(name, reload, legacy, review)
   rememberFile(name, false, bufferAt(active).diskCp932)
   if(fresh) hooks("open", path)
 }
 
-export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
+export def saveDocument(name: String, force: Boolean, rename: Boolean, review: DiskVersion? = null): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
   requireIdleBuffer()
-  if(pluginHooks("pre-write", name).isEmpty()) writeBuffer(name, force, rename)
+  if(pluginHooks("pre-write", name).isEmpty()) writeBuffer(name, force, rename, review)
   else {
-    validateSave(name, force)
+    validateSave(name, force, review)
     withSaveRollback(() => {
       hooks("pre-write", name)
-      writeBuffer(name, force, rename)
+      writeBuffer(name, force, rename, review)
     })
   }
   hooks("post-write", name)

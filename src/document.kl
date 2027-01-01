@@ -269,9 +269,25 @@ export def findBuffer(name: String): Int = {
   -1
 }
 
+// A GUI confirmation applies to the bytes that were actually reviewed.
+// null represents a missing file, distinct from a present zero-byte file.
+export record DiskVersion { name: String; raw: String? }
+
+export def replacementTarget(name: String): DiskVersion? = {
+  val info = fileInfo(name, false) ?? return null
+  if(info.isLink || !info.isFile) __fail("Refusing to replace a link or special file")
+  if(findBuffer(name) >= 0) __fail("File already open in another buffer")
+  DiskVersion { name; raw = readAll(name) }
+}
+
+def verifyReview(review: DiskVersion, name: String, raw: String?): Unit = {
+  if(review.name != name || review.raw != raw)
+    __fail("File changed again. Edits kept. Check the file and retry: " + name)
+}
+
 // Read and validate everything first. A failed :edit leaves even the
 // history, cursor and selection of the old buffer untouched.
-export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = null): Unit = {
+export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = null, review: DiskVersion? = null): Unit = {
   val found = findBuffer(name)
   if(found >= 0 && !(reload && found == active)) {
     if(legacy != null && legacy != bufferAt(found).diskCp932) __fail("Already open. Switch to the file and use :e ++enc=cp932 or :e ++enc=utf-8")
@@ -281,6 +297,7 @@ export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = 
   val present = name != "" && fileInfo(name) != null
   val encoding = legacy ?? (reload && found == active && diskCp932)
   val raw = if(present) readOriginal(name, encoding) else ""
+  if(review != null) verifyReview(review, name, if(present) raw else null)
   val state = fromDisk(raw, encoding, !present)
   attachBuffer(name, raw, state, present, reload, true)
 }
@@ -412,13 +429,19 @@ def diffExcerpt(text: String, first: Int): String = {
 }
 
 export def diskDiff(): Array<String> = {
+  val (_, diff) = diskComparison()
+  diff
+}
+
+export def diskComparison(): (DiskVersion, Array<String>) = {
   if(path == "") __fail("Unnamed buffer. Use :saveas filename")
   val out: Array<String> = Array#empty()
   if(fileInfo(path) == null) {
     out.push("File removed from disk")
-    return out
+    return (DiskVersion { name = path; raw = null }, out)
   }
-  val disk = fromDisk(readOriginal(path, diskCp932), diskCp932)
+  val raw = readOriginal(path, diskCp932)
+  val disk = fromDisk(raw, diskCp932)
   out.push("- Disk    " + formatLabel(disk))
   out.push("+ Editor  " + formatLabel(snapshot()))
   mutable i = 0
@@ -431,7 +454,7 @@ export def diskDiff(): Array<String> = {
     i += 1
   }
   if(i < max(lines.size(), disk.lines.size())) out.push("More differences omitted")
-  out
+  (DiskVersion { name = path; raw }, out)
 }
 
 val pins: Array<Int> = Array#empty()
@@ -499,8 +522,8 @@ export def closeBuffer(force: Boolean): Unit = {
   }
 }
 
-export def validateSave(name: String, force: Boolean): Unit =
-  checkDestination(name, name == path || findBuffer(name) == active, force)
+export def validateSave(name: String, force: Boolean, review: DiskVersion? = null): Unit =
+  checkDestination(name, name == path || findBuffer(name) == active, force, review = review)
 
 export def moveFile(target: String): Unit = {
   requireIdleBuffer()
@@ -522,7 +545,7 @@ export def trashFile(force: Boolean): Unit = {
   status = "Removed. Restore from " + backup
 }
 
-def checkDestination(name: String, same: Boolean, force: Boolean, present: Boolean = existsOnDisk, previous: String = original): Unit = {
+def checkDestination(name: String, same: Boolean, force: Boolean, present: Boolean = existsOnDisk, previous: String = original, review: DiskVersion? = null): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   val info = fileInfo(name, false)
   if(info != null) {
@@ -532,6 +555,7 @@ def checkDestination(name: String, same: Boolean, force: Boolean, present: Boole
     if(!force && (!present || readAll(name) != previous)) __fail("File changed on disk. :diskdiff  :e! reload  :saveas file  :w! overwrite")
   } else if(same && present && !force) __fail("File removed on disk (use :w! to recreate)")
   if(!same && findBuffer(name) >= 0) __fail("File already open in another buffer")
+  if(review != null) verifyReview(review, name, if(info == null) null else readAll(name))
 }
 
 export def writeRange(name: String, first: Int, last: Int, force: Boolean): Unit = {
@@ -620,13 +644,13 @@ export def finishSave(): String? = {
   name
 }
 
-export def writeBuffer(name: String, force: Boolean, rename: Boolean): Unit = {
+export def writeBuffer(name: String, force: Boolean, rename: Boolean, review: DiskVersion? = null): Unit = {
   requireIdleBuffer()
   val same = name == path || findBuffer(name) == active
   val text = if(cp932) encodeCp932(fileText(), if(diskCp932) original else "") else fileText()
   // Another editor can write the file while we serialize a large buffer.
   // Validate the target and compare the original bytes after conversion.
-  checkDestination(name, same, force)
+  checkDestination(name, same, force, review = review)
   replaceFile(name, text)
   if(same || rename || path == "") {
     original = text
