@@ -51,6 +51,8 @@ In Vim or the terminal use `:preview [iw] Tokyo => 東京`. The optional flags a
 
 For documents with at least 2,000 lines or 64 KiB of text, the desktop dialog and packaged interactive editors prepare matches in the background. Change the query or cancel while you wait. In the `:preview` progress panel, press Esc to stop or Tab to return to the document. Use `:preview` to reopen the list or `:previewstop` to cancel. If you edit the text, start a fresh search. For more than 20,000 matches, narrow the search or select a smaller range.
 
+To split a list across lines, try `:preview [r] , + => \n` on `Mercury, Venus, Earth`. Press `j` and Space to skip the second match, then Enter. The first line now reads `Mercury` and the next reads `Venus, Earth`. Press `u` to restore the original list.
+
 ### Editing long documents
 
 Use Ctrl-Shift-P to filter the command palette by name. In Standard mode use Ctrl-Space for Klassic completion. In Vim mode press Ctrl-X then Ctrl-O.

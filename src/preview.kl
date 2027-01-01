@@ -120,38 +120,50 @@ export def finishPreview(job: PreviewJob): Preview? = {
 
 export def applyPreview(plan: Preview): Unit = {
   verifyPreview(plan)
-  val items = plan.items
-  val result: Array<String> = Array#empty()
+  // Assemble only touched rows before changing the buffer. Indices still
+  // refer to the original text, even when a replacement adds line breaks.
+  val edits: Array<(Int, String)> = Array#empty()
   val parts: Array<String> = Array#empty()
-  mutable i = 0
-  mutable cursor = here()
-  mutable n = 0
+  mutable source = -1
   mutable offset = 0
-  foreach(c in items) {
+  mutable cursor = here()
+  mutable expands = false
+  mutable n = 0
+  def finishRow(): Unit = {
+    parts.push(lines[source].drop(offset))
+    edits.push((source, parts.join("")))
+    parts.clear()
+    offset = 0
+  }
+  foreach(c in plan.items) {
     if(!c.enabled || c.before == c.after) continue
-    while(i < c.line) {
-      if(parts.isEmpty()) result.push(lines[i])
-      else {
-        parts.push(lines[i].drop(offset))
-        foreach(s in split(parts.join(""), "\n")) result.push(s)
-        parts.clear()
-      }
-      i += 1
-      offset = 0
+    if(n == 0) cursor = Pos { row = c.line; col = c.first }
+    if(source != c.line) {
+      if(source >= 0) finishRow()
+      source = c.line
     }
-    parts.push(substring(lines[i], offset, c.first))
+    parts.push(substring(lines[source], offset, c.first))
     parts.push(c.after)
-    if(n == 0) cursor = Pos { row = i; col = c.first }
+    if(contains(c.after, "\n")) expands = true
     offset = c.last
     n += 1
   }
   if(n == 0) { status = "No changes"; return () }
-  parts.push(lines[i].drop(offset))
-  foreach(s in split(parts.join(""), "\n")) result.push(s)
-  i += 1
-  while(i < lines.size()) { result.push(lines[i]); i += 1 }
-  checkpoint()
-  lines = result
+  finishRow()
+  if(expands) {
+    val result: Array<String> = Array#empty()
+    mutable copied = 0
+    foreach((i, changed) in edits) {
+      while(copied < i) { result.push(lines[copied]); copied += 1 }
+      foreach(s in split(changed, "\n")) result.push(s)
+      copied = i + 1
+    }
+    while(copied < lines.size()) { result.push(lines[copied]); copied += 1 }
+    checkpoint(result)
+  } else {
+    checkpoint()
+    foreach((i, changed) in edits) lines[i] = changed
+  }
   position(cursor)
   status = "#{n} replacements. Undo to revert."
 }

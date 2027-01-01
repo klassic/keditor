@@ -1,0 +1,77 @@
+// Windows x64 only. Run each workload in a fresh process, for example
+// bench_windows_memory.exe both 1200. Use the same compiler for both builds.
+import std.file.{temporaryDirectory}
+import std.time.{nowMillis}
+import std.dir.{deleteTree}
+import document
+import commands.{execute, pollPreview, previewing, panel}
+import keys.{feed}
+import recovery
+
+extern "kernel32.dll" def GetCurrentProcess(): Long
+extern "kernel32.dll" def K32GetProcessMemoryInfo(p: Long, mem: Long, size: Int): Int
+extern "kernel32.dll" def GetProcessHandleCount(p: Long, mem: Long): Int
+extern "msvcrt.dll" def calloc(n: Long, size: Long): Long
+extern "msvcrt.dll" def free(p: Long): Unit
+
+// PROCESS_MEMORY_COUNTERS_EX is 80 bytes on Win64. Store the handle count
+// in the separate word at offset 80.
+val mem = calloc(11L, 8L)
+assert(mem != 0L)
+def stats(n: Int): Unit = {
+  sleep(40)
+  assert(K32GetProcessMemoryInfo(GetCurrentProcess(), mem, 80) != 0)
+  assert(GetProcessHandleCount(GetCurrentProcess(), mem + 80L) != 0)
+  println("#{n},#{__peekWord(mem+16L)},#{__peekWord(mem+72L)},#{__peekWord(mem+80L)}")
+}
+
+if(args().size() != 2) __fail("Pass edit, preview, draft or both and a positive cycle count")
+val scenario = args()[0]
+val loops = args()[1].toInt()
+assert(loops > 0 && ["preview", "draft", "both", "edit"].contains(scenario))
+val search = scenario == "preview" || scenario == "both"
+val backup = scenario == "draft" || scenario == "both"
+val temp = temporaryDirectory("ke-cycle-")
+{
+  openBuffer("")
+  if(backup) startRecovery(temp)
+  val sentence = "旅の途中で小さな駅に降りた。時刻表を見ながら、次の電車を待った。"
+  lines = Array#new(12000, sentence)
+  lines.push("終点")
+  println("workload,elapsedMs,cycle,workingSet,privateBytes,handles")
+  val start = nowMillis()
+  foreach(i in range(0, loops)) {
+    val deadline = nowMillis() + 30000L
+    if(search) {
+      execute("preview 駅 => 港", true)
+      assert(previewing())
+      feed("escape")
+      assert(panel.isEmpty() && !previewing() && !dirty())
+      execute("preview 終点 => 出発", true)
+      while(previewing()) { assert(nowMillis() < deadline); if(!pollPreview()) sleep(1) }
+      assert(panel.size() == 1)
+      feed("enter")
+    } else {
+      checkpoint()
+      lines[12000] = "出発"
+    }
+    assert(dirty() && lines[12000] == "出発")
+    if(backup) {
+      protectDrafts()
+      assert(drafting())
+    }
+    feed("u")
+    assert(!dirty() && lines[12000] == "終点")
+    if(backup) {
+      protectDrafts()
+      while(drafting()) { assert(nowMillis() < deadline); sleep(1); pollDrafts() }
+      assert(Dir#list(Dir#listFull(temp)[0]).size() == 1)
+    }
+    if((i + 1) % 200 == 0 || i + 1 == loops) {
+      print("#{scenario},#{nowMillis()-start},")
+      stats(i + 1)
+    }
+  }
+  if(backup) finishRecovery()
+  assert(Dir#list(temp).isEmpty())
+} cleanup { free(mem); deleteTree(temp) }

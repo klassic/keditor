@@ -115,14 +115,16 @@ def restore(s: Revision): Unit = {
   position(s.cursor)
 }
 
-export def checkpoint(): Unit = {
+// A complete replacement owns its array and can become the editable copy
+// directly. Retain the original array for Undo in either case.
+export def checkpoint(replacement: Array<String>? = null): Unit = {
   touchBuffer()
   undoStack.push(snapshot())
   // Limit retained line references as well as the number of undo steps.
   val limit = clamp(1000000 / lines.size(), 8, 256)
   while(undoStack.size() > limit) { undoStack.removeAt(0) }
   redoStack.clear()
-  lines = lines.copy()
+  lines = replacement ?? lines.copy()
   serial += 1
   revision = serial
 }

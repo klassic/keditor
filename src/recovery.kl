@@ -203,7 +203,7 @@ def updateJournals(background: Boolean): Unit = {
     val item = owned[j]
     if(!regular(item.name)) __fail("Draft path has changed")
     val h = Header { source = b.path; time = nowIso(); row = s.cursor.row; col = s.cursor.col; crlf = s.crlf; eol = s.eol; bom = s.bom; cp932 = s.cp932 }
-    val header = encode(h) + "\n"
+    val header = encode(h)
     val updated = item.copy(tick = b.tick)
     if(large) {
       // One detached image per session. Revisit the latest tick on completion,
@@ -211,11 +211,21 @@ def updateJournals(background: Boolean): Unit = {
       val data = s.lines.copy()
       val target = item.name
       val publish = publishDraft
-      val work = task(() => { publish(target, header + data.join("\n")); true })
+      val work = task(() => {
+        // Prefix just the first row of the private snapshot. For an
+        // unusually long first row, avoid duplicating it before the join.
+        if(data.size() == 1) publish(target, header + "\n" + data[0])
+        else {
+          if(data[0].byteLength() <= 65536) data[0] = header + "\n" + data[0]
+          else data.insertAt(0, header)
+          publish(target, data.join("\n"))
+        }
+        true
+      })
       writing = Backup { journal = updated; work }
       nextBuffer = i + 1
     } else {
-      replaceFile(item.name, header + s.lines.join("\n"))
+      replaceFile(item.name, header + "\n" + s.lines.join("\n"))
       owned[j] = updated
     }
   }

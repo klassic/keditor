@@ -37,6 +37,12 @@ if(action == "large-writer") {
   openBuffer(root + "/資料.txt")
   sendKeys("iZ<Esc>")
   protectDrafts()
+  foreach(name in ["一行", "長い先頭", "空の先頭"]) {
+    openBuffer(root + "/" + name + ".txt")
+    checkpoint()
+    lines[lines.size() - 1] += "終"
+    protectDrafts()
+  }
   val deadline = Time#nowMillis() + 30000L
   while(drafting() && Time#nowMillis() < deadline) {
     sleep(10)
@@ -60,19 +66,26 @@ if(action == "large-check") {
   val body = (sentence + "\r\n").repeat(40000)
   write(tmp + "/大原稿.txt", body)
   write(tmp + "/資料.txt", body)
+  val longLine = sentence.repeat(14000)
+  val extra = %["一行": longLine, "長い先頭": longLine + "\r\n末尾", "空の先頭": "\n" + longLine]
+  foreach((name, value) in extra) write(tmp + "/" + name + ".txt", value)
   val crash = Process#run(program, [tmp, "large-writer"])
   if(crash.exitCode != 77) __fail(crash.stderr)
   assert(readAll(tmp + "/大原稿.txt") == body && readAll(tmp + "/資料.txt") == body)
   startRecovery(tmp + "/large")
   val choices = recoveryList()
-  assertEquals(choices.size(), 3)
-  foreach(i in range(0, 3)) {
+  assertEquals(choices.size(), 6)
+  foreach(i in range(0, 6)) {
     recoverDraft(i)
-    val expected = if(contains(choices[i], "大原稿")) "ABC" + body
+    mutable expected = if(contains(choices[i], "大原稿")) "ABC" + body
       else if(contains(choices[i], "資料")) "Z" + body else "夜の駅\n"
+    foreach((name, value) in extra) if(contains(choices[i], name + ".txt")) {
+      expected = value + "終"
+      assert(readAll(tmp + "/" + name + ".txt") == value)
+    }
     assert(path == "" && dirty() && fileText() == expected)
   }
-  foreach(i in [2, 1, 0]) recoverDraft(i, true)
+  foreach(i in [5, 4, 3, 2, 1, 0]) recoverDraft(i, true)
   protectDrafts()
   assert(drafting())
   finishRecovery()
@@ -101,7 +114,7 @@ val tmp = temporaryDirectory("ke recovery ")
 {
   val largeCheck = Process#run(program, [tmp, "large-check"])
   if(largeCheck.exitCode != 0) __fail(largeCheck.stderr)
-  println("Crash after continued typing, two large drafts, an unnamed draft and shutdown during backup passed")
+  println("Crash after continued typing, five large drafts, an unnamed draft and shutdown during backup passed")
   val file = tmp + "/原稿.txt"
   write(file, "\ufeff一\r\n二")
   openBuffer(file)

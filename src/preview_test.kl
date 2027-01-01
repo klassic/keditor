@@ -101,3 +101,30 @@ def preview_long_line_and_limits(): Unit = {
   assertFails(() => { previewEdits("a", "x", ""); () })
   assert(!dirty() && endsWith(lines[0], "🚃駅42"))
 }
+
+@test
+def sparse_replacement_handles_gaps_and_line_breaks_as_one_edit(): Unit = {
+  resetInput()
+  openBuffer("")
+  val original = ["前", "駅と駅", "途中", "駅", "そのまま", "駅", "後", ""]
+  lines = Array#fromList(original)
+  foreach(value in ["港", "港\n", "\n港\n"]) {
+    val plan = previewEdits("駅", value, "")
+    plan.items[2] = plan.items[2].copy(enabled = false)
+    applyPreview(plan)
+    val changed = split("前\n" + value + "と" + value + "\n途中\n駅\nそのまま\n" + value + "\n後\n", "\n")
+    assertEquals(lines.toList(), changed)
+    assert(row == 1 && col == 0)
+    undoChange(true)
+    assert(!dirty())
+    assertEquals(lines.toList(), original)
+    undoChange(false)
+    assertEquals(lines.toList(), changed)
+    undoChange(true)
+  }
+  val empty = previewEdits("駅", "港", "")
+  foreach(i in range(0, empty.items.size())) empty.items[i] = empty.items[i].copy(enabled = false)
+  applyPreview(empty)
+  assert(!dirty() && status == "No changes")
+  assertEquals(lines.toList(), original)
+}
