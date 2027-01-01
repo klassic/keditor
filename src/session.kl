@@ -1,10 +1,11 @@
 module session
 
 import std.math.{max, clamp}
-import screen.{render, renderPair, View, Frame}
+import screen.{render, renderPair, View, Frame, Segment}
 import document
 import recovery
 import catalog.{restoreCatalog}
+import recent.{loadHistory, saveHistory}
 import preview.{highlights}
 import std.result.{attempt}
 import edit
@@ -13,6 +14,7 @@ import keys
 
 export mutable preferVim: Boolean = false
 export mutable rememberDesktop: Boolean = true
+export val screenRows: Array<Segment> = Array#empty()
 
 export def editorFrame(width: Int, height: Int): Frame = {
   val overlay = panel.size() > 0
@@ -26,7 +28,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     else if(panelTitle == "Searching") "Enter  refresh    Esc  cancel"
     else if(panelTitle == "Buffers") "Enter  switch    q  close"
     else if(panelTitle == "Outline") "Enter  jump    q  close"
-    else if(exploring()) "Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
+    else if(exploring()) "Space  expand    Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
   val view = View {
     lines = if(overlay) panel else lines
     row = if(overlay) panelRow else row
@@ -41,6 +43,10 @@ export def editorFrame(width: Int, height: Int): Frame = {
     query = if(!overlay && highlight && !hideMatches) query else ""
     preview = if(overlay) null else highlights
     format = if(overlay) "" else formatLabel(bufferAt(active).state)
+    wrap = wrap && !overlay; whitespace = whitespace && !overlay; guides = guides && !overlay
+    mapping = screenRows; brackets
+    cursors = if(!overlay && inserting() && !carets.isEmpty()) carets else null
+    foldStart = if(!overlay && folded()) foldStart else -1; foldEnd
     numbering = !overlay && numbering
     relative = !overlay && relative
     tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase; menu
@@ -52,7 +58,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
     val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
       mode = "NORMAL", preview = null, path = b.path, format = formatLabel(b.state), dirty = bufferDirty(w.index), buffer = w.index + 1,
-      status = "", prompt = "", caret = 0, pending = "", menu = null)
+      status = "", prompt = "", caret = 0, pending = "", menu = null, mapping = null, cursors = null, foldStart = -1)
     renderPair(view, passive, width, height, vertical, activeFirst)
   }
   if(overlay) panelTop = frame.top else {
@@ -138,6 +144,10 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     case Err(reason) => "Ignoring plugin catalog. " + reason
   }
   if(files.size() == 0) files.push("")
+  if(rememberDesktop && !batch) attempt(() => loadHistory()) match {
+    case Ok(_) => ()
+    case Err(reason) => printlnError("Ignoring previous session. " + reason)
+  }
   foreach(file in files) {
     if(file != "" && Dir#isDirectory(file)) {
       if(bufferCount() == 0) openDocument("")
@@ -160,6 +170,6 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
       case Err(message) => status = "Recovery unavailable. Save a copy. " + message
     }
     interactive()
-    if(!running) finishRecovery()
+    if(!running) { finishRecovery(); saveHistory() }
   }
 }

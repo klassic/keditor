@@ -10,6 +10,8 @@ export mutable anchorRow: Int = 0
 export mutable anchorCol: Int = 0
 export mutable register: String = ""
 export mutable autoIndent: Boolean = true
+export mutable pairs: Boolean = false
+export val carets: Array<(Int, Int)> = Array#empty()
 export mutable expandTab: Boolean = true
 export mutable tabstop: Int = 4
 
@@ -100,6 +102,7 @@ mutable blockStart = 0
 mutable blockRow = 0
 
 export def startInsert(replace: Boolean = false, changed: Boolean = false): Unit = {
+  carets.clear()
   mode = if(replace) "REPLACE" else "INSERT"
   started = changed
   blockLast = -1
@@ -121,6 +124,7 @@ export def beginInsertEdit(): Unit = {
 }
 
 export def finishInsert(): Unit = {
+  carets.clear()
   if(started && row == blockRow && blockLast > row && col > blockStart) {
     touchBuffer()
     val added = substring(line(), blockStart, col)
@@ -205,7 +209,39 @@ export def pasteChunk(key: String): Unit = {
   if(blockLast < 0) started = false
 }
 
+export def beginCursors(first: Int, last: Int, column: Int): Unit = {
+  startInsert()
+  row = first
+  col = min(length(line()), column)
+  foreach(i in range(first + 1, last + 1)) carets.push((i, min(column, length(lines[i]))))
+  status = "#{last - first + 1} cursors    Esc to finish"
+}
+
 export def insertKey(key: String): Unit = {
+  if(carets.isEmpty()) return singleKey(key)
+  if(key == "escape" || key == "ctrl-c") return finishInsert()
+  if(key == "enter" || contains(key, "\n") || contains(key, "\r")) {
+    status = "Finish multiple cursors with Esc before inserting a line break"
+    return ()
+  }
+  if(["up", "down", "ctrl-w", "ctrl-u"].contains(key)) return ()
+  def apply(): Unit = {
+    if((key == "backspace" && col == 0) || (key == "delete" && col == length(line()))) return ()
+    singleKey(key)
+  }
+  apply()
+  val main = here()
+  foreach(i in range(0, carets.size())) {
+    val (r, c) = carets[i]
+    row = r
+    col = c
+    apply()
+    carets[i] = (row, col)
+  }
+  position(main, true)
+}
+
+def singleKey(key: String): Unit = {
   if(key == "escape" || key == "ctrl-c") return finishInsert()
   if(key == "insert") {
     mode = if(mode == "INSERT") "REPLACE" else "INSERT"
@@ -222,6 +258,16 @@ export def insertKey(key: String): Unit = {
       col = min(col, length(line()))
     }
     return ()
+  }
+  if(pairs && mode == "INSERT" && length(key) == 1) {
+    val at = indexOf("([{", key)
+    if(at >= 0) {
+      beginInsertEdit()
+      insertText(key + ")]}"[at])
+      col -= 1
+      return ()
+    }
+    if(contains(")]}", key) && col < length(line()) && line()[col] == key) { col += 1; return () }
   }
   if(key == "backspace" || key == "ctrl-w" || key == "ctrl-u") {
     if(col > 0) {

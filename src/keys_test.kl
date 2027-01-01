@@ -15,6 +15,21 @@ def fresh(text: String): Unit = {
 }
 
 @test
+def selected_row_commands_share_history_and_insert_simultaneously() = {
+  fresh("東京\nA\nB")
+  typeKeys(":1,3cursors 2\n駅")
+  assertEquals(lines.toList(), ["東駅京", "A駅", "B駅"])
+  typeKeys("!\u001bu")
+  assertEquals(lines.toList(), ["東京", "A", "B"])
+  typeKeys(":2,3moveup\n")
+  assertEquals(lines.toList(), ["A", "B", "東京"])
+  typeKeys(":1,2movedown\n:2,3duplicate\n")
+  assertEquals(lines.toList(), ["東京", "A", "B", "A", "B"])
+  typeKeys(":set pairs\nggi(x)\u001b:set nopairs\n")
+  assertEquals(line(), "(x)東京")
+}
+
+@test
 def splits_share_edits_but_not_positions() = {
   fresh("A\nB\nC")
   typeKeys(":vs\nGA!\u001b")

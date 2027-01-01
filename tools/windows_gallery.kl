@@ -5,7 +5,10 @@ import std.dir.{deleteTree}
 import std.file.{temporaryDirectory, write}
 import desktop.{Desktop, createDesktop, redraw}
 import desktop_grid.{CodeFont}
+import desktop_panels.{openTree}
+import desktop_preferences.{zoom, leading}
 import commands.{openDocument, execute}
+import document.{status}
 import session.{sendKeys}
 import keys.{feed}
 
@@ -98,5 +101,14 @@ val tmp = temporaryDirectory("gallery-", "build")
     foreach(k in ":missing") feed(k)
     feed("enter")
     capture(app, "error")
+    openDocument(note)
+    openTree(tmp)
+    status = ""
+    execute("set wrap")
+    capture(app, "tree")
+    execute("set theme=light")
+    zoom = 18
+    leading = 3
+    capture(app, "zoom")
   } cleanup close(app.win)
 } cleanup deleteTree(tmp)

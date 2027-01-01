@@ -171,10 +171,15 @@ def paragraph(lines: Array<String>, from: Pos, dir: Int, steps: Int): Pos = {
 
 // Search from a position for an unmatched closing bracket (or, in
 // reverse, an opening one). The start itself participates in the scan.
-def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int, count: Int): Pos? = {
+def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int, count: Int, limit: Int = -1): Pos? = {
   mutable r = start.row
   mutable depth = count
+  mutable room = limit
   while(0 <= r && r < lines.size()) {
+    if(limit >= 0) {
+      room -= lines[r].byteLength() + 1
+      if(room < 0) return null
+    }
     val cs = codePoints(lines[r])
     mutable i = if(r == start.row) start.col else if(dir > 0) 0 else cs.size() - 1
     while(0 <= i && i < cs.size()) {
@@ -190,7 +195,8 @@ def bracket(lines: Array<String>, start: Pos, dir: Int, wanted: Int, other: Int,
   null
 }
 
-def matching(lines: Array<String>, from: Pos): Pos? = {
+export def matching(lines: Array<String>, from: Pos, limit: Int = -1): Pos? = {
+  if(limit >= 0 && lines[from.row].byteLength() > limit) return null
   val cs = codePoints(lines[from.row])
   mutable i = from.col
   while(i < cs.size()) {
@@ -198,7 +204,7 @@ def matching(lines: Array<String>, from: Pos): Pos? = {
     if(n >= 0) {
       val dir = if(n % 2 == 0) 1 else -1
       val wanted = codePoint("()[]{}"[n + dir])
-      return bracket(lines, pos(from.row, i + dir), dir, wanted, cs[i], 1)
+      return bracket(lines, pos(from.row, i + dir), dir, wanted, cs[i], 1, limit)
     }
     i += 1
   }

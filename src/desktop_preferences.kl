@@ -1,6 +1,7 @@
 module desktop_preferences
 
-import commands.{theme}
+import commands.{theme, wrap, whitespace, guides}
+import edit.{pairs, autoIndent}
 import document.{status, readText}
 import recovery.{stateHome}
 import std.file.{replaceFile}
@@ -17,6 +18,11 @@ record Settings {
   light: Boolean
   width: Int
   height: Int
+  wrap: Boolean?
+  whitespace: Boolean?
+  guides: Boolean?
+  pairs: Boolean?
+  indent: Boolean?
 }
 
 export mutable standard: Boolean = false
@@ -39,6 +45,11 @@ export def loadSettings(vim: Boolean, remember: Boolean): Unit = {
     if(!vim) {
       standard = s.standard
       theme = if(s.light) "light" else "dark"
+      wrap = s.wrap ?? false
+      whitespace = s.whitespace ?? false
+      guides = s.guides ?? false
+      pairs = s.pairs ?? false
+      autoIndent = s.indent ?? true
     }
     zoom = clamp(s.size, 9, 28)
     leading = clamp(s.spacing, 0, 12)
@@ -55,7 +66,8 @@ export def rememberSettings(win: Widget): Unit = {
   if(settingsFile == "") return ()
   attempt(() => {
     val (w, h) = windowSize(win)
-    val s = Settings { standard; size = zoom; spacing = leading; uiFallback = fallback; light = theme == "light"; width = w; height = h }
+    val s = Settings { standard; size = zoom; spacing = leading; uiFallback = fallback; light = theme == "light"; width = w; height = h
+      wrap; whitespace; guides; pairs; indent = autoIndent }
     Dir#mkdirs(stateHome())
     replaceFile(settingsFile, encode(s))
   }) match {
@@ -65,7 +77,7 @@ export def rememberSettings(win: Widget): Unit = {
 }
 
 export def preferences(win: Widget): Unit = {
-  val box = dialog(win, "Editor settings", 430, 360).padding(16).spacing(8)
+  val box = dialog(win, "Editor settings", 450, 540).padding(16).spacing(8)
   label(box, "Fixed-pitch font size (pt)")
   val size = numberBox(box, 9, 28, zoom)
   label(box, "Extra space between lines (px)")
@@ -73,12 +85,22 @@ export def preferences(win: Widget): Unit = {
   val wide = checkbox(box, "Use system UI font for wide characters", fallback)
   val light = checkbox(box, "Light theme", theme == "light")
   val typing = checkbox(box, "Standard editing (F12 switches to Vim)", standard)
+  val wrapping = checkbox(box, "Wrap long lines", wrap)
+  val marks = checkbox(box, "Show spaces, tabs and line ends", whitespace)
+  val rails = checkbox(box, "Show indentation guides", guides)
+  val pairing = checkbox(box, "Automatically close brackets", pairs)
+  val indent = checkbox(box, "Keep indentation on new lines", autoIndent)
   button(box, "Apply", () => {
     zoom = value(size)
     leading = value(spacing)
     fallback = isChecked(wide)
     theme = if(isChecked(light)) "light" else "dark"
     standard = isChecked(typing)
+    wrap = isChecked(wrapping)
+    whitespace = isChecked(marks)
+    guides = isChecked(rails)
+    pairs = isChecked(pairing)
+    autoIndent = isChecked(indent)
     rememberSettings(win)
     close(box)
   })

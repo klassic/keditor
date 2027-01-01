@@ -1,7 +1,7 @@
 module document
 
 import motion.{Pos}
-import std.file.{fileInfo, replaceFile, readAll}
+import std.file.{fileInfo, replaceFile, readAll, rename}
 import std.math.{clamp, max, min}
 import std.bytes.{textOf, readBytes}
 
@@ -365,6 +365,25 @@ export def closeBuffer(force: Boolean): Unit = {
 
 export def validateSave(name: String, force: Boolean): Unit =
   checkDestination(name, name == path || findBuffer(name) == active, force)
+
+export def moveFile(target: String): Unit = {
+  if(path == "" || !existsOnDisk || target == "") __fail("Use :saveas for new files")
+  validateSave(path, false)
+  if(fileInfo(target, false) != null || findBuffer(target) >= 0) __fail("Destination already exists or is open")
+  rename(path, target)
+  path = target
+  touchBuffer()
+  status = "Moved to " + target
+}
+
+export def trashFile(force: Boolean): Unit = {
+  if(!force) __fail("Use :trash! to move this file to a .deleted backup")
+  if(dirty() || pinned(active)) __fail("Save changes and unpin the file first")
+  val backup = path + ".deleted-" + toString(Time#nowMillis())
+  moveFile(backup)
+  closeBuffer(false)
+  status = "Removed. Restore from " + backup
+}
 
 def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
   if(name == "") __fail("No file name. Use :w filename")

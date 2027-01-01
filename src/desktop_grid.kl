@@ -7,7 +7,7 @@ import screen.{Frame, seekDisplay}
 import desktop_preferences.{leading, fallback}
 
 export record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
-export val originX: Int = 8
+export mutable originX: Int = 8
 export val originY: Int = 42
 export mutable caretX: Int = 0
 export mutable caretY: Int = 0
@@ -30,7 +30,7 @@ def advance(size: Int, face: CodeFont?): Int = {
 export def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid = {
   val stepX = advance(font, face)
   val stepY = font * 2 + 1 + leading
-  Grid { width; height; font; stepX; stepY; cols = max(1, (width - 2 * originX) / stepX); rows = max(2, (height - originY) / stepY) }
+  Grid { width; height; font; stepX; stepY; cols = max(1, (width - originX - 8) / stepX); rows = max(2, (height - originY - 6) / stepY) }
 }
 
 // Map a mouse hit back to a code point. Either cell of a wide character,

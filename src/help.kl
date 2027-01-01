@@ -8,6 +8,10 @@ keditor                                                 QUICK HELP
       j/k  scroll    Ctrl-D/U  half page    gg/G  ends    q  close
 
 GETTING STARTED
+  gke Standard       Type immediately. F12 switches Standard / Vim
+  Ctrl-P             Standard command line. Omit the leading colon
+  Ctrl-Shift-P       Desktop command palette
+  Ctrl-I             Compose at the caret. Enter inserts, Ctrl-I cancels
   i                  Start typing at the cursor
   Esc                Return to Normal mode
   :w notes.txt       Write to a file. Press Enter to run a command
@@ -16,6 +20,22 @@ GETTING STARTED
   :q  :q!            Quit, or discard unsaved changes and quit
   u  Ctrl-R  .       Undo, redo, repeat the last change
   F1  :help          Show this guide
+
+EVERYDAY EDITING
+  :recent  :resume   Recent files and folders, restore previous tabs
+  :recover           Open a saved draft as an unnamed copy
+  :Ex folder         Space expands a directory, Enter opens it
+  :find mk           Fuzzy file search in the selected directory
+  :grep [.kl] word   Search saved files. Enter continues, Esc cancels
+  :results  :back    Return to results or to the original position
+  :goto 12:4         Jump to line 12, character 4
+  :preview a => b    Space toggles a change, Enter applies, Esc cancels
+  :set wrap list     Wrap lines and show whitespace. Prefix no to disable
+  :2,5cursors 1      Insert in four lines at once, Esc finishes
+  :2,5fold  :unfold  Collapse a range or expand it
+  :definition        Jump to a Klassic definition. :references lists uses
+  :pluginnew Name    Create a Klassic project, then :pluginbuild Name
+  :manage            Manage explicitly installed plugins
 
 MOVING
   h j k l            Left, down, up, right. Arrow keys also work

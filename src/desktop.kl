@@ -7,8 +7,9 @@ import std.path.{basename, dirname}
 import std.unicode.{cutToWidth}
 import std.result.{attempt}
 import desktop_grid
+import desktop_panels
 import composer
-import session.{editorFrame}
+import session.{editorFrame, screenRows}
 import screen.{gutterWidth, Pane, fitsPair, panePair}
 import motion.{Pos}
 import document
@@ -19,7 +20,7 @@ import desktop_search.{findDialog}
 import plugins.{toolCommands, pluginCommands, pluginHas}
 import commands
 import keys.{feed, resetInput, failed, prompt}
-import desktop_input.{inputString, decide}
+import desktop_input.{inputString, decide, paletteChoice}
 import edit.{startInsert, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
 export record Desktop { win: Widget; paper: Widget; area: EditorArea; face: CodeFont?; actions: Array<(String, Widget)> }
@@ -29,6 +30,7 @@ mutable tabsFrom = 0
 mutable tabCount = 0
 mutable tabWidth = 178
 mutable dragging = false
+mutable dragEvent: MouseEvent? = null
 mutable movingTab = false
 mutable title = ""
 mutable currentTheme = ""
@@ -99,11 +101,13 @@ export def redraw(app: Desktop): Unit = {
   foreach((name, item) in app.actions) setEnabled(item, available.contains(name) || pluginHas(name))
   val (width, height) = canvasSize(app.paper)
   if(width < 10 || height < 10) return ()
+  preparePanels(width)
   grid = gridSize(width, height, zoom, app.face)
   clear(app.paper, surface(light))
   tabs(app.paper, light)
   if(isVisible(app.area.field)) status = "IME   Enter to insert confirmed text    Ctrl+I to cancel"
   paintFrame(app.paper, grid, editorFrame(grid.cols, grid.rows), light, app.face)
+  paintPanels(app.paper, grid, light)
   moveComposer(app.area)
 }
 
@@ -119,10 +123,10 @@ def interact(app: Desktop, work: () => Unit): Unit = {
 }
 
 def command(app: Desktop, cmd: String): Unit = interact(app, () => {
-  val range = visual() && (pluginHas(cmd) || filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment"))
+  val range = visual() && (["duplicate", "moveup", "movedown", "cursors", "fold", "sort", ">", "<"].contains(cmd) || pluginHas(cmd) || filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment"))
   if(!range) resetDesktop()
   execute(if(range) "'<,'>" + cmd else cmd)
-  if(range && !pluginSelected) resetInput()
+  if(range && !pluginSelected && cmd != "cursors") resetInput()
 })
 
 def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
@@ -246,6 +250,11 @@ def findText(app: Desktop): Unit = interact(app, () => {
 def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   val key = keyName(event)
   if(key == "f12") return toggleMode(app)
+  if(key == "ctrl-space" && inserting() && prompt == "" && panel.isEmpty()) {
+    feed("ctrl-x")
+    feed("ctrl-o")
+    return redraw(app)
+  }
   if(standard && prompt == "" && panel.isEmpty()) {
     if(key == "ctrl-a") return selectAll(app)
     if(key == "ctrl-x" || key == "ctrl-c") return copyText(app, key == "ctrl-x")
@@ -256,6 +265,17 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
     if(key == "ctrl-f" || key == "ctrl-h") return findText(app)
     if(key == "ctrl-p") return interact(app, () => { if(!visual()) resetDesktop(); feed(":") })
     if(key == "escape") return interact(app, () => resetDesktop())
+    if(event.shift && ["left", "right", "up", "down", "home", "end"].contains(key)) {
+      if(!visual()) {
+        resetDesktop()
+        if(key == "left" && col > 0) { col -= 1; visualMode("VISUAL"); return redraw(app) }
+        if(key == "right" && col < length(line())) { visualMode("VISUAL"); return redraw(app) }
+        position(here())
+        visualMode("VISUAL")
+      }
+      feed(key)
+      return redraw(app)
+    }
     if(visual()) {
       if(key == "delete" || key == "backspace") return interact(app, () => operate("d", selection()))
       if(length(key) == 1 || key == "enter" || key == "tab" || length(event.text) > 1) operate("c", selection())
@@ -270,6 +290,25 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   if(length(event.text) > 1 && !event.ctrl) feed("paste:" + event.text)
   else if(key != "") feed(key)
   redraw(app)
+}
+
+def palette(app: Desktop): Unit = {
+  val basic = ["New buffer", "Open file", "Save", "Save as", "Copy", "Cut", "Paste", "Select all", "Undo", "Redo", "Find and replace", "Find file", "Search folder", "Settings", "Switch Standard / Vim"]
+  val more = ["duplicate", "moveup", "movedown", "sort", "recent", "resume", "pin", "reopen", "results", "back", "vs", "sp", "only", "wincmd", "buffers", "diskdiff", "recover", "plugins", "manage", "help"]
+  val choice = paletteChoice(app.win, basic + more + filetypeCommands() + pluginCommands())
+  if(choice == "New buffer") command(app, "enew")
+  else if(choice == "Open file") loadFiles(app, openFiles(app.win))
+  else if(choice == "Save" || choice == "Save as") saveCurrent(app, choice == "Save as")
+  else if(choice == "Cut" || choice == "Copy") copyText(app, choice == "Cut")
+  else if(choice == "Paste") pasteText(app)
+  else if(choice == "Select all") selectAll(app)
+  else if(choice == "Undo" || choice == "Redo") command(app, toLowerCase(choice))
+  else if(choice == "Find and replace") findText(app)
+  else if(choice == "Search folder" || choice == "Find file") folderQuery(app, choice == "Find file")
+  else if(choice == "Settings") interact(app, () => preferences(app.win))
+  else if(choice == "Switch Standard / Vim") toggleMode(app)
+  else if(choice != "") command(app, choice)
+  if(isOpen(app.win)) focus(app.paper)
 }
 
 def folderQuery(app: Desktop, names: Boolean): Unit = {
@@ -293,7 +332,16 @@ def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
 }
 
 def pointAt(app: Desktop, event: MouseEvent): Unit = {
-  if(event.action == "release") { dragging = false; movingTab = false; return () }
+  if(event.action == "release") { dragging = false; movingTab = false; dragEvent = null }
+  if(event.action == "drag" && dragging) dragEvent = event
+  if(event.action != "drag" || !movingTab) {
+    val consumed = attempt(() => handlePanel(grid, event)) match {
+      case Ok(value) => value
+      case Err(message) => { status = message; true }
+    }
+    if(consumed) return redraw(app)
+  }
+  if(event.action == "release") return ()
   if(event.action == "drag" && movingTab) {
     moveTab(tabsFrom + clamp(event.x / tabWidth, 0, tabCount - 1))
     return redraw(app)
@@ -331,11 +379,16 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
     return redraw(app)
   }
   if(press && cy >= grid.rows - 1) return ()
+  val previous = activeFirst
   val pane = hitPane(cx, cy, press)
+  if(previous != activeFirst) redraw(app)
   if(press && cy >= pane.y + pane.height - 1) return redraw(app)
   val gutter = gutterWidth(lines.size(), pane.width, numbering || relative)
-  val target = clamp(top + cy - pane.y, 0, lines.size() - 1)
-  val dest = Pos { row = target; col = columnAt(lines[target], left + cx - pane.x - gutter, tabstop) }
+  val physical = cy - pane.y
+  val part = if(physical >= 0 && physical < screenRows.size()) screenRows[physical] else null
+  val target = if(part == null) clamp(top + physical, 0, lines.size() - 1) else part.row
+  val offset = if(part == null) left else part.left
+  val dest = Pos { row = target; col = columnAt(lines[target], offset + max(0, cx - pane.x - gutter), tabstop) }
   if(press) {
     val keepInsert = inserting()
     resetInput()
@@ -375,8 +428,17 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   menuItem(file, "New buffer", () => command(app, "enew"), "Ctrl+Shift+N").icon("new")
   menuItem(file, "Open…", () => loadFiles(app, openFiles(win)), "Ctrl+Shift+O").icon("open")
   menuItem(file, "Open folder browser", () => command(app, "Ex")).icon("folder")
+  menuItem(file, "Recent files and folders", () => command(app, "recent"))
+  menuItem(file, "Restore last session", () => command(app, "resume"))
+  menuItem(file, "Move or rename…", () => {
+    val target = inputString(win, "New file path")
+    if(target != "") command(app, "movefile " + target)
+  })
+  menuItem(file, "Remove file…", () => {
+    if(confirmDanger(win, "Move this file to a .deleted backup?", path, "Move")) command(app, "trash!")
+  })
   menuItem(file, "Choose folder…", () => openFolder(win) match {
-    case Some(folder) => command(app, "Ex " + folder)
+    case Some(folder) => interact(app, () => openTree(filePath(folder)))
     case None => ()
   })
   menuItem(file, "Find file…", () => folderQuery(app, true))
@@ -418,9 +480,17 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
     if(value != "") feed("paste:" + value)
   }), "Ctrl+Shift+I")
   menuItem(editing, "Select all", () => selectAll(app))
+  menuItem(editing, "Command palette…", () => palette(app), "Ctrl+Shift+P")
+  menuItem(editing, "Duplicate lines", () => command(app, "duplicate"))
+  menuItem(editing, "Move lines up", () => command(app, "moveup"))
+  menuItem(editing, "Move lines down", () => command(app, "movedown"))
+  menuItem(editing, "One cursor per selected line", () => command(app, "cursors"))
+  menuItem(view, "Fold selected lines", () => command(app, "fold"))
+  menuItem(view, "Unfold", () => command(app, "unfold"))
   menuItem(editing, "Find and replace…", () => findText(app), "Ctrl+Shift+F").icon("search")
   menuItem(view, "Switch Standard / Vim", () => toggleMode(app), "F12")
   menuItem(view, "Settings…", () => interact(app, () => { resetDesktop(); preferences(win) }))
+  menuItem(view, "File tree", () => interact(app, () => toggleTree()))
   menuItem(view, "Buffers", () => command(app, "ls"))
   menuItem(view, "Split right", () => command(app, "vs"))
   menuItem(view, "Split below", () => command(app, "sp"))
@@ -458,8 +528,8 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   button(bar, "", () => loadFiles(app, openFiles(win))).icon("open").tooltip("Open files")
   button(bar, "", () => saveCurrent(app, false)).icon("save").tooltip("Save   Ctrl+S")
   separator(bar)
-  button(bar, "", () => command(app, "undo")).icon("undo").tooltip("Undo   u")
-  button(bar, "", () => command(app, "redo")).icon("redo").tooltip("Redo   Ctrl+R")
+  button(bar, "", () => command(app, "undo")).icon("undo").tooltip("Undo   Ctrl+Z")
+  button(bar, "", () => command(app, "redo")).icon("redo").tooltip("Redo   Ctrl+Shift+Z")
   button(bar, "", () => findText(app)).icon("search").tooltip("Find and replace   Ctrl+Shift+F")
   separator(bar)
   app.actions.push(("Check", button(bar, "Check", () => command(app, "Check")).icon("check")))
@@ -468,6 +538,7 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   separator(bar)
   button(bar, "Split", () => command(app, if(other == null) "vs" else "only")).tooltip("Toggle split view")
   button(bar, "Mode  F12", () => toggleMode(app)).tooltip("Switch Standard / Vim")
+  button(bar, "Commands", () => palette(app)).tooltip("Command palette   Ctrl+Shift+P")
   button(bar, "Help", () => command(app, "help")).tooltip("F1")
   foreach(cmd in toolCommands()) app.actions.push((cmd, button(bar, cmd, () => command(app, cmd))))
   val context = contextMenu(paper)
@@ -477,6 +548,8 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   menuItem(context, "Select all", () => selectAll(app))
   menuItem(context, "Undo", () => command(app, "undo"))
   menuItem(context, "Save", () => saveCurrent(app, false))
+  menuItem(context, "Find and replace…", () => findText(app))
+  menuItem(context, "Command palette…", () => palette(app))
   app.actions.push(("definition", menuItem(context, "Go to definition", () => command(app, "definition"))))
   app.actions.push(("references", menuItem(context, "Find references", () => command(app, "references"))))
   shortcut(win, "Tab", () => { feed("tab"); redraw(app) })
@@ -496,6 +569,18 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   onClose(win, () => requestClose(app))
   every(win, 750, () => protectDrafts())
   every(win, 100, () => { if(pollScan()) redraw(app) })
+  every(win, 75, () => {
+    val e = dragEvent
+    if(e != null && dragging) {
+      val pane = hitPane(0, 0, false)
+      val y = (e.y - originY) / grid.stepY - pane.y
+      val d = if(y < 0 || e.y < originY) -1 else if(y >= pane.height - 1) 1 else 0
+      if(d != 0) {
+        top = clamp(top + d, 0, max(0, lines.size() - pane.height + 1))
+        pointAt(app, e)
+      }
+    }
+  })
   if(standard && startsWith(status, "F1  Help")) status = "Type to edit    Ctrl+A Select all    Ctrl+C Copy    Ctrl+V Paste    Ctrl+Z Undo    Ctrl+S Save"
   show(win)
   val (width, height) = windowSize(win)

@@ -14,6 +14,33 @@ def sample(): View = View {
 }
 
 @test
+def multiline_tokens_continue_after_vertical_scroll() = {
+  val v = sample().copy(lines = Array#fromList(["/*", "val a", "*/", "val b = \"\"\"", "def abc", "\"\"\""]),
+    row = 1, col = 0, top = 1)
+  val frame = render(v, 56, 9)
+  assert(frame.text.contains("\u001b[38;5;245mval a"))
+  assert(frame.text.contains("\u001b[38;5;150mdef abc"))
+}
+
+@test
+def wrapped_rows_preserve_clusters_and_cursor_mapping() = {
+  val mapping: Array<Segment> = Array#empty()
+  val line = "12345678901234駅e\u0301\t🙂"
+  val v = sample().copy(lines = Array#fromList([line, "末尾"]), row = 0, col = 15,
+    wrap = true, mapping = mapping, whitespace = true)
+  val frame = render(v, 20, 7)
+  assert(mapping.size() >= 3)
+  assertEquals(mapping[0].width, 14)
+  assertEquals(mapping[1].left, 14)
+  assertEquals(mapping[1].row, 0)
+  assertEquals(mapping[2].row, 1)
+  assert(frame.text.contains("駅e\u0301") && frame.text.contains("→") && frame.text.contains("¶"))
+  assertEquals(seekDisplay(line, mapping[1].left + 2, 4, true).col, 15)
+  assertEquals(seekDisplay(line, mapping[1].left + 3, 4, true).col, 17)
+  assert(frame.text.endsWith("\u001b[2;8H\u001b[6 q\u001b[?25h"))
+}
+
+@test
 def menuFollowsWordAndStaysInPane(): Unit = {
   val choices = Array#fromList([
     Candidate { word = "時間表"; kind = "field" },

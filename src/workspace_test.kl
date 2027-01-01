@@ -1,9 +1,40 @@
 import commands
 import document
 import keys
-import std.file.{temporaryDirectory, write}
+import std.file.{temporaryDirectory, write, readAll}
 import std.dir.{deleteTree}
 import std.test.{assertEquals, assertFails}
+
+@test
+def file_operations_keep_edits_and_never_replace_an_existing_target() = {
+  val root = temporaryDirectory("operations")
+  {
+    resetInput()
+    singleWindow()
+    val file = root + "/報告.txt"
+    val target = root + "/日報.txt"
+    execute("newfile " + file)
+    assertEquals(readAll(file), "")
+    feed("i")
+    feed("駅")
+    feed("escape")
+    assertFails(() => execute("trash!"))
+    write(root + "/other", "safe")
+    assertFails(() => execute("movefile " + root + "/other"))
+    assertEquals(readAll(root + "/other"), "safe")
+    execute("rename " + target)
+    assert(!Dir#isFile(file) && dirty())
+    assertEquals(fileText(), "駅")
+    execute("w")
+    assertEquals(readAll(target), "駅")
+    assertFails(() => execute("trash"))
+    execute("trash!")
+    assert(!Dir#isFile(target))
+    execute("reopen")
+    assertEquals(fileText(), "駅")
+    execute("bd")
+  } cleanup deleteTree(root)
+}
 
 @test
 def folder_search_returns_to_the_row_and_origin() = {

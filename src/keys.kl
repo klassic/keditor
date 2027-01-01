@@ -153,7 +153,13 @@ def panelKey(key: String): Unit = {
   }
   if(resultsOpen() && key == "enter") return chooseResult()
   if(panelTitle == "Replace" && [" ", "enter", "escape", "ctrl-c", "q"].contains(key)) return previewKey(key)
-  if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
+  if(exploring() && (key == "enter" || key == "-" || key == "." || key == " ")) return chooseFile(key)
+  if(panelTitle == "Recent" && key == "enter") {
+    val name = panel[panelRow]
+    if(Dir#isDirectory(name)) return explore(name)
+    if(!Dir#isFile(name)) __fail("File no longer exists: " + name)
+    openDocument(name)
+  }
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
     if(key == "enter" && panelTitle == "Outline") chooseOutline()
@@ -408,6 +414,7 @@ def accept(shown: Completion, key: String, keepKey: Boolean): Unit = {
 }
 
 def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
+  if(!carets.isEmpty()) return insertKey(key)
   if(startsWith(key, "complete:")) {
     val edit = key.drop(9)
     val sep = indexOf(edit, ":")

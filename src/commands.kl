@@ -16,12 +16,26 @@ import explorer
 import workspace
 import language
 import catalog
+import recent
 import std.path.{dirname}
 
 export mutable running: Boolean = true
 export mutable numbering: Boolean = true
 export mutable relative: Boolean = false
 export mutable syntax: Boolean = true
+export mutable wrap: Boolean = false
+export mutable whitespace: Boolean = false
+export mutable guides: Boolean = false
+export mutable brackets: Boolean = true
+export mutable foldStart: Int = -1
+export mutable foldEnd: Int = -1
+mutable foldUid = -1
+mutable foldTick = -1
+
+export def folded(): Boolean = {
+  val doc = bufferAt(active)
+  foldUid == doc.uid && foldTick == doc.tick && foldStart >= 0
+}
 export mutable ignoreCase: Boolean = false
 export mutable autocomplete: Boolean = true
 export mutable highlight: Boolean = true
@@ -35,7 +49,7 @@ export mutable panelRow: Int = 0
 export mutable panelTop: Int = 0
 export mutable panelTitle: String = ""
 export mutable readOnly: Boolean = false
-mutable directory = ""
+export mutable directory: String = ""
 mutable paths: Array<String> = Array#empty()
 mutable showHidden = false
 val outlineRows: Array<Int> = Array#empty()
@@ -191,10 +205,32 @@ export def explore(folder: String): Unit = {
   val page = browse(if(folder == "") "." else folder, showHidden)
   paths = page.paths
   directory = page.directory
+  rememberFile(directory, true)
   showPanel("Files  " + directory, page.labels)
 }
 
+export def toggleBranch(labels: Array<String>, files: Array<String>, selected: Int): Unit = {
+  val parent = files[selected]
+  if(selected == 0 || !Dir#isDirectory(parent)) return ()
+  val index = selected + 1
+  val prefix = parent.withoutSuffix("/") + "/"
+  if(index < files.size() && startsWith(files[index], prefix)) {
+    while(index < files.size() && startsWith(files[index], prefix)) {
+      files.removeAt(index)
+      labels.removeAt(index)
+    }
+  } else {
+    val children = browse(parent, showHidden)
+    val pad = indentation(labels[selected]) + "  "
+    foreach(i in range(1, children.paths.size())) {
+      files.insertAt(selected + i, children.paths[i])
+      labels.insertAt(selected + i, pad + children.labels[i])
+    }
+  }
+}
+
 export def chooseFile(key: String): Unit = {
+  if(key == " ") return toggleBranch(panel, paths, panelRow)
   if(key == ".") {
     showHidden = !showHidden
     explore(directory)
@@ -252,6 +288,11 @@ export def setOptions(text: String): Unit = {
     else if(name == "ic" || name == "ignorecase") ignoreCase = on
     else if(name == "ac" || name == "autocomplete") autocomplete = on
     else if(name == "syntax") syntax = on
+    else if(name == "wrap") wrap = on
+    else if(name == "list") whitespace = on
+    else if(name == "guides") guides = on
+    else if(name == "matchpairs") brackets = on
+    else if(name == "pairs") pairs = on
     else if(name == "hls" || name == "hlsearch") highlight = on
     else if(name == "ro" || name == "readonly") readOnly = on
     else if(name == "bomb" || name == "bom") {
@@ -326,6 +367,7 @@ export def hooks(event: String, name: String): Unit = {
 export def openDocument(name: String, reload: Boolean = false): Unit = {
   val fresh = findBuffer(name) < 0 || reload
   openBuffer(name, reload)
+  rememberFile(name)
   if(fresh) hooks("open", path)
 }
 
@@ -341,6 +383,7 @@ export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
     })
   }
   hooks("post-write", name)
+  rememberFile(name)
 }
 
 def saveAll(force: Boolean): Unit = {
@@ -514,6 +557,41 @@ export def execute(text: String): Unit = {
     if(arg == "") __fail("A partial write needs a new file name")
     return writeRange(name, r.first, r.last, force)
   }
+  if(op == "cursors") {
+    val target = if(arg == "") (if(visual()) min(anchorCol, col) else col) else arg.toIntOr(0) - 1
+    if(target < 0) __fail("Use :2,5cursors 1")
+    return beginCursors(r.first, r.last, target)
+  }
+  if(op == "fold") {
+    if(r.first == r.last) __fail("Select lines or use :2,5fold")
+    foldStart = r.first
+    foldEnd = r.last
+    foldUid = bufferAt(active).uid
+    foldTick = bufferAt(active).tick
+    row = r.first
+    col = 0
+    status = "Folded. Use :unfold or move into the range to read it"
+    return ()
+  }
+  if(op == "unfold") { foldStart = -1; return () }
+  if(op == "duplicate" || op == "moveup" || op == "movedown") {
+    if(op == "moveup" && r.first == 0 || op == "movedown" && r.last + 1 == lines.size()) return ()
+    checkpoint()
+    if(op == "duplicate") {
+      foreach(i in range(r.first, r.last + 1)) lines.insertAt(r.last + 1 + i - r.first, lines[i])
+      row += r.last - r.first + 1
+    } else if(op == "moveup") {
+      val previous = lines.removeAt(r.first - 1)
+      lines.insertAt(r.last, previous)
+      row -= 1
+    } else {
+      val next = lines.removeAt(r.last + 1)
+      lines.insertAt(r.first, next)
+      row += 1
+    }
+    position(here())
+    return ()
+  }
   if(r.explicit && !["d", "delete", "y", "yank", ">", "<", "sort", "Comment"].contains(op) && !pluginHas(action(op))) __fail("Command does not accept a range")
   if(op == "w" || op == "write" || op == "saveas" || op == "wq" || op == "x") {
     if(op != "x" || dirty() || arg != "" || path == "") saveDocument(name, force, op == "saveas" || op == "wq")
@@ -548,6 +626,26 @@ export def execute(text: String): Unit = {
   else if(op == "only" || op == "on") singleWindow()
   else if(op == "wincmd") focusOther()
   else if(op == "Ex" || op == "Explore") explore(if(arg == "") dirname(path) else name)
+  else if(op == "recent") {
+    val entries = recentFiles()
+    if(entries.isEmpty()) __fail("No recent files")
+    showPanel("Recent", entries)
+  }
+  else if(op == "resume") {
+    restoreFiles((item) => openDocument(item))
+    directory = lastRoot()
+  }
+  else if(op == "newfile") {
+    if(readOnly || arg == "" || findBuffer(name) >= 0 || Dir#isFile(name)) __fail("Choose an unused file name in writable mode")
+    openBuffer("")
+    eol = false
+    saveDocument(name, false, true)
+  }
+  else if(op == "movefile" || op == "rename" || op == "trash") {
+    if(readOnly) __fail("Read-only mode")
+    if(op == "trash") trashFile(force)
+    else { moveFile(filePath(arg)); rememberFile(path) }
+  }
   else if(op == "r" || op == "read") readBelow(name)
   else if(op == "d" || op == "delete" || op == "y" || op == "yank" || op == ">" || op == "<") operate(op[0], rowSpan(r.first, r.last))
   else if(op == "sort") sortLines(r, force)

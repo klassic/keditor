@@ -4,7 +4,8 @@ import std.file.{write, readAll, temporaryDirectory}
 import std.gui.{isEnabled, click, isVisible, insertText, canvasSize}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
-import desktop.{createDesktop, labelFor}
+import desktop.{createDesktop, labelFor, redraw}
+import desktop_panels.{openTree, toggleTree}
 import std.gui.{windowSize}
 import desktop_grid.{columnAt, originX, originY}
 import document
@@ -100,6 +101,16 @@ val otherFile = folder + "/words.kl"
     step(false)
     assertEquals(labelFor(1), "西/main.kl")
     assertEquals(active, 1)
+    openTree(folder)
+    redraw(app)
+    val edge = originX
+    assert(edge > 150)
+    dragAt(app.paper, edge - 9, originY + 60, edge + 24, originY + 60)
+    step(false)
+    assert(originX > edge)
+    toggleTree()
+    redraw(app)
+    assertEquals(originX, 8)
   } cleanup if(isOpen(app.win)) close(app.win)
 } cleanup deleteTree(folder)
 println("GUI input, formatting, saving, outline, completion, IME dialog, drag and tabs passed")

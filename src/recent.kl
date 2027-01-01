@@ -1,0 +1,88 @@
+module recent
+
+import document
+import std.json.{decode, encode}
+import std.file.{fileInfo, replaceFile}
+import std.result.{attempt}
+import motion.{Pos}
+import recovery.{stateHome}
+
+record Entry { file: String; row: Int; col: Int; top: Int; left: Int; pinned: Boolean }
+record Session { files: Array<Entry>; recent: Array<String>; root: String; focus: String }
+mutable history: Array<String> = Array#empty()
+mutable previous: Session? = null
+mutable location = ""
+mutable file = ""
+
+def absolute(name: String): String = {
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val raw = if(windows) replaceAll(name, "\\", "/") else name
+  if(startsWith(raw, "/") || windows && length(raw) > 2 && raw[1] == ":") raw
+  else (if(windows) replaceAll(Dir#current(), "\\", "/") else Dir#current()) + "/" + raw
+}
+
+export def loadHistory(): Unit = {
+  val root = stateHome()
+  if(root == "") return ()
+  val name = root + "/session.json"
+  val info = fileInfo(name, false)
+  if(info != null) {
+    if(!info.isFile || info.isLink) return ()
+    val session: Session = decode(readText(name))
+    previous = session
+    history = session.recent.copy()
+    location = session.root
+  }
+  file = name
+}
+
+export def rememberFile(name: String, folder: Boolean = false): Unit = {
+  if(name == "") return ()
+  val value = absolute(name)
+  if(folder) location = value
+  foreach(i in range(0, history.size())) if(history[i] == value) {
+    history.removeAt(i)
+    break
+  }
+  history.insertAt(0, value)
+  if(history.size() > 50) { history.pop(); () }
+}
+
+export def recentFiles(): Array<String> = history.copy()
+export def lastRoot(): String = location
+
+export def saveHistory(): Unit = {
+  if(file == "") return ()
+  attempt(() => {
+    val files: Array<Entry> = Array#empty()
+    foreach(i in range(0, bufferCount())) {
+      val b = bufferAt(i)
+      if(b.path == "" || !Dir#isFile(b.path)) continue
+      val point = b.state.cursor
+      files.push(Entry { file = absolute(b.path); row = point.row; col = point.col; top = b.top; left = b.left; pinned = pinned(i) })
+    }
+    Dir#mkdirs(stateHome())
+    val data = Session { files; recent = history; root = location; focus = if(path == "") "" else absolute(path) }
+    replaceFile(file, encode(data))
+  }) match {
+    case Ok(_) => ()
+    case Err(reason) => printlnError("Cannot save session. " + reason)
+  }
+}
+
+export def restoreFiles(open: (String) => Unit): Unit = {
+  val session = previous ?? __fail("No previous session")
+  mutable count = 0
+  foreach(item in session.files) {
+    if(findBuffer(item.file) >= 0 || !Dir#isFile(item.file)) continue
+    open(item.file)
+    position(Pos { row = item.row; col = item.col })
+    top = item.top
+    left = item.left
+    if(item.pinned) pinTab()
+    count += 1
+  }
+  val index = findBuffer(session.focus)
+  if(index >= 0) switchBuffer(index)
+  status = "Restored #{count} files. Use :recover for drafts"
+}

@@ -1,6 +1,40 @@
 module desktop_input
 
 import std.gui.{Widget, prompt, dialog, showDialog, close, button, row, label, textArea, setReadOnly, shortcut}
+import std.gui.{listBox, textField, setItems, focus, onEnter, onEdit, selected, select, setEnabled}
+import std.math.{clamp}
+
+export def paletteChoice(owner: Widget, options: List<String>): String = {
+  val box = dialog(owner, "Command palette", 500, 460).padding(12).spacing(8)
+  val input = textField(box)
+  val list = listBox(box, options).grow()
+  val actions = row(box)
+  mutable shown = options
+  mutable answer = ""
+  def runSelected(): Unit = {
+    val n = selected(list)
+    if(n >= 0 && n < shown.size()) { answer = shown[n]; close(box) }
+  }
+  val apply = button(actions, "Run", () => runSelected())
+  button(actions, "Cancel", () => close(box))
+  def moveBy(amount: Int): Unit = {
+    if(!shown.isEmpty()) select(list, clamp(selected(list) + amount, 0, shown.size() - 1))
+  }
+  onEdit(input, (value) => {
+    shown = options.filter((name) => contains(toLowerCase(name), toLowerCase(value)))
+    setItems(list, shown)
+    setEnabled(apply, !shown.isEmpty())
+    moveBy(-shown.size())
+  })
+  onEnter(input, () => runSelected())
+  shortcut(box, "Down", () => moveBy(1))
+  shortcut(box, "Up", () => moveBy(-1))
+  shortcut(box, "Escape", () => close(box))
+  select(list, 0)
+  focus(input)
+  showDialog(box)
+  answer
+}
 
 export def decide(owner: Widget, title: String, message: String, choices: List<String>, detail: String = ""): String = {
   val box = dialog(owner, title, 580, if(detail == "") 170 else 440).padding(16).spacing(12)
