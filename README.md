@@ -39,6 +39,12 @@ In the development build, start typing as soon as `gke` opens. Use Ctrl-A to sel
 
 View → Settings controls font size, line spacing, the wide character font and theme. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
 
+### Preview replacements
+
+Press Ctrl-H in Standard mode or choose Edit → Find and replace. Enter a search and replacement, then uncheck any changes you want to skip. Use F3 and Shift-F3 to navigate. Cancel leaves the document untouched. Apply checked commits one undoable edit.
+
+In Vim or the terminal use `:preview [iw] Tokyo => 東京`. The optional flags are `i` for case-insensitive, `w` for whole words, and `r` for regular expressions with captures such as `\1`. Run the command from Visual mode to limit it to the selection. Move with j/k, toggle with Space, then press Enter to apply or Esc to cancel.
+
 ### Saving and recovery
 
 After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline. Convert other encodings to UTF-8 before opening.
@@ -142,6 +148,8 @@ For example, on a new line above line 16 of `examples/timetable.kl`, type `print
 The editor starts the compiler only when you request type-aware completion. It sends the current buffer over standard input and waits up to three seconds. It skips suggestions that would require adding an import on another line.
 
 ## Configuration and plugins
+
+Try the development build's [NumberLines tutorial and SDK reference](plugins/WORKSHOP.md). Run `:pluginnew NumberLines`, then `:pluginbuild NumberLines` and `:pluginsample NumberLines`. Select two lines and run `:NumberLines`.
 
 Load a configuration file such as [examples/ke.conf](examples/ke.conf) with `--config FILE`, set `KE_CONFIG`, or run `:source FILE` inside the editor. Relative paths start from the directory where you launched keditor. For a configuration you use from several directories, use absolute paths or `~/`.
 

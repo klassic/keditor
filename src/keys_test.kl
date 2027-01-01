@@ -324,3 +324,18 @@ def conflict_preview_never_discards_the_draft() = {
     assertEquals(readAll(name), "external")
   } cleanup delete(name)
 }
+
+@test
+def preview_panel_cancels_or_applies_checked_changes() = {
+  fresh("南口 南口\n南口")
+  typeKeys(":preview 南口 => 北口\n")
+  assertEquals(panel.size(), 3)
+  typeKeys("j \u001b")
+  assertEquals(lines[0], "南口 南口")
+  assert(!dirty())
+  typeKeys(":preview 南口 => 北口\nj \n")
+  assertEquals(lines.toList(), ["北口 南口", "北口"])
+  typeKeys("u")
+  assertEquals(lines.toList(), ["南口 南口", "南口"])
+  assert(!dirty())
+}

@@ -1,0 +1,84 @@
+module workshop
+
+import document
+import recovery.{stateHome}
+import plugins.{validName, publishPlugin, PluginManifest}
+import omni.{compiler}
+import std.file.{write, replaceFile, fileInfo, delete, temporaryFile}
+import std.env.{getOrElse}
+import std.process.{startProcess}
+import std.json.{encode, decode}
+import std.path.{basename}
+import std.time.{nowMillis}
+import std.regex.{regex}
+
+val template = """import plugin_sdk.{serve, mapLines}
+
+serve((doc) => mapLines(doc, (n, line) => toString(n) + ". " + line))
+"""
+
+export def projectFolder(name: String): String = {
+  if(!validName(name, true)) __fail("Use a command name such as NumberLines")
+  val home = replaceAll(stateHome(), "\\", "/")
+  if(!startsWith(home, "/") && !(length(home) >= 3 && home[1] == ":" && home[2] == "/")) __fail("Set an absolute KE_STATE_HOME")
+  home + "/projects/" + name
+}
+
+export def newProject(name: String): Unit = {
+  val dir = projectFolder(name)
+  if(fileInfo(dir, false) != null) __fail("Project already exists. Use :pluginsource " + name)
+  Dir#mkdirs(stateHome() + "/projects")
+  Dir#mkdir(dir)
+  write(dir + "/plugin_sdk.kl", FileInput#embedded("plugin_sdk.kl"))
+  write(dir + "/plugin_api.kl", FileInput#embedded("plugin_api.kl"))
+  write(dir + "/main.kl", template)
+  write(dir + "/sample.txt", "Mercury\nVenus\nEarth\n")
+  write(dir + "/" + name + ".kplugin",
+    "{\"version\":1,\"name\":\"" + name + "\",\"program\":\"run\",\"commands\":[\"" + name + "\"],\"hooks\":[],\"keys\":{}}\n")
+  openBuffer(dir + "/main.kl")
+  status = "Edit main.kl, save, then :pluginbuild " + name
+}
+
+export def buildProject(name: String): Unit = {
+  val dir = projectFolder(name)
+  val source = dir + "/main.kl"
+  val manifest = dir + "/" + name + ".kplugin"
+  foreach(file in [source, manifest, dir + "/plugin_api.kl", dir + "/plugin_sdk.kl"]) {
+    val i = findBuffer(file)
+    if(i >= 0 && bufferDirty(i)) __fail("Save changes before building " + basename(file))
+    val info = fileInfo(file, false)
+    if(info == null || !info.isFile || info.isLink) __fail("Expected a regular file " + file)
+  }
+  val meta: PluginManifest = decode(readText(manifest))
+  if(meta.name != name) __fail("Project and plugin names must match")
+  val program = "run-" + toString(nowMillis())
+  val suffix = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+  val executable = dir + "/" + program + suffix
+  if(fileInfo(executable, false) != null) __fail("Please retry the build")
+  val child = startProcess(compiler(), ["--deny-warnings", "build", "main.kl", "-o", program + suffix], joinErrors = true, directory = dir)
+  val output = child.exchange("")
+  if(child.wait() != 0) {
+    openBuffer(source)
+    regex("main[.]kl:[0-9]+:[0-9]+").find(output) match {
+      case Some(hit) => {
+        val location = split(hit.text(), ":")
+        position(here().copy(row = location[1].toIntOr(1) - 1, col = location[2].toIntOr(1) - 1))
+      }
+      case None => ()
+    }
+    __fail("Build failed. " + replaceAll(trim(output), "\n", " ").take(360))
+  }
+  val staging = temporaryFile("pending-", ".kplugin", dir)
+  {
+    val next = encode(meta.copy(program = program)) + "\n"
+    write(staging, next)
+    publishPlugin(manifest, staging, name, () => replaceFile(manifest, next))
+    if(findBuffer(manifest) >= 0) {
+      val previous = active
+      switchBuffer(findBuffer(manifest))
+      openBuffer(manifest, true)
+      switchBuffer(previous)
+    }
+  } cleanup delete(staging)
+  status = "Built and loaded " + name + ". Try :pluginsample " + name
+}

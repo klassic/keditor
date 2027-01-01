@@ -1,0 +1,110 @@
+module desktop_search
+
+import std.gui.{Widget, show, dialog, textField, text, checkbox, isChecked, onEdit, onToggle, label, setText, onEnter, showDialog, close, button, row, listBox, setItems, select, setCheckable, isRowChecked, checkRow, onSelect, shortcut, setEnabled, focus}
+import std.result.{attempt}
+import document.{position, here}
+import motion.{Pos}
+import preview
+import edit.{visual}
+import keys.{resetInput}
+
+export record SearchBox { box: Widget; pattern: Widget; replacement: Widget; list: Widget; apply: Widget; cancel: Widget }
+
+export def findDialog(owner: Widget, redraw: () => Unit, ready: ((SearchBox) => Unit)? = null): Unit = {
+  val box = dialog(owner, "Find and replace", 680, 470).padding(14).spacing(8)
+  val start = here()
+  val findRow = row(box)
+  label(findRow, "Find")
+  val pattern = textField(findRow).grow()
+  val counter = label(findRow, "0 / 0")
+  val replaceRow = row(box)
+  label(replaceRow, "Replace with")
+  val replacement = textField(replaceRow).grow()
+  val opts = row(box)
+  val raw = checkbox(opts, "Regex")
+  val exact = checkbox(opts, "Match case", true)
+  val words = checkbox(opts, "Whole word")
+  val limited = checkbox(opts, "Selection", visual())
+  setEnabled(limited, visual())
+  val list = listBox(box, []).grow()
+  setCheckable(list)
+  val buttons = row(box)
+  mutable current: Preview? = null
+  mutable index = -1
+  mutable keep = false
+  val apply = button(buttons, "Apply checked")
+  def visit(i: Int): Unit = {
+    val plan = current ?? return ()
+    if(i < 0 || i >= plan.items.size() || index == i) return ()
+    index = i
+    val c = plan.items[i]
+    setText(counter, "#{i + 1} / #{plan.items.size()}")
+    select(list, i)
+    if(!isChecked(limited)) position(Pos { row = c.line; col = c.first }, true)
+    redraw()
+  }
+  def update(): Unit = {
+    index = -1
+    current = null
+    highlights = null
+    setItems(list, [])
+    setEnabled(apply, false)
+    setText(counter, "0 / 0")
+    if(text(pattern) == "") { redraw(); return () }
+    if(isChecked(limited)) position(start, true)
+    val flags = (if(isChecked(raw)) "r" else "") + (if(isChecked(exact)) "" else "i") +
+      (if(isChecked(words)) "w" else "") + (if(isChecked(limited)) "s" else "")
+    attempt(() => previewEdits(text(pattern), text(replacement), flags)) match {
+      case Ok(plan) => {
+        val labels: Array<String> = Array#empty()
+        foreach(c in plan.items) labels.push(describeChange(c))
+        setItems(list, labels.toList())
+        foreach(i in range(0, labels.size())) checkRow(list, i)
+        current = plan
+        highlights = plan
+        if(labels.size() > 0) { setEnabled(apply, true); visit(0) }
+        else redraw()
+      }
+      case Err(reason) => { setText(counter, reason.take(40)); redraw() }
+    }
+  }
+  def next(delta: Int): Unit = {
+    val plan = current ?? return ()
+    val n = plan.items.size()
+    if(n > 0) visit((index + n + delta) % n)
+  }
+  def commit(): Unit = {
+    val plan = current ?? return ()
+    foreach(i in range(0, plan.items.size())) plan.items[i] = plan.items[i].copy(enabled = isRowChecked(list, i))
+    resetInput()
+    position(start, true)
+    applyPreview(plan)
+    keep = true
+    close(box)
+  }
+  onSelect(list, (i) => visit(i))
+  onEdit(pattern, (s) => update())
+  onEdit(replacement, (s) => update())
+  foreach(option in [raw, exact, words, limited]) onToggle(option, (value) => update())
+  onEnter(pattern, () => next(1))
+  shortcut(box, "F3", () => next(1))
+  shortcut(box, "Shift+F3", () => next(-1))
+  shortcut(box, "Escape", () => close(box))
+  button(buttons, "Previous", () => next(-1))
+  button(buttons, "Next", () => next(1))
+  button(buttons, "Go to match", () => { keep = true; close(box) })
+  val cancel = button(buttons, "Cancel", () => close(box))
+  apply.onClick(() => commit())
+  setEnabled(apply, false)
+  focus(pattern)
+  {
+    if(ready == null) showDialog(box)
+    else {
+      show(box)
+      ready(SearchBox { box; pattern; replacement; list; apply; cancel })
+    }
+  } cleanup {
+    highlights = null
+    if(!keep) position(start, true)
+  }
+}

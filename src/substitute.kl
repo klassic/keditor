@@ -22,7 +22,7 @@ def delimiterAt(spec: String, delimiter: String, from: Int): Int = {
   n
 }
 
-def expand(m: Match, replacement: String): String = {
+export def expand(m: Match, replacement: String): String = {
   val parts: Array<String> = Array#empty()
   val n = length(replacement)
   mutable i = 0
@@ -34,6 +34,7 @@ def expand(m: Match, replacement: String): String = {
       if(c == "&") parts.push(m.text())
       else {
         i += 1
+        if(i >= n) __fail("Trailing backslash in replacement")
         val next = replacement[i]
         if("0" <= next && next <= "9") {
           m.group(String#parseInt(next)) match {

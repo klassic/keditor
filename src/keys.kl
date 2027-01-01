@@ -134,6 +134,7 @@ def promptKey(key: String): Unit = {
 }
 
 def panelKey(key: String): Unit = {
+  if(panelTitle == "Replace" && [" ", "enter", "escape", "ctrl-c", "q"].contains(key)) return previewKey(key)
   if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)

@@ -4,6 +4,7 @@ import std.math.{max, clamp}
 import screen.{render, renderPair, View, Frame}
 import document
 import recovery
+import preview.{highlights}
 import std.result.{attempt}
 import edit
 import commands
@@ -18,7 +19,8 @@ export def editorFrame(width: Int, height: Int): Frame = {
   pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
     else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
   val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
-  val hint = if(panelTitle == "Buffers") "Enter  switch    q  close"
+  val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
+    else if(panelTitle == "Buffers") "Enter  switch    q  close"
     else if(panelTitle == "Outline") "Enter  jump    q  close"
     else if(exploring()) "Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"
   val view = View {
@@ -33,6 +35,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     status = if(overlay && !failed) hint else status
     prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
     query = if(!overlay && highlight && !hideMatches) query else ""
+    preview = if(overlay) null else highlights
     format = if(overlay) "" else formatLabel(bufferAt(active).state)
     numbering = !overlay && numbering
     relative = !overlay && relative
@@ -44,7 +47,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     val r = clamp(w.cursor.row, 0, content.size() - 1)
     val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
     val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
-      mode = "NORMAL", path = b.path, format = formatLabel(b.state), dirty = bufferDirty(w.index), buffer = w.index + 1,
+      mode = "NORMAL", preview = null, path = b.path, format = formatLabel(b.state), dirty = bufferDirty(w.index), buffer = w.index + 1,
       status = "", prompt = "", caret = 0, pending = "", menu = null)
     renderPair(view, passive, width, height, vertical, activeFirst)
   }

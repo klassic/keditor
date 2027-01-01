@@ -3,6 +3,8 @@ import std.file.{temporaryDirectory, readAll}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
 import desktop.{createDesktop}
+import desktop_search.{findDialog}
+import std.gui.{insertText, click, isEnabled}
 import desktop_preferences.{loadSettings, standard}
 import document
 import edit.{mode}
@@ -45,6 +47,21 @@ val tmp = temporaryDirectory("ke standard ")
     send("Escape")
     send("F12")
     assert(standard && mode == "INSERT")
+    foreach(apply in [false, true]) {
+      findDialog(app.win, () => (), (ui) => {
+        step(false)
+        insertText(ui.pattern, "h")
+        insertText(ui.replacement, "駅")
+        step(false)
+        assert(isEnabled(ui.apply))
+        click(if(apply) ui.apply else ui.cancel)
+        step(false)
+        ()
+      })
+      assertEquals(fileText(), if(apply) "駅i\n" else "hi\n")
+    }
+    undoChange(true)
+    assertEquals(fileText(), "hi\n")
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)

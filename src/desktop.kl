@@ -14,6 +14,7 @@ import document
 import recovery.{protectDrafts}
 import std.gui.{every, contextMenu}
 import desktop_preferences
+import desktop_search.{findDialog}
 import commands
 import keys.{feed, resetInput, failed, prompt}
 import desktop_input.{inputString, decide}
@@ -221,6 +222,11 @@ def pasteText(app: Desktop): Unit = interact(app, () => {
   if(text != "") feed("paste:" + text)
 })
 
+def findText(app: Desktop): Unit = interact(app, () => {
+  if(!visual()) resetDesktop()
+  findDialog(app.win, () => redraw(app))
+})
+
 def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   val key = keyName(event)
   if(key == "f12") return toggleMode(app)
@@ -231,8 +237,8 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
     if(key == "ctrl-n") return command(app, "enew")
     if(key == "ctrl-o") return loadFiles(app, openFiles(app.win))
     if(key == "ctrl-z" || key == "ctrl-y") return command(app, if(key == "ctrl-z") "undo" else "redo")
-    if(key == "ctrl-f") return interact(app, () => { resetDesktop(); feed("/") })
-    if(key == "ctrl-p") return interact(app, () => { resetDesktop(); feed(":") })
+    if(key == "ctrl-f" || key == "ctrl-h") return findText(app)
+    if(key == "ctrl-p") return interact(app, () => { if(!visual()) resetDesktop(); feed(":") })
     if(key == "escape") return interact(app, () => resetDesktop())
     if(visual()) {
       if(key == "delete" || key == "backspace") return interact(app, () => operate("d", selection()))
@@ -367,7 +373,7 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
     if(value != "") feed("paste:" + value)
   }), "Ctrl+Shift+I")
   menuItem(editing, "Select all", () => selectAll(app))
-  menuItem(editing, "Find", () => interact(app, () => { resetInput(); feed("/") }), "Ctrl+Shift+F").icon("search")
+  menuItem(editing, "Find and replace…", () => findText(app), "Ctrl+Shift+F").icon("search")
   menuItem(view, "Switch Standard / Vim", () => toggleMode(app), "F12")
   menuItem(view, "Settings…", () => interact(app, () => { resetDesktop(); preferences(win) }))
   menuItem(view, "Buffers", () => command(app, "ls"))
@@ -394,7 +400,7 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   separator(bar)
   button(bar, "", () => command(app, "undo")).icon("undo").tooltip("Undo   u")
   button(bar, "", () => command(app, "redo")).icon("redo").tooltip("Redo   Ctrl+R")
-  button(bar, "", () => interact(app, () => { resetInput(); feed("/") })).icon("search").tooltip("Find   /")
+  button(bar, "", () => findText(app)).icon("search").tooltip("Find and replace   Ctrl+Shift+F")
   separator(bar)
   app.actions.push(("Check", button(bar, "Check", () => command(app, "Check")).icon("check")))
   app.actions.push(("Format", button(bar, "Format", () => command(app, "Format")).icon("align-left")))

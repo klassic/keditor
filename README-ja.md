@@ -39,6 +39,12 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 View → Settings で文字サイズ、行間、全角文字のフォント、配色を選べます。設定と終了時のウィンドウサイズは `~/.keditor/desktop.json` に保存されます。`--clean` では画面設定を読み書きしません。
 
+### 置換の確認
+
+標準編集では Ctrl-H、または Edit → Find and replace を選びます。検索語と置換後の文字列を入力し、変更しない箇所のチェックを外します。F3 と Shift-F3 で前後に移動できます。Cancel で原文に戻り、Apply checked で確定すると一度の Undo で戻せます。
+
+Vim モードと端末では `:preview [iw] Tokyo => 東京` を使います。角括弧内は省略できます。`i` は大小文字を区別しない検索、`w` は単語単位、`r` は正規表現で、置換には `\1` などを使えます。範囲を選択してから実行すると選択内だけが対象になります。j/k で移動し、スペースで採否を切り替え、Enter で確定、Esc で中止します。
+
 ### 保存と復旧
 
 外部で変更されたときは `:diskdiff` でディスクと本文を比較します。`:saveas 別の名前` なら両方を残せます。`:e!` は編集を破棄し、`:w!` はディスク上のファイルを上書きします。GUI の保存時にも選択できます。`:set bomb` と `:set nobomb` で UTF-8 BOM、`:set ff=dos` と `:set ff=unix` で CRLF / LF、`:set eol` と `:set noeol` で最終改行を指定します。UTF-8 以外のファイルは事前に変換してください。
@@ -136,6 +142,8 @@ View → Settings で文字サイズ、行間、全角文字のフォント、�
 この操作でだけコンパイラを起動し、現在のバッファを標準入力から渡します。待ち時間の上限は3秒です。別の行に import を追加する必要がある候補は除外しています。
 
 ## 設定とプラグイン
+
+開発版では [NumberLines の作り方と SDK リファレンス](plugins/WORKSHOP-ja.md) を試せます。`:pluginnew NumberLines`、`:pluginbuild NumberLines`、`:pluginsample NumberLines` の順に実行して2行を選び、`:NumberLines` を実行します。
 
 [examples/ke.conf](examples/ke.conf) は設定ファイルの例です。`--config FILE`、環境変数 `KE_CONFIG`、または起動後の `:source FILE` で読み込みます。パスの基準は起動時の作業ディレクトリです。常用する設定では絶対パスや `~/` が便利です。
 

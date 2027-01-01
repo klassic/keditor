@@ -1,0 +1,42 @@
+import document
+import edit.{visualMode}
+import preview
+import keys.{resetInput}
+import std.test.{assertEquals, assertFails}
+
+@test
+def preview_is_read_only_selective_and_atomic() = {
+  resetInput()
+  openBuffer("")
+  lines = Array#fromList(["東京 to TOKYO", "Tokyo TokyoTower"])
+  val plan = previewEdits("tokyo", "東京", "iw")
+  assertEquals(plan.items.size(), 2)
+  assertEquals(lines[0], "東京 to TOKYO")
+  assert(!dirty())
+  plan.items[0] = plan.items[0].copy(enabled = false)
+  applyPreview(plan)
+  assertEquals(lines.toList(), ["東京 to TOKYO", "東京 TokyoTower"])
+  assertFails(() => applyPreview(plan))
+  undoChange(true)
+  assertEquals(lines.toList(), ["東京 to TOKYO", "Tokyo TokyoTower"])
+  assert(!dirty())
+  undoChange(false)
+  assertEquals(lines[1], "東京 TokyoTower")
+}
+
+@test
+def preview_tracks_code_points_and_selection_edges() = {
+  resetInput()
+  openBuffer("")
+  lines = Array#fromList(["東京1 東京2 東京3", "東京4"])
+  col = 4
+  visualMode("VISUAL")
+  col = 6
+  val plan = previewEdits("東京(\\d)", "\\1\\n駅", "rs")
+  assertEquals(plan.items.size(), 1)
+  resetInput()
+  applyPreview(plan)
+  assertEquals(lines.toList(), ["東京1 2", "駅 東京3", "東京4"])
+  undoChange(true)
+  assertEquals(lines.size(), 2)
+}

@@ -1,6 +1,7 @@
 module screen
 
 import completion.{Completion}
+import preview.{Preview, firstChange}
 import plugins.{languageFor}
 import filetype.{Language}
 
@@ -34,6 +35,7 @@ export record View {
   total: Int
   theme: String
   ignoreCase: Boolean = false
+  preview: Preview? = null
   format: String = ""
   menu: Completion? = null
 }
@@ -279,6 +281,8 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
   mutable x = start
   mutable col = start
   mutable hitEnd = -1
+  val plan = v.preview
+  mutable at = if(plan == null) 0 else firstChange(plan.items, row)
   mutable span = Token { end = 0; color = "" }
   if(lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
   mutable last = ""
@@ -290,8 +294,14 @@ def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: Stri
       hitEnd = start + needle.byteLength()
     }
     if(x + cells > left) {
+      mutable foundMatch = false
+      if(plan != null) {
+        while(at < plan.items.size() && plan.items[at].line == row && plan.items[at].last <= col) at += 1
+        foundMatch = at < plan.items.size() && plan.items[at].line == row && plan.items[at].first <= col
+      }
       val color =
-        if(visual && selected(v, row, col)) p.selection
+        if(foundMatch) p.matchBg
+        else if(visual && selected(v, row, col)) p.selection
         else if(start < hitEnd) p.matchBg
         else span.color
       if(color != last) {

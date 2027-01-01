@@ -8,6 +8,8 @@ import plugins
 import filetype.{typeCommands, toggled}
 import std.regex.{regex}
 import substitute
+import preview
+import workshop
 import std.math.{max, min}
 import help
 import explorer
@@ -292,6 +294,35 @@ def parseRange(text: String): ExRange = {
   ExRange { first = a; last = b; rest = trimLeft(text.drop(i)); explicit = true }
 }
 
+mutable pendingPreview: Preview? = null
+
+def previewCommand(arg: String, selected: Boolean): Unit = {
+  val cut = indexOf(arg, " => ")
+  if(cut < 1) __fail("Use :preview [flags] pattern => replacement")
+  val first = arg.take(cut)
+  val end = if(startsWith(first, "[")) indexOf(first, "] ") else -1
+  val flags = (if(end > 0) substring(first, 1, end) else "") + (if(selected) "s" else "")
+  val plan = previewEdits(if(end > 0) first.drop(end + 2) else first, arg.drop(cut + 4), flags)
+  if(plan.items.isEmpty()) __fail("No matches")
+  val labels: Array<String> = Array#empty()
+  foreach(c in plan.items) labels.push("[x] " + describeChange(c))
+  pendingPreview = plan
+  showPanel("Replace", labels)
+}
+
+export def previewKey(key: String): Unit = {
+  val plan = pendingPreview ?? __fail("No pending edits")
+  if(key == " ") {
+    val c = plan.items[panelRow]
+    plan.items[panelRow] = c.copy(enabled = !c.enabled)
+    panel[panelRow] = (if(c.enabled) "[ ] " else "[x] ") + describeChange(c)
+  } else {
+    pendingPreview = null
+    panel = Array#empty()
+    if(key == "enter") applyPreview(plan)
+  }
+}
+
 def replaceMatches(r: ExRange): Unit = {
   val result = substitute(lines, r.first, r.last, r.rest, query, ignoreCase)
   if(result.count == 0) __fail("Pattern not found")
@@ -350,6 +381,7 @@ export def execute(text: String): Unit = {
   val op = if(force) verb.take(length(verb) - 1) else verb
   val arg = if(space == -1) "" else trimLeft(cmd.drop(space + 1))
   val name = if(arg == "") path else filePath(arg)
+  if(op == "preview") return previewCommand(arg, r.explicit)
   if(r.explicit && (op == "w" || op == "write")) {
     if(readOnly && !force) __fail("Read-only mode")
     if(arg == "" && r.first == 0 && r.last == lines.size() - 1) return saveDocument(path, force, false)
@@ -400,6 +432,10 @@ export def execute(text: String): Unit = {
   else if(op == "Outline" && !pluginHas(op)) showOutline()
   else if(op == "Comment" && !pluginHas(op)) commentRows(r.first, r.last)
   else if(op == "plugins") showPanel("Plugins", Array#fromList(split(pluginList(), " | ")))
+  else if(op == "pluginnew") newProject(arg)
+  else if(op == "pluginbuild") buildProject(arg)
+  else if(op == "pluginsource" || op == "pluginsample") openBuffer(projectFolder(arg) + (if(op == "pluginsource") "/main.kl" else "/sample.txt"))
+  else if(op == "pluginuse") plugStatus(pluginLoad(projectFolder(arg) + "/" + arg + ".kplugin"))
   else if(op == "plugin") plugStatus(pluginLoad(filePath(arg)))
   else if(op == "plugindir") plugStatus(pluginDirectory(filePath(arg)))
   else if(op == "unload") plugStatus(pluginUnload(arg))

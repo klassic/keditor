@@ -1,0 +1,98 @@
+module preview
+
+import document
+import edit.{selection, mode, visual, rowSpan}
+import motion.{Pos}
+import std.regex.{escapeRegex, regex}
+import std.math.{min, max}
+import substitute.{expand}
+
+export record Change { line: Int; first: Int; last: Int; before: String; after: String; enabled: Boolean }
+export record Preview { uid: Int; tick: Int; items: Array<Change> }
+
+export mutable highlights: Preview? = null
+
+export def firstChange(items: Array<Change>, row: Int): Int = {
+  mutable low = 0
+  mutable high = items.size()
+  while(low < high) {
+    val mid = (low + high) / 2
+    if(items[mid].line < row) low = mid + 1 else high = mid
+  }
+  low
+}
+
+export def previewEdits(pattern: String, replacement: String, flags: String): Preview = {
+  if(pattern == "") __fail("Enter search text")
+  val raw = contains(flags, "r")
+  val words = contains(flags, "w")
+  val selected = contains(flags, "s")
+  if(selected && !visual()) __fail("Select text first")
+  val span = if(selected) selection() else rowSpan(0, lines.size() - 1)
+  val body = if(raw) pattern else escapeRegex(pattern)
+  val re = regex((if(contains(flags, "i")) "(?i)" else "") + (if(words) "\\b(?:" + body + ")\\b" else body))
+  val items: Array<Change> = Array#empty()
+  mutable i = if(selected) span.start.row else 0
+  val end = if(selected) span.end.row + 1 else lines.size()
+  while(i < end) {
+    val line = lines[i]
+    val low = if(selected && !span.linewise && (i == span.start.row || mode == "V-BLOCK")) span.start.col else 0
+    val high = if(selected && !span.linewise && (i == span.end.row || mode == "V-BLOCK")) span.end.col else length(line)
+    foreach(m in re.findAll(line)) {
+      if(m.start() < low || m.end() > high) continue
+      if(items.size() >= 20000) __fail("More than 20000 matches. Narrow the search or select a range.")
+      val after = if(raw) expand(m, replacement) else replacement
+      if(contains(after, "\u0000")) __fail("Cannot insert NUL")
+      items.push(Change { line = i; first = m.start(); last = m.end(); before = m.text(); after; enabled = true })
+    }
+    i += 1
+  }
+  val b = bufferAt(active)
+  Preview { uid = b.uid; tick = b.tick; items }
+}
+
+export def describeChange(c: Change): String = {
+  val line = lines[c.line]
+  val prefix = substring(line, max(0, c.first - 22), c.first)
+  val suffix = substring(line, c.last, min(length(line), c.last + 22))
+  "#{c.line + 1}:#{c.first + 1}   " + prefix + "[" + c.before.take(80) + "]" + suffix + "   →   " + prefix + "[" + replaceAll(c.after.take(80), "\n", "↵") + "]" + suffix
+}
+
+export def applyPreview(plan: Preview): Unit = {
+  val b = bufferAt(active)
+  if(plan.uid != b.uid || plan.tick != b.tick) __fail("Text changed. Preview again.")
+  val items = plan.items
+  val result: Array<String> = Array#empty()
+  val parts: Array<String> = Array#empty()
+  mutable i = 0
+  mutable cursor = here()
+  mutable n = 0
+  mutable offset = 0
+  foreach(c in items) {
+    if(!c.enabled || c.before == c.after) continue
+    while(i < c.line) {
+      if(parts.isEmpty()) result.push(lines[i])
+      else {
+        parts.push(lines[i].drop(offset))
+        foreach(s in split(parts.join(""), "\n")) result.push(s)
+        parts.clear()
+      }
+      i += 1
+      offset = 0
+    }
+    parts.push(substring(lines[i], offset, c.first))
+    parts.push(c.after)
+    if(n == 0) cursor = Pos { row = i; col = c.first }
+    offset = c.last
+    n += 1
+  }
+  if(n == 0) { status = "No changes"; return () }
+  parts.push(lines[i].drop(offset))
+  foreach(s in split(parts.join(""), "\n")) result.push(s)
+  i += 1
+  while(i < lines.size()) { result.push(lines[i]); i += 1 }
+  checkpoint()
+  lines = result
+  position(cursor)
+  status = "#{n} replacements. Undo to revert."
+}

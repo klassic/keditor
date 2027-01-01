@@ -1,0 +1,72 @@
+// The child uses an empty state directory and a real editor window.
+import std.file.{temporaryDirectory, readAll}
+import std.dir.{deleteTree}
+import std.process.{startProcess}
+import std.env.{getOrElse}
+import std.gui.{step, close, pressKey}
+import std.time.{nowMillis}
+import std.test.{assertEquals, assertFails}
+import commands.{execute}
+import desktop.{createDesktop}
+import desktop_preferences.{loadSettings}
+import session.{sendKeys}
+import document
+import keys.{prompt}
+
+val suffix = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+
+def exercise(root: String): Unit = {
+  val start = nowMillis()
+  openBuffer("")
+  sendKeys("iunsaved<Esc>:pluginnew NumberLines<CR>:pluginbuild NumberLines<CR>:pluginsample NumberLines<CR>Vj:NumberLines<CR>")
+  assertEquals(fileText(), "1. Mercury\n2. Venus\nEarth\n")
+  println("NumberLines first invocation #{nowMillis() - start} ms")
+  sendKeys("u")
+  assert(!dirty())
+  sendKeys("<C-r>")
+  assertEquals(lines[1], "2. Venus")
+  sendKeys("u:pluginsource NumberLines<CR>:%s/[.] /) /g<CR>:w<CR>:pluginbuild NumberLines<CR>:pluginsample NumberLines<CR>ggVj:NumberLines<CR>")
+  assertEquals(lines[1], "2) Venus")
+  sendKeys("u:pluginsource NumberLines<CR>ggOinvalid syntax ???<Esc>:w<CR>")
+  val manifest = root + "/projects/NumberLines/NumberLines.kplugin"
+  val good = readAll(manifest)
+  assertFails(() => execute("pluginbuild NumberLines"))
+  assertEquals(readAll(manifest), good)
+  sendKeys(":pluginsample NumberLines<CR>ggVj:NumberLines<CR>")
+  assertEquals(lines[1], "2) Venus")
+  assertEquals(bufferLines(0)[0], "unsaved")
+  assert(bufferDirty(0))
+  val cli = Process#run("build/ke" + suffix, ["--clean", "--headless", "-c", "pluginuse NumberLines", "--keys", "ia<CR>b<Esc>ggVj:NumberLines<CR>"])
+  assertEquals(cli.stdout, "1) a\n2) b\n")
+  sendKeys("ugg")
+  loadSettings(false, false)
+  val app = createDesktop()
+  {
+    step(false)
+    pressKey(app.paper, "Ctrl+A")
+    step(false)
+    pressKey(app.paper, "Ctrl+P")
+    step(false)
+    assertEquals(prompt, ":'<,'>")
+    sendKeys("NumberLines<CR>")
+    step(false)
+    assertEquals(lines[2], "3) Earth")
+    pressKey(app.paper, "Ctrl+Z")
+    step(false)
+    assertEquals(lines[2], "Earth")
+    pressKey(app.paper, "Ctrl+Y")
+    step(false)
+    assertEquals(lines[2], "3) Earth")
+  } cleanup close(app.win)
+}
+
+if(args().isEmpty()) {
+  val tmp = temporaryDirectory("ke plugin workshop ")
+  {
+    val child = startProcess("build/workshop_test" + suffix, [tmp], joinErrors = true, environment = %["KE_STATE_HOME": tmp])
+    val output = child.exchange("")
+    if(child.wait() != 0) __fail(output)
+    print(output)
+  } cleanup deleteTree(tmp)
+  println("Rebuild, failed build, ke and desktop Undo/Redo passed")
+} else exercise(args()[0])

@@ -15,7 +15,7 @@ def absolute(name: String): Boolean =
   else startsWith(name, "/")
 
 // Never search the edited file's directory or a relative PATH entry.
-def compiler(): String = {
+export def compiler(): String = {
   val configured = if(hasEnv("KLASSIC")) getEnv("KLASSIC") else ""
   if(configured != "" && configured != "klassic") {
     if(!absolute(configured)) __fail("Set KLASSIC to an absolute executable path")
