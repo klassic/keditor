@@ -116,7 +116,14 @@ val tmp = temporaryDirectory("ke standard ")
     send("Ctrl+S")
     assertEquals(readAll(name), "hi\n")
     controls("saveAll", false)
-    controls("reloadDisk", true)
+    val savedCaret = here()
+    delete(name)
+    click(controls("reloadDisk", true)[0])
+    step(false)
+    assertEquals(fileText(), "hi\n")
+    assert(failed && contains(status, "Save as") && !dirty() && here() == savedCaret)
+    write(name, "hi\n")
+    failed = false
 
     palette(app, (ui) => {
       step(false)

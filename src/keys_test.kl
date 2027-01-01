@@ -15,6 +15,36 @@ def fresh(text: String): Unit = {
 }
 
 @test
+def reload_missing_file_preserves_text_and_undo(): Unit = {
+  val file = temporaryFile()
+  {
+    fresh("other")
+    write(file, "原文\r\n")
+    openDocument(file)
+    delete(file)
+    assertFails(() => execute("e"))
+    assertEquals(fileText(), "原文\r\n")
+    assert(!dirty())
+    checkpoint()
+    lines[0] = "校正中"
+    val caret = here()
+    assertFails(() => execute("e!"))
+    assertEquals(fileText(), "校正中\r\n")
+    assert(dirty() && here() == caret)
+    undoChange(true)
+    assertEquals(fileText(), "原文\r\n")
+    assert(!dirty())
+    write(file, "")
+    execute("e")
+    assertEquals(fileText(), "")
+    closeBuffer(false)
+  } cleanup {
+    write(file, "")
+    delete(file)
+  }
+}
+
+@test
 def delayed_open_detects_disk_changes_and_duplicate_tabs(): Unit = {
   val file = temporaryFile()
   def settle(): Unit = {

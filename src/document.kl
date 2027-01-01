@@ -298,6 +298,8 @@ export def openBuffer(name: String, reload: Boolean = false, legacy: Boolean? = 
   val encoding = legacy ?? (reload && found == active && diskCp932)
   val raw = if(present) readOriginal(name, encoding) else ""
   if(review != null) verifyReview(review, name, if(present) raw else null)
+  if(reload && !present && existsOnDisk && (name == path || found == active))
+    __fail("File missing. Edits kept. Use Save as or :saveas to keep a copy: " + name)
   val state = fromDisk(raw, encoding, !present)
   attachBuffer(name, raw, state, present, reload, true)
 }
