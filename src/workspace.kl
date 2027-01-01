@@ -5,7 +5,7 @@ import std.file.{fileInfo}
 import std.list.{sort}
 import std.result.{attempt}
 
-import document.{readText}
+import std.bytes.{textOf, readBytes}
 import std.math.{max}
 
 export record Hit { file: String; row: Int; col: Int; label: String }
@@ -46,10 +46,12 @@ def walk(root: String, term: String, suffix: String, names: Boolean, stop: Chann
         if(fuzzy(relative, term)) hits.push(Hit { file; row = 0; col = 0; label = relative })
         continue
       }
-      val body = attempt(() => readText(file)) match {
+      // Do not capture the editor document module from a scan thread.
+      val body = attempt(() => textOf(readBytes(file))) match {
         case Ok(value) => value
         case Err(_) => { skipped += 1; continue }
       }
+      if(contains(body, "\u0000")) { skipped += 1; continue }
       mutable lineNo = 0
       foreach(line in body.lines()) {
         if(hits.size() >= 5000 || stop.isClosed()) break
