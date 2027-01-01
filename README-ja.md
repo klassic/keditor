@@ -37,7 +37,7 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 開発版の `gke` は初回起動時から本文に入力できます。Ctrl-A で全選択、Ctrl-C でコピー、Esc で選択解除、End で行末に移動し、Ctrl-V で貼り付けます。Ctrl-Z で取り消し、Ctrl-S で保存、File → Reload from disk で再読み込みできます。F12 で Vim と標準編集を切り替えます。明示的な設定ファイルや起動時コマンドを使う場合は Vim 優先です。標準編集では Ctrl-P からコマンドを入力できます。
 
-View → Settings で文字サイズ、行間、全角文字のフォント、配色を選べます。設定と終了時のウィンドウサイズは `~/.keditor/desktop.json` に保存されます。`--clean` では画面設定を読み書きしません。
+View → Settings で文字サイズ（9〜28 pt）、行間の追加分（0〜12 px）、配色を選べます。初期設定では **Use system UI font for wide characters** がオンで、全角文字に OS の UI フォントを使います。オフにすると全文が等幅フォントになります。Ctrl を押しながらホイールを回すと拡大・縮小でき、Ctrl-0 で 14 pt に戻ります。設定と終了時のウィンドウサイズは `~/.keditor/desktop.json` に保存されます。`--clean` では画面設定を読み書きしません。
 
 Ctrl-Shift-P でコマンドパレットを開き、名前の一部を入力して候補を絞れます。標準編集で Klassic の補完を使うには Ctrl-Space を押します。Vim モードでは Ctrl-X、Ctrl-O の順です。
 
@@ -271,5 +271,5 @@ klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 - UTF-8 のテキストが対象です。BOM、LF / CRLF、最終改行の有無を保持します。混在改行では LF の前の CR が制御文字として見えることがあります。新規ファイルは LF で最終改行ありです。
 - 保存には同じディレクトリの一時ファイルと `std.file.replaceFile` を使います。外部変更を検出すると通常の保存を止めます。シンボリックリンクへの上書きは拒否します。退避の対象は本文です。取り消し履歴はメモリ内に保持します。
 - Vim の主要な操作を実装しています。Vimscript 互換性はありません。通常検索はリテラル、置換は `std.regex` の正規表現です。大文字小文字を無視する検索は ASCII を対象とします。
-- 位置は Unicode コードポイント単位で管理し、描画では書記素と端末のセル幅を考慮します。構文強調は行単位です。リサイズは次の入力で反映します。
+- 位置は Unicode コードポイント単位で管理し、描画では書記素と端末のセル幅を考慮します。複数行にわたるコメントと文字列の色分けでは、表示範囲の先頭から最大1,000行さかのぼります。端末のサイズ変更は次の入力で反映します。
 - [Windows コンソール](tests/windows_smoke.kl) と [Unix 疑似端末](tests/pty_smoke.kl) のテストでは実行ファイルにキーを送り、保存結果と端末モードの復元を検証します。macOS の CI では配布ファイルからインストールした `gke` を引数なしで起動し、プラグインを使う分割画面でも起動を確認します。

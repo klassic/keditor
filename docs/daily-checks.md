@@ -55,6 +55,8 @@ tests/bench.kl をビルドし、種類 ja、code、long と十進 MB 数を渡�
 
 ## 描画
 
+公式 0.17.0 の `drawText` と `textWidth` に `family = "Meiryo"` を指定すると、どちらも `klassic check` で引数がないと診断された。[Klassic #1045](https://github.com/klassic/klassic/issues/1045) に報告した。現状は全角文字に UI フォントを使うかどうかを選べる。フォント名を指定できる版が出たら、同じフォントで描画幅とクリック位置が一致するか、未インストールの場合も表示できるかを確認する。
+
 tools/windows_gallery.kl を Windows でビルドし、出力先ディレクトリを渡す。ウィンドウのクライアント領域を撮影するため、撮影中はほかのウィンドウを重ねない。empty、japanese、tabs、split、search、completion、error の7条件。tests/font_test.kl で修正前は「駅」が欧文用の描画に渡ることを確認。変更後は全角文字を中央に置き、B の位置は A の3セル後。本文入力用の変換状態と候補位置を指定する API は [Klassic #1041](https://github.com/klassic/klassic/issues/1041) で問い合わせた。対応版で変換開始、文節変更、確定と取消、スクロール後の候補位置を再検証する。
 
 Windows で同じ文書を 900 × 560 で比較。日本語の輪郭が滑らかになり、全角文字の選択と検索表示は2セルを保った。本文は16行から14行に減った。View → Settings で調整できる。

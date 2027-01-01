@@ -5,7 +5,7 @@ import std.dir.{deleteTree}
 import std.file.{temporaryDirectory, write}
 import desktop.{Desktop, createDesktop, redraw}
 import desktop_grid.{CodeFont}
-import desktop_panels.{openTree}
+import desktop_panels.{openTree, toggleTree}
 import desktop_preferences.{zoom, leading}
 import commands.{openDocument, execute}
 import document.{status}
@@ -28,10 +28,10 @@ extern "msvcrt.dll" def free(address: Long): Unit
 
 val out = args()[0]
 Dir#mkdirs(out)
-def capture(app: Desktop, name: String): Unit = {
-  setWindowSize(app.win, 899, 560)
+def capture(app: Desktop, name: String, width: Int = 900, height: Int = 560): Unit = {
+  setWindowSize(app.win, width - 1, height)
   step(false)
-  setWindowSize(app.win, 900, 560)
+  setWindowSize(app.win, width, height)
   foreach(i in range(0, 20)) step(false)
   redraw(app)
   foreach(i in range(0, 40)) step(false)
@@ -110,5 +110,12 @@ val tmp = temporaryDirectory("gallery-", "build")
     zoom = 18
     leading = 3
     capture(app, "zoom")
+    toggleTree()
+    zoom = 14
+    leading = 0
+    execute("set theme=dark nu rnu ai et ts=4 syntax nohls nowrap")
+    openDocument("examples/timetable.kl")
+    sendKeys("15Gopri")
+    capture(app, "gke", 1060, 792)
   } cleanup close(app.win)
 } cleanup deleteTree(tmp)

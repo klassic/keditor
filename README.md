@@ -37,7 +37,7 @@ Open a file with `ke notes.txt` or `gke notes.txt`. The installed editor loads t
 
 In the development build, start typing as soon as `gke` opens. Use Ctrl-A to select all, Ctrl-C to copy, Esc to clear the selection, End to go to the end of the line and Ctrl-V to paste. Ctrl-Z undoes the paste. Save with Ctrl-S and reopen with File → Reload from disk. Press F12 to switch between Standard and Vim. Explicit configuration files and startup commands prefer Vim. In Standard mode use Ctrl-P to enter a command.
 
-View → Settings controls font size, line spacing, the wide character font and theme. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
+In View → Settings, adjust the text size (9–28 pt), extra line spacing (0–12 px) and theme. **Use system UI font for wide characters** is on by default. Clear it to use the fixed-pitch font for all text. You can also hold Ctrl and scroll to zoom, then press Ctrl-0 to return to 14 pt. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
 
 ### Preview replacements
 
@@ -282,5 +282,5 @@ The last example prints `Goodbye world`. With `--headless`, the editor writes th
 - **Text files.** keditor edits UTF-8 text. It preserves the byte order mark (BOM), LF or CRLF line endings, and the presence or absence of a final newline. In files with mixed line endings, a CR before an LF may appear as a control character. New files use LF and end with a newline.
 - **Saving and recovery.** The editor writes a temporary file in the same directory and uses `std.file.replaceFile` to replace the original. It stops a normal save if it detects external changes and refuses to overwrite symbolic links. Drafts preserve the text. Undo history lives in memory.
 - **Vim compatibility.** keditor supports common Vim commands but does not run Vimscript. Ordinary searches match literal text. Substitutions use `std.regex`. Case-insensitive matching covers ASCII letters.
-- **Display.** Positions use Unicode code points. Rendering accounts for grapheme clusters and terminal cell widths. Syntax highlighting works one line at a time. The terminal editor picks up a resize on the next input.
+- **Display.** Positions use Unicode code points. Rendering accounts for grapheme clusters and terminal cell widths. Highlighting looks back up to 1,000 lines for multiline comments and strings. The terminal editor picks up a resize on the next input.
 - **Platform tests.** The [Windows console](tests/windows_smoke.kl) and [Unix pseudoterminal](tests/pty_smoke.kl) tests send keystrokes to the executable and check both the saved file and terminal mode restoration. On macOS, CI installs `gke` from the archive and launches it twice, first with no arguments and then with plugins in split panes.
