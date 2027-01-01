@@ -3,15 +3,19 @@ import desktop_grid.{CodeFont}
 import std.gui.{drawMonoText, monoTextWidth}
 import std.env.{getOrElse}
 
-extern "libgtk-3.so.0" def gtk_window_set_default_icon_from_file(file: String, error: Long): Int
+extern "libgtk-3.so.0" def gtk_window_set_default_icon(pixbuf: Long): Unit
+extern "libgdk_pixbuf-2.0.so.0" def gdk_pixbuf_new_from_file_at_size(file: String, width: Int, height: Int, error: Long): Long
+extern "libgobject-2.0.so.0" def g_object_unref(ptr: Long): Unit
 
 def setWindowIcon(): Unit = {
   val home = getOrElse("KEDITOR_HOME", "")
   if(!startsWith(home, "/")) return ()
   val file = home + "/assets/pico/pico.png"
-  if(Dir#isFile(file)) {
-    gtk_window_set_default_icon_from_file(file, 0L)
-    ()
+  // X11 can omit _NET_WM_ICON when given the full 1254-pixel image.
+  val icon = gdk_pixbuf_new_from_file_at_size(file, 128, 128, 0L)
+  if(icon != 0L) {
+    gtk_window_set_default_icon(icon)
+    g_object_unref(icon)
   }
 }
 
