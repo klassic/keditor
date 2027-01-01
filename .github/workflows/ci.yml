@@ -42,7 +42,7 @@ jobs:
             echo "$SHA256  $archive" | sha256sum -c -
           fi
           if [[ "$RUNNER_OS" == Windows ]]; then
-            unzip -q "$archive"
+            "$SYSTEMROOT/System32/tar.exe" -xf "$archive"
           else
             tar -xzf "$archive"
           fi
