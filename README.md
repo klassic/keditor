@@ -12,6 +12,8 @@
 curl -fsSL https://github.com/klassic/keditor/releases/latest/download/install.sh | sh
 ```
 
+macOS で `gke` が起動時に `object cannot be nil (key: NSFont)` と表示して終了する場合は、上のコマンドで keditor を更新してください。v0.2.0 の配布版はフォントを取得する処理を内蔵しているため、Klassic だけを更新しても直りません。`gke --version` で v0.2.1 以降になっていることを確認できます。
+
 **Windows x64 の PowerShell**
 
 ```powershell
@@ -166,7 +168,7 @@ klassic build.kl
 
 ## ソースからビルド
 
-ビルドに必要なのは **Klassic v0.15.0 以降**です。[公式リリース](https://github.com/klassic/klassic/releases/latest) の `klassic` を PATH に通してください。端末入力に使う `withRawTerminal` は [v0.15.0](https://github.com/klassic/klassic/releases/tag/v0.15.0) で追加されました。
+ビルドには **Klassic v0.16.0 以降**が必要です。[公式リリース](https://github.com/klassic/klassic/releases/latest) の `klassic` を PATH に通してください。keditor v0.2.1 から、モジュールの公開範囲を `export` で明示しています。
 
 ```sh
 klassic --version
@@ -184,7 +186,7 @@ klassic build.kl
 ./build/gke --config examples/ke.conf plugins/json/example.json
 ```
 
-v0.15.0 では GUI の標準フォントを文字ごとに計測して配置します。配布版は [Klassic の等幅フォント対応](https://github.com/klassic/klassic/pull/975) を含むコンパイラでビルドしています。`build.kl` は `std.gui.drawMonoText` と `monoTextWidth` が使えるとき、自動で等幅フォントを選びます。`--require-mono` を指定すると、両方が揃っていない環境ではビルドを中止します。
+v0.2.1 の配布版は [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0) でビルドしています。macOS では [等幅フォントの取得処理](https://github.com/klassic/klassic/pull/975) が Menlo を探し、見つからなければユーザーの固定幅フォント、システムフォントの順に試します。配布版と同じく `--require-mono` を指定すると、`std.gui.drawMonoText` と `monoTextWidth` が揃っていない環境ではビルドを中止します。
 
 ### テストと配布ファイルの作成
 
@@ -223,4 +225,4 @@ klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
 - 保存には同じディレクトリの一時ファイルと `std.file.replaceFile` を使います。外部変更を検出すると通常の保存を止めます。シンボリックリンクへの上書きは拒否します。履歴はメモリ内にあり、クラッシュ後の復旧機能はありません。
 - Vim の主要な操作を実装しています。Vimscript 互換性はありません。通常検索はリテラル、置換は `std.regex` の正規表現です。大文字小文字を無視する検索は ASCII を対象とします。
 - 位置は Unicode コードポイント単位で管理し、描画では書記素と端末のセル幅を考慮します。構文強調は行単位です。リサイズは次の入力で反映します。
-- [Windows コンソール](tests/windows_smoke.py) と [Unix 疑似端末](tests/pty_smoke.py) のテストでは実行ファイルにキーを送り、保存結果と端末モードの復元を検証します。
+- [Windows コンソール](tests/windows_smoke.kl) と [Unix 疑似端末](tests/pty_smoke.kl) のテストでは実行ファイルにキーを送り、保存結果と端末モードの復元を検証します。macOS の CI では配布ファイルからインストールした `gke` を引数なしで起動し、プラグインを使う分割画面でも起動を確認します。

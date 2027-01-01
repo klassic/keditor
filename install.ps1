@@ -1,7 +1,7 @@
 # Install the Windows x64 release of keditor for the current user.
 & {
     $ErrorActionPreference = 'Stop'
-    $version = 'v0.2.0'
+    $version = 'v0.2.1'
     $archive = 'ke-windows-x86_64.zip'
     $base = "https://github.com/klassic/keditor/releases/download/$version"
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'keditor needs 64-bit Windows.' }

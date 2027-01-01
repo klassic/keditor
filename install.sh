@@ -3,7 +3,7 @@
 set -eu
 
 install_keditor() (
-    version=v0.2.0
+    version=v0.2.1
     base="https://github.com/klassic/keditor/releases/download/$version"
     prefix="${KEDITOR_PREFIX:-$HOME/.local}"
     case "$prefix" in /*) ;; *) echo "KEDITOR_PREFIX must be absolute" >&2; exit 1 ;; esac
