@@ -113,7 +113,7 @@ def build(): Unit = {
     run(compiler, ["--deny-warnings", "test", "src"])
     val terminal = if(windows) "windows_smoke" else if(startsWith(local, "macos")) "macos_smoke" else "linux_smoke"
     val headless = startsWith(local, "linux") && getOrElse("DISPLAY", "") == "" && getOrElse("WAYLAND_DISPLAY", "") == ""
-    val guiTests = if(mono) ["desktop_test", "mono_test"] else ["desktop_test"]
+    val guiTests = if(mono) ["canvas_test", "desktop_test", "mono_test"] else ["desktop_test"]
     foreach(name in ["plugin_test", "cli_test", terminal] + guiTests) {
       val test = "build/" + name + ext
       val source = if(name == "mono_test") "tools/mono_test.kl" else "tests/" + name + ".kl"
@@ -124,7 +124,7 @@ def build(): Unit = {
     }
   }
   if(archive) {
-    foreach(f in ["README.md", "NOTICE", "examples/ke.conf", "examples/timetable.kl",
+    foreach(f in ["README.md", "README-ja.md", "NOTICE", "examples/ke.conf", "examples/timetable.kl",
       "plugins/README.md", "plugins/FORMATS.md", "src/plugin_api.kl",
       "docs/visual.png", "docs/plugin.png", "docs/split.png", "docs/help.png",
       "docs/completion.png", "docs/symbols.png", "docs/formats.png", "docs/gke.png"]) include(f)

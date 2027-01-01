@@ -1,0 +1,231 @@
+# keditor
+
+| [English](README.md) | **日本語** |
+| :---: | :---: |
+
+**keditor** は Vim キーバインドで使える Klassic 製のテキストエディタです。端末版は `ke`、GUI 版は `gke` で起動します。編集、補完、画面分割、ファイル管理、プラグインを両方で共有しています。一括ビルドと配布アーカイブの作成も Klassic で実装しています。
+
+![Windows Terminal で日本語を含む Klassic のコードを行選択している画面](docs/visual.png)
+
+## インストール
+
+**Linux x64 / ARM64・macOS Apple Silicon**
+
+```sh
+curl -fsSL https://github.com/klassic/keditor/releases/latest/download/install.sh | sh
+```
+
+macOS で `gke` が起動時に `object cannot be nil (key: NSFont)` と表示して終了する場合は、上のコマンドで keditor を更新してください。v0.2.0 の配布版はフォントを取得する処理を内蔵しているため、Klassic だけを更新しても直りません。`gke --version` で v0.2.1 以降になっていることを確認できます。
+
+**Windows x64 の PowerShell**
+
+```powershell
+irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | iex
+```
+
+[シェルスクリプト](install.sh) と [PowerShell スクリプト](install.ps1) はリリースの SHA-256 を照合し、ログイン中のユーザーに `ke` と `gke`、53本の形式別プラグインと2本の汎用プラグインをインストールします。コンパイラや管理者権限は不要です。Linux で GUI を使う場合は GTK 3 とディスプレイが必要です。
+
+- Linux と macOS では `~/.local/share/keditor` に本体を置き、`~/.local/bin` に起動スクリプトを作ります。必要に応じて bash・zsh・sh の設定に PATH を追記します。現在の端末では `~/.local/bin/ke` でも起動できます。
+- Windows では `%LOCALAPPDATA%\Programs\keditor` 以下に展開し、ユーザーの PATH と `KEDITOR_HOME` を設定します。
+- インストール前に `KEDITOR_PREFIX` で配置先の親ディレクトリを指定できます。`KEDITOR_NO_PATH=1` はシェル設定やユーザー環境変数の永続的な変更を止めます。
+
+インストール後は `ke notes.txt` または `gke notes.txt` で起動します。同梱プラグインが有効になり、`.kl` の保存時には hygiene が行末の空白を取り除きます。`--clean` で既定の読み込みを止められます。`KE_CONFIG`、`--config`、`--plugin`、`--plugin-dir` を指定した場合は自分で指定した設定が優先されます。
+
+## GUI 版
+
+![gke で Klassic のコードを開き、入力した pri に対する候補を表示](docs/gke.png)
+
+同じファイルと設定を `ke` と `gke` で使えます。GUI でも `i` で挿入、Esc で通常モード、`:w` で保存します。開きたいファイルをウィンドウにドロップすることもできます。
+
+| 操作 | GUI での使い方 |
+| --- | --- |
+| 開く、保存 | Ctrl-Shift-O、Ctrl-S、別名保存は Ctrl-Shift-S |
+| バッファの切り替え | タブをクリック、Ctrl-Tab / Ctrl-Shift-Tab |
+| 選択 | マウスでドラッグ、ダブルクリックで単語、行番号をクリックして行選択 |
+| クリップボード | Ctrl-Shift-C / X / V。通常モードの Ctrl-V は Vim の矩形選択です |
+| 日本語の入力 | Ctrl-Shift-I で OS の入力欄を開き、IME で変換を確定して挿入できます。キャンバスへの直接入力は OS と入力方式に依存します |
+| 文字サイズ | Ctrl とマウスホイール、または View メニュー。Ctrl-0 で初期値 |
+| プラグイン | Plugins メニューとツールバーから、現在のファイルに対応する操作を選べます |
+
+## 手動で展開して使う
+
+[最新版のリリース](https://github.com/klassic/keditor/releases/latest) から環境に合うファイルをダウンロードしてください。手動で展開した場合は例のようにプラグインのパスを設定します。
+
+| 環境 | ダウンロード |
+| --- | --- |
+| Windows x64 | [ke-windows-x86_64.zip](https://github.com/klassic/keditor/releases/latest/download/ke-windows-x86_64.zip) |
+| Linux x64 | [ke-linux-x86_64.tar.gz](https://github.com/klassic/keditor/releases/latest/download/ke-linux-x86_64.tar.gz) |
+| Linux ARM64 | [ke-linux-aarch64.tar.gz](https://github.com/klassic/keditor/releases/latest/download/ke-linux-aarch64.tar.gz) |
+| macOS Apple Silicon | [ke-macos-aarch64.tar.gz](https://github.com/klassic/keditor/releases/latest/download/ke-macos-aarch64.tar.gz) |
+
+ファイルの SHA-256 は [SHA256SUMS](https://github.com/klassic/keditor/releases/latest/download/SHA256SUMS) で確認できます。展開後、端末で `ke` ディレクトリに移動して起動します。
+
+```powershell
+# Windows Terminal
+.\ke.exe --config examples/ke.conf examples/timetable.kl
+```
+
+```sh
+# Linux / macOS
+./ke --config examples/ke.conf examples/timetable.kl
+```
+
+設定なしなら `ke notes.txt`、ディレクトリ一覧から開くなら `ke .`。ファイル名は複数指定できます。初めて使う場合は以下の順で試せます。
+
+1. `i` で入力を開始し、日本語などを入力して Esc で戻ります。
+2. `Vjj` で3行を選択します。サンプル設定では F8 が行頭に `//` を付けます。取り消しは `u`、やり直しは Ctrl-R です。
+3. `:saveas notes.kl` と入力して Enter を押すと、新しいファイルに保存して編集を続けられます。
+4. `:wq` で保存して終了、`:q!` で現在の変更を破棄して終了します。F1 で[操作ガイド](docs/help.png)を開けます。
+
+## 操作早見表
+
+| 操作 | キーとコマンド |
+| --- | --- |
+| 移動 | `h j k l`、矢印、`w b e W B E`、`0 ^ $`、`gg G 42G`、`f t F T`、`; ,`、`%`、`{ }` |
+| スクロール | Ctrl-D / U / F / B、`zz zt zb`、`H M L` |
+| 挿入・置換 | `i a I A o O`、`r R`、挿入中の Ctrl-W / U、Delete |
+| 入力補完 | Ctrl-N / P で候補を選択、Tab で確定、Ctrl-E で取り消し。Ctrl-X Ctrl-O で Klassic の型を使った補完 |
+| 編集 | `x X d c y p P J ~`、`dd cc yy`、`D C Y`、`>> << ==`、`gU gu`、`.` |
+| 範囲 | `v` で文字、`V` で行、Ctrl-V で矩形。例として `2d3w`、`ci"`、`da(`、`yiw`、矩形選択後の `I` |
+| レジスタ・マーク | `"ayy`、`"ap`、`:reg`、`ma`、`'a`、バッククォートと `a` |
+| マクロ | `qa` から `q` までを記録し、`@a`、`3@a`、`@@` で再生 |
+| 検索 | `/文字列`、`?文字列`、`n N * #`、`:noh`。プロンプトでは上下で履歴、Tab でコマンド補完 |
+| 正規表現置換 | `:s/old/new/`、`:%s/old/new/gi`、`:2,5s#(\w+)=(\d+)#\2: \1#g`。選択後の `:` は選択行を対象にします |
+| ファイル | Ctrl-S、`:w`、`:wq`、`:x`、`:e file`、`:e!`、`:r file`、`:2,4w excerpt.txt`、`:sort`、`:sort!` |
+| ファイル一覧 | `:Ex [dir]`。Enter で開く、`-` で親へ、`.` で隠し項目の切り替え、`q` で戻る |
+| バッファ | `:enew`、`:ls` から Enter、`:b 2`、`:bn :bp`、`:bd`、`:wa`、`:qa`、`:qa!` |
+| 画面分割 | `:vs [file]` で左右、`:sp [file]` で上下。Ctrl-W w で切り替え、`:only` で現在の画面だけに戻す |
+
+![サンプルとプラグイン実装を左右に分割し、words を検索](docs/split.png)
+
+最大2ペインです。同じファイルを開くと編集内容と履歴を共有し、カーソル位置は別々に保持します。分割中の `:q` は現在のペインを閉じます。全体を終了するには `:qa` を使います。未保存のバッファがあれば確認できるよう終了を止めます。
+
+## 入力補完を試す
+
+`ke examples/timetable.kl` でサンプルを開き、`16ggO` で16行目の上に空行を作って `pri` と入力します。Tab で `println` が入り、Esc で通常モードに戻れます。`u` で空行を作る前まで取り消せます。
+
+![pri に対して文書中の println や組み込み関数を提案する画面](docs/completion.png)
+
+挿入・置換モードでは、単語を2文字入力すると近くの行や開いている別のバッファから候補が出ます。日本語の単語も対象です。`.kl` と無名のバッファでは Klassic のキーワード、型、よく使う組み込み関数も候補になります。単語補完は `ke` 単体で使えます。
+
+| キー | 動作 |
+| --- | --- |
+| Ctrl-N / Ctrl-P | 手動で全バッファを検索し、次・前の候補を選びます。単語候補は最大100件です |
+| ↓ / ↑ | メニュー内で次・前の候補へ移動します |
+| Tab / Ctrl-Y | 選択中の候補を確定します。未選択なら先頭を確定します。メニューがなければ Tab は通常の字下げです |
+| Enter | 選択中なら確定、未選択なら改行します |
+| Ctrl-E | 確定せずに閉じて、入力した文字を残します |
+| Esc | 選択中の候補があれば確定して通常モードに戻ります |
+
+文字を入力し続けると候補が絞られます。候補を選んでから `(` や空白などを打つと、選択を確定してその文字を続けます。`:set noautocomplete`（`:set noac`）で手動のみに、`:set ac` で自動表示に戻せます。`:set ic` では英字の大小を区別せずに探し、元の綴りで補完します。
+
+### Klassic の型を使う
+
+`klassic` が PATH にあるか、環境変数 `KLASSIC` に実行ファイルの絶対パスを指定している場合は、続けて **Ctrl-X Ctrl-O** を押すとローカルの `klassic lsp` が未保存のコードを解析します。たとえば上の空行で `println(stop.` まで入力して試してください。`name` を選ぶと画面下に型の `String` が表示されます。`import std.un` や `Map#ge` の補完にも使えます。
+
+![stop. に対するフィールドとメソッドの補完、選択中の name の型は String](docs/symbols.png)
+
+この操作でだけコンパイラを起動し、現在のバッファを標準入力から渡します。待ち時間の上限は3秒です。別の行に import を追加する必要がある候補は除外しています。
+
+## 設定とプラグイン
+
+[examples/ke.conf](examples/ke.conf) は設定ファイルの例です。`--config FILE`、環境変数 `KE_CONFIG`、または起動後の `:source FILE` で読み込みます。パスの基準は起動時の作業ディレクトリです。常用する設定では絶対パスや `~/` が便利です。
+
+```text
+set theme=dark nu rnu ai et ts=4 hls syntax
+plugindir plugins
+map f2 Check
+map f3 Format
+map f4 Outline
+map f5 Stats
+map f8 Prefix //
+```
+
+`:set theme=light`、`:set theme=mono`、`:set nonu nornu`、`:set ignorecase` なども使えます。`NO_COLOR` があれば初期値は mono です。改行形式の変更は編集時に `:set ff=dos`、`:set ff=unix`、`:set noeol` で指定します。
+
+**プラグインは信頼できるものだけを有効にしてください。** 明示的に読み込んだ実行ファイルに、編集中のテキストと選択範囲を JSON で渡します。プラグインは起動したユーザーの権限で動作します。作業ディレクトリを自動で探索してプラグインを起動することはありません。
+
+- `:plugins` で一覧、`:plugin FILE` / `:plugindir DIR` で追加、`:reload [name]` で再読み込み、`:unload name` で解除します。
+- `transform` は `:Upper`、`:Lower`、`:Prefix`、`:Unprefix` を提供します。F6 は選択範囲または現在行を大文字に変換します。
+- `hygiene` は `:Stats`、`:Trim` を提供します。**有効な間は .kl の保存時に行末の空白とタブを削除します。** 取り消し可能です。
+- コマンド、モード別キー、ファイルを開いた時、保存の前後に処理を登録できます。[プラグイン開発ガイド](plugins/README.md) に JSON の仕様と最小例があります。
+
+![選択した3行をコメント化し、Stats で集計した結果](docs/plugin.png)
+
+### 形式別プラグイン
+
+[plugins/](plugins/FORMATS.md) に形式ごとのフォルダがあります。リポジトリのルートで本体とプラグインを一括ビルドし、JSON のサンプルを開いてみましょう。Windows では `./build/ke` を `.\build\ke.exe` に読み替えてください。
+
+```sh
+klassic build.kl
+./build/ke --config examples/ke.conf plugins/json/example.json
+```
+
+1. F2 で検査、F3 で整形します。F4 でキーの一覧を開き、移動先を選んで Enter を押します。
+2. `:vs plugins/yaml/example.yaml` で右側に YAML を開きます。`:ft` で、今のファイルで使えるコマンドを確認できます。
+3. `:ToJson` で YAML を JSON に変換します。`u` で元に戻せます。別名で残すには変換後に `:saveas route.json` を実行します。
+
+![keditor で JSON と YAML を開き、両方を F3 で整形した画面](docs/formats.png)
+
+ファイル名に応じて構文強調、補完候補、コメント記号、見出しの抽出規則が切り替わります。53形式のうち16形式では検査や変換などの専用コマンドも使えます。形式別プラグインが保存時に自動で整形することはありません。
+
+## ソースからビルド
+
+ビルドには **Klassic v0.16.0 以降**が必要です。[公式リリース](https://github.com/klassic/klassic/releases/latest) の `klassic` を PATH に通してください。keditor v0.2.1 から、モジュールの公開範囲を `export` で明示しています。
+
+```sh
+klassic --version
+git clone https://github.com/klassic/keditor.git
+cd keditor
+klassic build
+```
+
+実行ファイルは Windows では `build/ke.exe`、Linux / macOS では `build/ke` に作られます。サンプルをすぐに試すなら、`klassic run -- examples/timetable.kl` でビルドと起動をまとめて行えます。
+
+**GUI と全プラグインもまとめてビルド**するには、リポジトリのルートで `klassic build.kl` を実行します。[build.kl](build.kl) が `plugins/名前/名前.kplugin` を読み、実行ファイルを持つプラグインを同じフォルダにビルドします。[個別ビルドの例](plugins/README.md#サンプルを試す) もあります。コンパイラを PATH に置かない場合は環境変数 `KLASSIC` に絶対パスを指定してください。
+
+```sh
+klassic build.kl
+./build/gke --config examples/ke.conf plugins/json/example.json
+```
+
+v0.2.1 の配布版は [Klassic v0.17.0](https://github.com/klassic/klassic/releases/tag/v0.17.0) でビルドしています。macOS では [等幅フォントの取得処理](https://github.com/klassic/klassic/pull/975) が Menlo を探し、見つからなければユーザーの固定幅フォント、システムフォントの順に試します。配布版と同じく `--require-mono` を指定すると、`std.gui.drawMonoText` と `monoTextWidth` が揃っていない環境ではビルドを中止します。
+
+### テストと配布ファイルの作成
+
+ビルド、テスト、配布ファイルの作成はすべて Klassic で実行できます。Python は不要です。
+
+- `--test` は単体テストに続いて、全形式のプラグイン、CLI、端末、GUI を実際に動かします。端末のテストには Windows の非表示コンソール、Linux / macOS の擬似端末を使います。Linux でのテストには glibc と GTK 3 が必要です。画面のない環境では `xvfb-run` も用意してください。
+- `--package` は `std.archive` と `std.compress` を使って ZIP または tar.gz を作ります。
+
+```sh
+klassic build.kl --test --package
+klassic build.kl --target linux-aarch64 --package
+klassic test src
+klassic run -- --headless --keys 'iHello world<Esc>0ciwGoodbye<Esc>'
+```
+
+`--headless` は編集後のバッファを標準出力へ出し、スクリプトのエラーで終了コード 1 を返します。保存コマンドは通常どおりディスクに書き込みます。`-c 'set ic'` と `--keys '...'` は複数指定できます。`<Esc>`、`<CR>`、`<C-r>`、`<F6>`、`<lt>` などでキーを指定します。
+
+### 実装を読む
+
+| ファイル | 役割 |
+| --- | --- |
+| [main.kl](src/main.kl) と [session.kl](src/session.kl) | 端末モードの復元、引数、エディタの起動、ペイン |
+| [desktop.kl](src/desktop.kl) と [desktop_grid.kl](src/desktop_grid.kl) | GUI のメニュー、タブ、マウス操作、文字の描画 |
+| [keys.kl](src/keys.kl) | モード、回数指定、演算子、マクロ、ドットリピート |
+| [completion.kl](src/completion.kl) と [omni.kl](src/omni.kl) | 単語候補、Klassic の言語サーバーとの通信、型を使った補完 |
+| [edit.kl](src/edit.kl) と [motion.kl](src/motion.kl) | 文字・行・矩形の編集、移動とテキストオブジェクト |
+| [document.kl](src/document.kl) | バッファごとの変更履歴、保存済み世代の判定、読み書き |
+| [commands.kl](src/commands.kl) と [substitute.kl](src/substitute.kl) | Ex コマンド、行範囲、正規表現置換 |
+| [screen.kl](src/screen.kl) と [explorer.kl](src/explorer.kl) | ANSI 描画、表示幅、構文強調、ファイル一覧 |
+| [plugins.kl](src/plugins.kl) と [plugin_api.kl](src/plugin_api.kl) | プラグイン登録、プロセス、タイムアウト、応答の検証 |
+| [filetype.kl](src/filetype.kl) と [format_api.kl](src/format_api.kl) | ファイル名の判定、形式ごとの設定、選択範囲の処理 |
+
+### 対応範囲
+
+- UTF-8 のテキストが対象です。BOM、LF / CRLF、最終改行の有無を保持します。混在改行では LF の前の CR が制御文字として見えることがあります。新規ファイルは LF で最終改行ありです。
+- 保存には同じディレクトリの一時ファイルと `std.file.replaceFile` を使います。外部変更を検出すると通常の保存を止めます。シンボリックリンクへの上書きは拒否します。履歴はメモリ内にあり、クラッシュ後の復旧機能はありません。
+- Vim の主要な操作を実装しています。Vimscript 互換性はありません。通常検索はリテラル、置換は `std.regex` の正規表現です。大文字小文字を無視する検索は ASCII を対象とします。
+- 位置は Unicode コードポイント単位で管理し、描画では書記素と端末のセル幅を考慮します。構文強調は行単位です。リサイズは次の入力で反映します。
+- [Windows コンソール](tests/windows_smoke.kl) と [Unix 疑似端末](tests/pty_smoke.kl) のテストでは実行ファイルにキーを送り、保存結果と端末モードの復元を検証します。macOS の CI では配布ファイルからインストールした `gke` を引数なしで起動し、プラグインを使う分割画面でも起動を確認します。
