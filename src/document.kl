@@ -152,6 +152,24 @@ def resume(b: Buffer): Unit = {
   restore(b.state)
 }
 
+// Plugin replies replace the line array. Keep both history stacks independent
+// until the last hook and the atomic disk replacement have succeeded.
+export def withSaveRollback(write: () => Unit): Unit = {
+  val before = park()
+  undoStack = undoStack.copy()
+  redoStack = redoStack.copy()
+  mutable committed = false
+  {
+    write()
+    committed = true
+  } cleanup {
+    if(!committed) {
+      resume(before)
+      position(before.state.cursor, true)
+    }
+  }
+}
+
 export def switchBuffer(index: Int): Unit = {
   if(index < 0 || index >= buffers.size()) __fail("No such buffer")
   buffers[active] = park()

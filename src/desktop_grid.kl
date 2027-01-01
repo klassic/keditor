@@ -3,12 +3,15 @@ module desktop_grid
 import std.gui.{Widget, KeyEvent, drawText, textWidth, drawRect, fillRect}
 import std.unicode.{graphemes, displayWidth}
 import std.math.{max}
-import screen.{Frame, cellWidth}
+import screen.{Frame, seekDisplay}
 import desktop_preferences.{leading, fallback}
 
 export record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
 export val originX: Int = 8
 export val originY: Int = 42
+export mutable caretX: Int = 0
+export mutable caretY: Int = 0
+export mutable caretHeight: Int = 0
 
 // The v0.15.0 compiler has a single UI typeface. Newer std.gui builds
 // supply the native monospace drawing and measuring functions together.
@@ -34,14 +37,7 @@ export def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null):
 // or any cell of an expanded tab, selects the start of that grapheme.
 export def columnAt(line: String, cell: Int, tab: Int): Int = {
   if(cell <= 0) return 0
-  mutable x = 0
-  mutable col = 0
-  foreach(ch in graphemes(line)) {
-    x += cellWidth(ch, x, max(1, tab))
-    if(x > cell) return col
-    col += length(ch)
-  }
-  col
+  seekDisplay(line, cell, max(1, tab), true).col
 }
 
 export def keyName(event: KeyEvent): String = {
@@ -133,6 +129,9 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
     } else if(op == 75) {
       if(bg != body) fillRect(canvas, 0, y, grid.width, dy, bg)
     } else if(op == 113) {
+      caretX = x
+      caretY = y
+      caretHeight = dy
       val color = accent(light)
       if(arg == "6 ") fillRect(canvas, x, y + 2, 2, dy - 4, color)
       else if(arg == "4 ") fillRect(canvas, x, y + dy - 3, dx, 2, color)

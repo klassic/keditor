@@ -102,10 +102,57 @@ export def cellWidth(ch: String, cell: Int, tab: Int): Int = {
   displayWidth(ch)
 }
 
+// Skip runs of single-cell text without allocating a string per glyph.
+// Revisit the last ASCII byte when the next character could be a mark.
+export record Offset { bytes: Int; col: Int; cell: Int }
+
+export def seekDisplay(line: String, limit: Int, tab: Int, byCell: Boolean): Offset = {
+  val size = line.byteLength()
+  mutable bytes = 0
+  mutable col = 0
+  mutable cell = 0
+  while(bytes < size && (if(byCell) cell else col) < limit) {
+    mutable end = min(size, bytes + 262144)
+    while(end < size && (line.byteAt(end) & 192) == 128) end -= 1
+    mutable chunk = line.byteSlice(bytes, end)
+    // Split chunks that contain non-ASCII text, to keep the grapheme
+    // iterator bounded even on files containing a single long line.
+    while(end - bytes > 192 && (length(chunk) != end - bytes || contains(chunk, "\t"))) {
+      end = if(line.byteAt(bytes) >= 128 || line.byteAt(bytes) == 9) bytes + 128 else bytes + (end - bytes) / 2
+      while(end < size && (line.byteAt(end) & 192) == 128) end -= 1
+      chunk = line.byteSlice(bytes, end)
+    }
+    if(length(chunk) == end - bytes && !contains(chunk, "\t")) {
+      val extra = if(end < size && line.byteAt(end) >= 128) 1 else 0
+      val skip = min(end - bytes - extra, limit - (if(byCell) cell else col))
+      if(skip > 0) {
+        bytes += skip
+        cell += skip
+        col += skip
+        continue
+      }
+    }
+    val clusters = graphemes(chunk)
+    val count = clusters.size()
+    mutable remaining = count
+    foreach(ch in clusters) {
+      remaining -= 1
+      if(remaining == 0 && end < size && count > 1) break
+      val width = cellWidth(ch, cell, tab)
+      if(if(byCell) cell + width > limit else col + length(ch) > limit)
+        return Offset { bytes; col; cell }
+      col += length(ch)
+      bytes += ch.byteLength()
+      cell += width
+    }
+  }
+  Offset { bytes; col; cell }
+}
+
 // Place a cursor inside a multi-code-point cluster on its first cell.
 def cellOf(line: String, col: Int, tab: Int): Int = {
   if(col <= 0) return 0
-  if(col > 512 && line.byteLength() == length(line) && !contains(line, "\t")) return min(col, line.byteLength())
+  if(col > 512) return seekDisplay(line, col, tab, false).cell
   mutable i = 0
   mutable x = 0
   while(i < line.byteLength() && i < col) {
@@ -261,35 +308,43 @@ def prefix(line: String, right: Int): String = {
 
 def drawLine(v: View, row: Int, left: Int, width: Int, lang: String, words: String, p: Palette, base: String): String = {
   val right = left + width
-  val line = prefix(v.lines[row], right)
+  val large = v.lines[row].byteLength() > 65536
+  val offset = if(large && left > 512) seekDisplay(v.lines[row], max(0, left - v.query.byteLength() - 1), max(1, v.tabstop), true)
+    else Offset { bytes = 0; cell = 0; col = 0 }
+  val line = if(offset.bytes == 0) prefix(v.lines[row], right) else {
+    val raw = v.lines[row]
+    mutable end = min(raw.byteLength(), offset.bytes + (width + v.query.byteLength()) * 4 + 128)
+    while(end < raw.byteLength() && (raw.byteAt(end) & 192) == 128) end -= 1
+    raw.byteSlice(offset.bytes, end)
+  }
   if(line == "") return (if(selected(v, row, 0)) p.selection + " " else "")
   val tab = max(1, v.tabstop)
   val out: Array<String> = Array#empty()
   val visual = startsWith(v.mode, "V")
   val fold = v.ignoreCase && v.query != ""
   val needle = if(fold) toLowerCase(v.query) else v.query
-  val haystack = if(fold) toLowerCase(v.lines[row]) else v.lines[row]
+  val haystack = if(fold) toLowerCase(line) else line
   val ascii = line.byteLength() == length(line)
   // On a long one-cell-per-byte line there is no need to allocate strings
   // for the part scrolled off screen. Retain context for partial matches.
   mutable start = 0
-  if(ascii && left > 0 && !contains(line, "\t")) {
-    if(left >= line.byteLength()) return ""
-    start = max(0, left - needle.byteLength())
+  if(ascii && left > offset.cell && !contains(line, "\t")) {
+    if(left - offset.cell >= line.byteLength()) return ""
+    start = max(0, left - offset.cell - needle.byteLength())
   }
   val pieces = if(ascii) split(line.byteSlice(start, min(right, line.byteLength())), "") else graphemes(line)
-  mutable x = start
-  mutable col = start
+  mutable x = offset.cell + start
+  mutable col = offset.col + start
   mutable hitEnd = -1
   val plan = v.preview
   mutable at = if(plan == null) 0 else firstChange(plan.items, row)
   mutable span = Token { end = 0; color = "" }
-  if(lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
+  if(!large && lang != "") while(span.end < start) span = token(line, span.end, lang, words, p)
   mutable last = ""
   foreach(ch in pieces) {
     if(x >= right) break
     val cells = cellWidth(ch, x, tab)
-    if(lang != "" && start >= span.end) span = token(line, start, lang, words, p)
+    if(!large && lang != "" && start >= span.end) span = token(line, start, lang, words, p)
     if(needle != "" && start >= hitEnd && matchesAt(haystack, start, needle)) {
       hitEnd = start + needle.byteLength()
     }
@@ -457,12 +512,14 @@ def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: In
     val pending = cutToWidth(plain(view.pending), cols, "")
     val space = cols - displayWidth(pending)
     val menu = view.menu
-    val hint = if(menu == null) view.status else {
-      val index = if(menu.selected < 0) "" else "#{menu.selected + 1}/"
-      val detail = menu.items[max(0, menu.selected)].detail
-      val guide = if(detail != "") detail + "    " else ""
-      "#{index}#{menu.items.size()}  " + guide + "Tab accept    Ctrl-N/P select    Ctrl-E cancel"
-    }
+    val hint = if(menu == null && view.status == "" && view.row >= 0 && view.row < view.lines.size() && view.lines[view.row].byteLength() > 65536)
+      "Line over 64 KiB • syntax coloring and automatic completion off to keep scrolling responsive"
+      else if(menu == null) view.status else {
+        val index = if(menu.selected < 0) "" else "#{menu.selected + 1}/"
+        val detail = menu.items[max(0, menu.selected)].detail
+        val guide = if(detail != "") detail + "    " else ""
+        "#{index}#{menu.items.size()}  " + guide + "Tab accept    Ctrl-N/P select    Ctrl-E cancel"
+      }
     val message = cutToWidth(plain(hint), max(0, space - 1), "…")
     out.push(if(pending == "") message else padToWidth(message, space) + p.accent + pending)
   }

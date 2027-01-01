@@ -1,0 +1,67 @@
+module composer
+
+import std.gui.{Widget, panel, canvas, textField, place, onResize, onEnter, setVisible, isVisible, setText, text, focus, setAccessibleName, setFont, canvasSize}
+import std.math.{min, max}
+import desktop_grid.{caretX, caretY, caretHeight}
+import desktop_preferences.{zoom}
+import document.{active, bufferAt, row, col}
+
+mutable sourceId = -1
+mutable sourceTick = -1
+mutable sourceRow = -1
+mutable sourceCol = -1
+
+export record EditorArea { paper: Widget; field: Widget }
+
+export def editorArea(win: Widget): EditorArea = {
+  val holder = panel(win).grow()
+  val field = textField(holder)
+  val paper = canvas(holder, 300, 180)
+  setAccessibleName(field, "Compose text at the caret. Enter to insert. Ctrl+I to cancel.")
+  setVisible(field, false)
+  place(paper, 0, 0, 300, 180)
+  // A panel doesn't receive resize callbacks on Windows 0.17.0.
+  // The window includes the toolbar in its logical client size.
+  onResize(holder, (w, h) => place(paper, 0, 0, max(1, w), max(1, h)))
+  EditorArea { paper; field }
+}
+
+export def moveComposer(area: EditorArea): Unit = {
+  if(!isVisible(area.field)) return ()
+  if(!sameTarget()) return endComposition(area)
+  val (w, h) = canvasSize(area.paper)
+  val x = max(0, min(caretX, w - 140))
+  val height = max(32, caretHeight + 4)
+  setFont(area.field, zoom, false)
+  place(area.field, x, max(0, min(caretY - 2, h - height)), min(400, w - x), height)
+}
+
+def sameTarget(): Boolean = {
+  val current = bufferAt(active)
+  sourceId == current.uid && sourceTick == current.tick && sourceRow == row && sourceCol == col
+}
+
+export def endComposition(area: EditorArea): Unit = {
+  setVisible(area.field, false)
+  setText(area.field, "")
+  focus(area.paper)
+}
+
+export def toggleComposition(area: EditorArea): Unit = {
+  if(isVisible(area.field)) return endComposition(area)
+  val current = bufferAt(active)
+  sourceId = current.uid
+  sourceTick = current.tick
+  sourceRow = row
+  sourceCol = col
+  setVisible(area.field, true)
+  moveComposer(area)
+  focus(area.field)
+}
+
+export def onCommit(area: EditorArea, apply: (String) => Unit): Unit =
+  onEnter(area.field, () => {
+    val value = text(area.field)
+    endComposition(area)
+    if(value != "" && sameTarget()) apply(value)
+  })

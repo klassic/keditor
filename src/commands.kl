@@ -79,7 +79,8 @@ def commentRows(first: Int, last: Int): Unit = {
   val lang = languageFor(path) ?? __fail("No filetype plugin for this file")
   val updated = toggled(lines, first, last, lang.spec)
   foreach(i in range(first, last + 1)) if(updated[i] != lines[i]) {
-    if(inserting()) beginInsertEdit() else checkpoint()
+    checkpoint()
+    if(inserting()) startInsert(mode == "REPLACE")
     lines = updated
     position(here(), inserting())
     return ()
@@ -212,9 +213,14 @@ export def openDocument(name: String, reload: Boolean = false): Unit = {
 export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
-  if(!pluginHooks("pre-write").isEmpty()) validateSave(name, force)
-  hooks("pre-write", name)
-  writeBuffer(name, force, rename)
+  if(pluginHooks("pre-write").isEmpty()) writeBuffer(name, force, rename)
+  else {
+    validateSave(name, force)
+    withSaveRollback(() => {
+      hooks("pre-write", name)
+      writeBuffer(name, force, rename)
+    })
+  }
   hooks("post-write", name)
 }
 

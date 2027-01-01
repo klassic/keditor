@@ -57,7 +57,7 @@ Interactive sessions write plaintext drafts under `~/.keditor/recovery` after te
 | Switch buffers | Click a tab, or use Ctrl-Tab and Ctrl-Shift-Tab |
 | Select text | Drag to select, double-click a word, or click a line number to select the line |
 | Copy, cut, and paste | Ctrl-Shift-C, Ctrl-Shift-X, and Ctrl-Shift-V. In Normal mode, Ctrl-V starts a rectangular selection |
-| Enter Japanese text | Press Ctrl-Shift-I to open a native input field. Confirm the text with your IME to insert it. Direct input on the canvas depends on the OS and input method |
+| Enter Japanese text | Ctrl-I opens an input field at the caret. Choose a candidate with your IME, confirm it, then press Enter again to insert the text once. Ctrl-I cancels the field. Ctrl-Shift-I opens a separate dialog |
 | Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets to 14 pt. Latin text uses a fixed-pitch face. Wide characters such as Japanese use the system UI font centered in two cells |
 | Run plugins | The Plugins menu and toolbar offer actions for the current file type |
 
@@ -252,7 +252,7 @@ The last example prints `Goodbye world`. With `--headless`, the editor writes th
 ### Compatibility and limitations
 
 - **Text files.** keditor edits UTF-8 text. It preserves the byte order mark (BOM), LF or CRLF line endings, and the presence or absence of a final newline. In files with mixed line endings, a CR before an LF may appear as a control character. New files use LF and end with a newline.
-- **Saving and recovery.** The editor writes a temporary file in the same directory and uses `std.file.replaceFile` to replace the original. It stops a normal save if it detects external changes and refuses to overwrite symbolic links. Undo history lives in memory. There is no crash recovery.
+- **Saving and recovery.** The editor writes a temporary file in the same directory and uses `std.file.replaceFile` to replace the original. It stops a normal save if it detects external changes and refuses to overwrite symbolic links. Drafts preserve the text. Undo history lives in memory.
 - **Vim compatibility.** keditor supports common Vim commands but does not run Vimscript. Ordinary searches match literal text. Substitutions use `std.regex`. Case-insensitive matching covers ASCII letters.
 - **Display.** Positions use Unicode code points. Rendering accounts for grapheme clusters and terminal cell widths. Syntax highlighting works one line at a time. The terminal editor picks up a resize on the next input.
 - **Platform tests.** The [Windows console](tests/windows_smoke.kl) and [Unix pseudoterminal](tests/pty_smoke.kl) tests send keystrokes to the executable and check both the saved file and terminal mode restoration. On macOS, CI installs `gke` from the archive and launches it twice, first with no arguments and then with plugins in split panes.

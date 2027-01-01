@@ -180,3 +180,12 @@ def smallSplitFallsBackToActivePane(): Unit = {
   assertEquals(renderPair(v, other, 49, 20, true, false), render(v, 49, 20))
   assertEquals(renderPair(v, other, 80, 9, false, true), render(v, 80, 9))
 }
+
+@test
+def long_mixed_lines_keep_horizontal_coordinates() = {
+  val text = "駅" + "a".repeat(150000) + "\tB東京e\u0301Z"
+  val v = sample().copy(lines = Array#fromList([text]), row = 0, col = 150007, numbering = false)
+  val frame = render(v, 20, 4)
+  assertEquals(frame.left, 149992)
+  assert(contains(withoutStyles(frame.text), "B東京e\u0301Z"))
+}

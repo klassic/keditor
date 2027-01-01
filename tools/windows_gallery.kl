@@ -3,7 +3,7 @@ import std.gui.{nativeCanvas, monoTextWidth, drawMonoText, step, close, setWindo
 import std.image.{newImage, Pixel, writeImage}
 import std.dir.{deleteTree}
 import std.file.{temporaryDirectory, write}
-import desktop.{Desktop, createDesktop}
+import desktop.{Desktop, createDesktop, redraw}
 import desktop_grid.{CodeFont}
 import commands.{openDocument, execute}
 import session.{sendKeys}
@@ -29,7 +29,9 @@ def capture(app: Desktop, name: String): Unit = {
   setWindowSize(app.win, 899, 560)
   step(false)
   setWindowSize(app.win, 900, 560)
-  foreach(i in range(0, 100)) step(false)
+  foreach(i in range(0, 20)) step(false)
+  redraw(app)
+  foreach(i in range(0, 40)) step(false)
   val hwnd = GetAncestor(nativeCanvas(app.paper).handle, 2)
   assert(hwnd != 0L)
   val mem = calloc(1L, 64L)

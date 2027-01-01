@@ -1,0 +1,24 @@
+// Sample the process working set externally at each pause.
+import std.file.{temporaryDirectory, write}
+import std.dir.{deleteTree}
+import document
+import session.{sendKeys, editorFrame}
+
+val tmp = temporaryDirectory("ke stress ")
+{
+  val file = tmp + "/編集.txt"
+  write(file, "東京駅から歩く。\n".repeat(4000) + "END\n")
+  openBuffer("")
+  foreach(i in range(1, 3001)) {
+    openBuffer(file)
+    sendKeys("i開始<Esc>/END<CR>u")
+    editorFrame(92, 30)
+    assert(!dirty() && lines[0] == "東京駅から歩く。")
+    closeBuffer(false)
+    assert(bufferCount() == 1)
+    if(i % 250 == 0) {
+      println(i)
+      sleep(400)
+    }
+  }
+} cleanup deleteTree(tmp)

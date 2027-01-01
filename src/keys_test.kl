@@ -1,4 +1,5 @@
 import commands
+import std.bytes.{writeBytes}
 import document
 import keys
 import std.test.{assertEquals, assertFails}
@@ -338,4 +339,17 @@ def preview_panel_cancels_or_applies_checked_changes() = {
   typeKeys("u")
   assertEquals(lines.toList(), ["南口 南口", "南口"])
   assert(!dirty())
+}
+
+@test
+def utf8_validation_rejects_invalid_sequences_before_editing() = {
+  val file = temporaryFile()
+  {
+    write(file, "東京\t🙂e\u0301")
+    assertEquals(readText(file), "東京\t🙂e\u0301")
+    foreach(bytes in [[192B, 128B], [224B, 128B, 128B], [237B, 160B, 128B], [240B, 128B, 128B, 128B], [244B, 144B, 128B, 128B], [128B], [226B, 130B], [130B, 160B]]) {
+      writeBytes(file, Array#fromList(bytes))
+      assertFails(() => readText(file))
+    }
+  } cleanup delete(file)
 }
