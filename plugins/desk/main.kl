@@ -1,0 +1,28 @@
+import plugin_sdk.{serve, setting, insertAtCursor, selectRange}
+import plugin_api
+import std.time.{nowIso}
+import std.math.{max}
+
+def perform(doc: PluginRequest): PluginReply = {
+  if(doc.command == "Hello") return PluginReply { dialog = setting(doc, "greeting", "Hello World") }
+  if(doc.command == "Stamp") return insertAtCursor(doc, nowIso())
+  if(doc.command == "SelectLine") return selectRange(doc.row, 0, doc.row, max(0, length(doc.lines[doc.row]) - 1))
+  if(doc.command == "FindTodo") {
+    val problems: Array<PluginDiagnostic> = Array#empty()
+    foreach(i in range(0, doc.lines.size())) {
+      val col = indexOf(doc.lines[i], "TODO")
+      if(col >= 0) problems.push(PluginDiagnostic { row = i; col; message = doc.lines[i].take(140) })
+    }
+    return PluginReply { diagnostics = problems.toList(); message = "#{problems.size()} TODO lines" }
+  }
+  if(doc.command == "ToolVersion") {
+    val tool = setting(doc, "compiler", "")
+    if(!startsWith(tool, "/") && !(length(tool) > 2 && tool[1] == ":" && tool[2] == "/"))
+      return PluginReply { error = "Set the absolute official Klassic path with :pluginset desk compiler=/path/to/klassic" }
+    val result = Process#run(tool, ["--version"])
+    return PluginReply { message = trim(result.stdout) }
+  }
+  PluginReply { items = ["Hello   greeting", "Stamp   date and time", "FindTodo   list TODO locations", "SelectLine   select current line", "ToolVersion   compiler version"] }
+}
+
+serve((doc) => perform(doc))

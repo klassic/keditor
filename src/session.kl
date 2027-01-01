@@ -4,6 +4,7 @@ import std.math.{max, clamp}
 import screen.{render, renderPair, View, Frame}
 import document
 import recovery
+import catalog.{restoreCatalog}
 import preview.{highlights}
 import std.result.{attempt}
 import edit
@@ -20,6 +21,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
   val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
   val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
+    else if(panelTitle == "Installed") "Enter  inspect    e  enable    d  disable    r  reload    x  unregister"
     else if(resultsOpen()) "Enter  jump    :results  return to list    :back  original position"
     else if(panelTitle == "Searching") "Enter  refresh    Esc  cancel"
     else if(panelTitle == "Buffers") "Enter  switch    q  close"
@@ -131,6 +133,10 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
   }
   preferVim = config != "" || !startup.isEmpty()
   if(config != "") configure(filePath(config))
+  val warning = if(!rememberDesktop) "" else attempt(() => restoreCatalog()) match {
+    case Ok(message) => message
+    case Err(reason) => "Ignoring plugin catalog. " + reason
+  }
   if(files.size() == 0) files.push("")
   foreach(file in files) {
     if(file != "" && Dir#isDirectory(file)) {
@@ -139,7 +145,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     } else openDocument(file)
   }
   switchBuffer(0)
-  status = "F1  Help    i  Insert    :w  Save    :q  Quit"
+  status = if(warning != "") warning else "F1  Help    i  Insert    :w  Save    :q  Quit"
   foreach(action in startup) if(running) {
     if(action[0] == ":") {
       resetInput()

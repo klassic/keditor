@@ -5,6 +5,7 @@ import recovery.{recoverDraft}
 import edit
 import commands
 import plugins
+import catalog.{managedName, managedPath}
 import motion
 import completion
 import omni.{symbolMenu, filterSymbols}
@@ -97,7 +98,7 @@ def promptKey(key: String): Unit = {
     prompt = ""
     if(prefix == ":") {
       execute(text)
-      if(visual()) mode = "NORMAL"
+      if(visual() && !pluginSelected) mode = "NORMAL"
     } else {
       forward = prefix == "/"
       findNext(if(text == "") query else text, forward, countOrOne())
@@ -135,6 +136,17 @@ def promptKey(key: String): Unit = {
 }
 
 def panelKey(key: String): Unit = {
+  if(panelTitle == "Installed") {
+    if(key == "enter") return execute("inspect " + managedPath(panelRow))
+    if(["e", "d", "r", "x"].contains(key)) {
+      val action = if(key == "e") "enable" else if(key == "d") "disable" else if(key == "r") "reload" else "remove"
+      val name = managedName(panelRow)
+      execute(action + " " + name)
+      panel = Array#empty()
+      if(key != "x") execute("manage")
+      return ()
+    }
+  }
   if(panelTitle == "Searching") {
     if(key == "enter") { pollScan(50); return () }
     if(["q", "escape", "ctrl-c", "f1"].contains(key)) cancelScan()
@@ -145,6 +157,7 @@ def panelKey(key: String): Unit = {
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
     if(key == "enter" && panelTitle == "Outline") chooseOutline()
+    if(key == "enter" && panelTitle == "Diagnostics") chooseDiagnostic()
     if(key == "enter" && panelTitle == "Recovery") recoverDraft(panelRow)
     panel = Array#empty()
     clearPending()
@@ -487,7 +500,7 @@ def dispatch(key: String): Unit = {
     if(cmd != "") {
       sequence.clear()
       execute(if(visual() && mapped != "") "'<,'>" + cmd else cmd)
-      if(visual()) mode = "NORMAL"
+      if(visual() && !pluginSelected) mode = "NORMAL"
       return clearPending()
     }
   }

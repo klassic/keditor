@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "desk",
+  "release": "1.0.0",
+  "author": "keditor",
+  "description": "Messages, dates, selections and TODO locations",
+  "source": "https://github.com/klassic/keditor",
+  "program": "run",
+  "commands": [
+    "Hello",
+    "Stamp",
+    "FindTodo",
+    "SelectLine",
+    "ToolVersion",
+    "DeskHelp"
+  ],
+  "hooks": [],
+  "keys": {},
+  "completions": [
+    "keditor",
+    "KlassicEditor"
+  ],
+  "settings": {
+    "greeting": "Hello World"
+  }
+}

@@ -1,0 +1,76 @@
+import std.file.{temporaryDirectory, write, readAll}
+import std.dir.{deleteTree}
+import std.test.{assertEquals, assertFails}
+import std.process.{startProcess}
+import std.env.{getOrElse}
+import commands
+import keys.{feed}
+import session.{sendKeys}
+import document
+import plugins.{pluginHas, customWords}
+import catalog.{restoreCatalog}
+import edit.{mode}
+import omni.{compiler}
+
+val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+def exercise(dir: String): Unit = {
+  assertEquals(restoreCatalog(), "")
+  val manifest = replaceAll(Dir#current(), "\\", "/") + "/plugins/desk/desk.kplugin"
+  openBuffer("")
+  sendKeys("iHello<CR>駅 TODO<Esc>gg")
+  val before = fileText()
+  assertFails(() => execute("install desk"))
+  val copy = dir + "/example.kplugin"
+  val data = """{"version":1,"name":"sample","program":"","commands":[],"keys":{},"hooks":[],"filetype":{"patterns":["*.abc"],"syntax":"slash","words":"Test","comment":"//"}}"""
+  write(copy, data)
+  execute("inspect " + copy)
+  write(copy, data + " ")
+  assertFails(() => execute("install sample"))
+  execute("inspect " + manifest)
+  assert(!pluginHas("Hello"))
+  feed("escape")
+  execute("install desk")
+  execute("pluginset desk greeting=こんにちは")
+  execute("Hello")
+  assertEquals(pluginDialog, "こんにちは")
+  assert(customWords().contains(("keditor", "desk")))
+  execute("FindTodo")
+  assertEquals(panelTitle, "Diagnostics")
+  feed("enter")
+  assertEquals(row, 1)
+  assertEquals(col, 2)
+  sendKeys(":SelectLine<CR>")
+  assertEquals(mode, "VISUAL")
+  feed("escape")
+  execute("Stamp")
+  assert(fileText() != before)
+  sendKeys("u")
+  assertEquals(fileText(), before)
+  execute("pluginset desk compiler=" + replaceAll(compiler(), "\\", "/"))
+  execute("ToolVersion")
+  assert(contains(status, "klassic"))
+  val cli = Process#run("build/ke" + ext, ["--headless", "-c", "Stamp"])
+  assert(cli.exitCode == 0 && length(cli.stdout) > 10)
+  execute("manage")
+  feed("d")
+  assert(!pluginHas("Hello"))
+  val disabled = Process#run("build/ke" + ext, ["--headless", "-c", "Stamp"])
+  assert(disabled.exitCode != 0)
+  feed("e")
+  feed("r")
+  assert(pluginHas("Hello"))
+  feed("x")
+  assert(!pluginHas("Hello"))
+  assertEquals(fileText(), before)
+  assert(Dir#isFile(manifest))
+  assertEquals(trim(readAll(dir + "/plugins.json")), "[]")
+}
+if(args().isEmpty()) {
+  val root = temporaryDirectory("catalog")
+  {
+    val child = startProcess("build/catalog_test" + ext, [root], environment = %["KE_STATE_HOME": root, "KE_CONFIG": ""], joinErrors = true)
+    val output = child.exchange("")
+    if(child.wait() != 0) __fail(output)
+  } cleanup deleteTree(root)
+  println("Plugin inspection, settings, diagnostics, enable/disable, reload and removal passed")
+} else exercise(args()[0])

@@ -21,6 +21,14 @@ export def serve(handler: (PluginRequest) => PluginReply): Unit = {
 export def selectedRows(doc: PluginRequest): (Int, Int) =
   if(startsWith(doc.mode, "V")) (min(doc.row, doc.anchorRow), max(doc.row, doc.anchorRow)) else (doc.row, doc.row)
 
+export def setting(doc: PluginRequest, key: String, fallback: String): String = {
+  val values = doc.settings ?? return fallback
+  values.getOrElse(key, fallback)
+}
+
+export def selectRange(first: Int, from: Int, last: Int, to: Int, mode: String = "VISUAL"): PluginReply =
+  PluginReply { row = last; col = to; selection = PluginSelection { mode; row = first; col = from } }
+
 // The callback receives a one-based ordinal within the selection.
 export def mapLines(doc: PluginRequest, change: (Int, String) => String): PluginReply = {
   val (first, last) = selectedRows(doc)

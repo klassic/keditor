@@ -43,6 +43,20 @@ keditor の開発版と [Klassic 公式配布版](https://github.com/klassic/kla
 
 同梱の transform、hygiene、Markdown、JSON でもキー割り当て、保存フック、形式別コマンドを試せます。[通信仕様と使用例](README.md) を参照してください。
 
+## 導入と管理
+
+`:inspect /絶対パス/Name.kplugin` で、プログラムを起動せずに実行ファイル、コマンド、イベント、対応形式、配布元を確認します。`source`、`author`、`description`、`release` は自己申告です。配布元を別途確認し、信頼できる場合だけ Esc の後に `:install Name` を実行してください。指定した場所を登録するため、移動しないフォルダを選びます。
+
+Plugins → Manage installed plugins または `:manage` を開き、対象の行で Enter を押すと詳細を確認できます。d で無効化、e で有効化、r で再読み込み、x で登録を削除します。ファイルは削除しません。`:pluginset Name key=value` でマニフェストの `settings` にある初期値を上書きできます。設定と有効状態を `~/.keditor/plugins.json` に保存します。秘密情報は書き込まないでください。`--clean` では読み込みません。`:plugins` には設定ファイルと `--plugin-dir` から読み込んだものも表示されます。
+
+## 画面と操作の拡張
+
+[desk のサンプル](desk/main.kl) は `:Hello`、`:Stamp`、`:SelectLine`、`:FindTodo`、`:DeskHelp`、`:ToolVersion` を実装しています。最後の例では desk を単独で登録し、`:pluginset desk compiler=/公式配布版への絶対パス/klassic` を設定します。その実行ファイルに `--version` だけを渡し、本文は渡しません。desk の二重登録は避けてください。
+
+- `setting(doc, key, fallback)` で文字列の設定を読みます。`selectRange(first, from, last, to, mode)` は両端を含む選択範囲を返します。mode は VISUAL、V-LINE、V-BLOCK のいずれかで、省略すると VISUAL です。
+- 返信の `diagnostics` に `PluginDiagnostic { row; col; message }` のリストを渡すと、Enter で該当位置に移動できます。`items` は文字列の一覧、`message` はステータス行、`dialog` は GUI の通知画面です。端末では通知もステータス行に表示します。
+- 補完語は [desk の定義](desk/desk.kplugin)、構文強調とファイル名の指定は[形式別ガイド](FORMATS.md)を参照してください。`commands` にコマンドを宣言し、`keys` でキーを割り当てます。イベントは `hooks` で open、pre-write、post-write を選べます。たとえば `"keys":{"NORMAL f10":"Stamp"}` は F10、`"toolbar":["Stamp"]` は GUI のボタンに割り当てます。Commands メニューとツールバーは起動時に作られます。起動後に追加したコマンドはその場でコマンド行から実行できます。
+
 ## 配布と更新
 
 main.kl、SDK、API 定義、.kplugin、sample.txt、ライセンスを配布します。ローカルや GitHub の配布物を使う前に、配布元、版、コマンド、フック、ソースを確認してください。実行ファイルは利用者権限で起動し、環境変数とバッファ全体を受け取ります。タイムアウトしても外部への書き込みは取り消せません。

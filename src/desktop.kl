@@ -13,9 +13,10 @@ import screen.{gutterWidth, Pane, fitsPair, panePair}
 import motion.{Pos}
 import document
 import recovery.{protectDrafts}
-import std.gui.{every, contextMenu}
+import std.gui.{every, contextMenu, alert}
 import desktop_preferences
 import desktop_search.{findDialog}
+import plugins.{toolCommands, pluginCommands, pluginHas}
 import commands
 import keys.{feed, resetInput, failed, prompt}
 import desktop_input.{inputString, decide}
@@ -80,6 +81,11 @@ def resetDesktop(): Unit = {
 export def redraw(app: Desktop): Unit = {
   if(!isOpen(app.win)) return ()
   if(!running) return close(app.win)
+  if(pluginDialog != "") {
+    val detail = pluginDialog
+    pluginDialog = ""
+    alert(app.win, "Plugin", detail)
+  }
   typingMode()
   val light = theme == "light"
   if(theme != currentTheme) {
@@ -90,7 +96,7 @@ export def redraw(app: Desktop): Unit = {
   val next = (if(dirty()) "* " else "") + labelFor(active) + "  —  keditor   " + (if(standard) "Standard" else "Vim") + "  (F12)"
   if(title != next) { title = next; setText(app.win, title) }
   val available = filetypeCommands()
-  foreach((name, item) in app.actions) setEnabled(item, available.contains(name))
+  foreach((name, item) in app.actions) setEnabled(item, available.contains(name) || pluginHas(name))
   val (width, height) = canvasSize(app.paper)
   if(width < 10 || height < 10) return ()
   grid = gridSize(width, height, zoom, app.face)
@@ -113,10 +119,10 @@ def interact(app: Desktop, work: () => Unit): Unit = {
 }
 
 def command(app: Desktop, cmd: String): Unit = interact(app, () => {
-  val range = visual() && filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment")
+  val range = visual() && (pluginHas(cmd) || filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment"))
   if(!range) resetDesktop()
   execute(if(range) "'<,'>" + cmd else cmd)
-  if(range) resetInput()
+  if(range && !pluginSelected) resetInput()
 })
 
 def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
@@ -433,6 +439,19 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   app.actions.push(("definition", menuItem(plugins, "Go to definition", () => command(app, "definition"))))
   app.actions.push(("references", menuItem(plugins, "Find references", () => command(app, "references"))))
   menuItem(plugins, "Loaded plugins", () => command(app, "plugins"))
+  menuItem(plugins, "Manage installed plugins", () => command(app, "manage"))
+  menuItem(plugins, "New plugin…", () => {
+    val name = inputString(win, "New plugin command, e.g. NumberLines")
+    if(name != "") command(app, "pluginnew " + name)
+  })
+  menuItem(plugins, "Build and reload…", () => {
+    val name = inputString(win, "Plugin project name")
+    if(name != "") command(app, "pluginbuild " + name)
+  })
+  if(!pluginCommands().isEmpty()) {
+    val commandsMenu = menu(plugins, "Commands")
+    foreach(cmd in pluginCommands()) app.actions.push((cmd, menuItem(commandsMenu, cmd, () => command(app, cmd))))
+  }
   menuItem(plugins, "Reload", () => command(app, "reload"))
   menuItem(help, "Keyboard guide", () => command(app, "help"), "F1")
   button(bar, "", () => command(app, "enew")).icon("new").tooltip("New buffer")
@@ -450,6 +469,7 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   button(bar, "Split", () => command(app, if(other == null) "vs" else "only")).tooltip("Toggle split view")
   button(bar, "Mode  F12", () => toggleMode(app)).tooltip("Switch Standard / Vim")
   button(bar, "Help", () => command(app, "help")).tooltip("F1")
+  foreach(cmd in toolCommands()) app.actions.push((cmd, button(bar, cmd, () => command(app, cmd))))
   val context = contextMenu(paper)
   menuItem(context, "Copy", () => copyText(app, false))
   menuItem(context, "Cut", () => copyText(app, true))

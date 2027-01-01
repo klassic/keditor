@@ -15,6 +15,7 @@ import help
 import explorer
 import workspace
 import language
+import catalog
 import std.path.{dirname}
 
 export mutable running: Boolean = true
@@ -279,6 +280,12 @@ def context(name: String): PluginContext = PluginContext {
   path = name; lines; row; col; mode; anchorRow; anchorCol
 }
 
+export mutable pluginDialog: String = ""
+export mutable pluginSelected: Boolean = false
+val issuePositions: Array<Pos> = Array#empty()
+
+export def chooseDiagnostic(): Unit = position(issuePositions[panelRow])
+
 export def applyEffect(effect: PluginEffect): Unit = {
   if(!effect.ok) __fail(effect.message)
   foreach(option in effect.options) setOptions(option)
@@ -289,6 +296,27 @@ export def applyEffect(effect: PluginEffect): Unit = {
   }
   position(Pos { row = effect.row; col = effect.col }, inserting())
   if(effect.message != "") status = effect.message
+  val selected = effect.selection
+  if(selected != null) {
+    mode = selected.mode
+    anchorRow = selected.row
+    anchorCol = selected.col
+    pluginSelected = true
+  }
+  val items = effect.items ?? []
+  if(!items.isEmpty()) showPanel("Plugin", Array#fromList(items))
+  val diagnostics = effect.diagnostics ?? []
+  if(!diagnostics.isEmpty()) {
+    issuePositions.clear()
+    val labels: Array<String> = Array#empty()
+    foreach(issue in diagnostics) {
+      labels.push("#{issue.row + 1}:#{issue.col + 1}  " + issue.message)
+      issuePositions.push(Pos { row = issue.row; col = issue.col })
+    }
+    showPanel("Diagnostics", labels)
+  }
+  val dialog = effect.dialog ?? ""
+  if(dialog != "") { status = dialog; pluginDialog = dialog }
 }
 
 export def hooks(event: String, name: String): Unit = {
@@ -464,6 +492,7 @@ export def configure(file: String): Unit = {
 }
 
 export def execute(text: String): Unit = {
+  pluginSelected = false
   val r = parseRange(trimLeft(text))
   val cmd = r.rest
   if(cmd == "") {
@@ -556,6 +585,11 @@ export def execute(text: String): Unit = {
   else if(op == "Outline" && !pluginHas(op)) showOutline()
   else if(op == "Comment" && !pluginHas(op)) commentRows(r.first, r.last)
   else if(op == "plugins") showPanel("Plugins", Array#fromList(split(pluginList(), " | ")))
+  else if(op == "inspect") showPanel("Inspect", inspectPlugin(filePath(arg)))
+  else if(op == "install") { installPlugin(arg); status = "Installed " + arg }
+  else if(op == "manage") showPanel("Installed", managedPlugins())
+  else if(op == "pluginset") { configurePlugin(arg); status = "Plugin settings saved" }
+  else if(["enable", "disable", "remove"].contains(op)) { managePlugin(op, arg); status = "Plugin registry updated" }
   else if(op == "pluginnew") newProject(arg)
   else if(op == "pluginbuild") buildProject(arg)
   else if(op == "pluginsource" || op == "pluginsample") openBuffer(projectFolder(arg) + (if(op == "pluginsource") "/main.kl" else "/sample.txt"))
