@@ -4,6 +4,72 @@ import keys
 import std.file.{temporaryDirectory, write, readAll}
 import std.dir.{deleteTree}
 import std.test.{assertEquals, assertFails}
+import workspace.{searchFiles, advanceScan}
+import std.bytes.{appendBytes}
+
+@test
+def folder_search_yields_inside_a_file_without_losing_utf8_or_matches() = {
+  val root = temporaryDirectory("search")
+  {
+    val file = root + "/駅.txt"
+    // The first block ends inside 京, and the next line spans several blocks.
+    val first = "\ufeff" + "a".repeat(65529) + "東京駅\r\n"
+    write(file, first + "あ".repeat(60000) + "東京駅東京駅\n次の東京駅")
+    val job = searchFiles(root, "東京駅", false)
+    assert(!advanceScan(job, 0))
+    assert(!advanceScan(job, 0))
+    assert(job.hits.isEmpty())
+    assert(advanceScan(job, 3000))
+    assertEquals(job.skipped[0], 0)
+    assertEquals(job.hits.size(), 3)
+    assertEquals(job.hits[0].col, 65529)
+    assertEquals(job.hits[1].col, 60000)
+    assertEquals(job.hits[2].row, 2)
+    assertEquals(job.hits[2].col, 2)
+    appendBytes(file, Array#fromList([255B]))
+    val broken = searchFiles(root, "東京駅", false)
+    assert(advanceScan(broken, 3000))
+    assert(broken.hits.isEmpty() && broken.skipped[0] == 1)
+  } cleanup deleteTree(root)
+}
+
+@test
+def search_can_continue_while_typing_without_stealing_focus() = {
+  val root = temporaryDirectory("background")
+  {
+    resetInput()
+    singleWindow()
+    openBuffer("")
+    write(root + "/話.txt", "あいう\n終点")
+    execute("Ex " + root)
+    feed("escape")
+    execute("grep! 終点")
+    assert(panel.isEmpty())
+    execute("results")
+    assertEquals(panelTitle, "Searching")
+    feed("tab")
+    assert(panel.isEmpty())
+    feed("i")
+    feed("未")
+    val pos = here()
+    assert(pollScan(3000))
+    assertEquals(here(), pos)
+    assert(panel.isEmpty())
+    feed("稿")
+    feed("escape")
+    assertEquals(line(), "未稿")
+    execute("results")
+    assertEquals(panel.size(), 1)
+    feed("enter")
+    assertEquals(line(), "終点")
+    execute("back")
+    assertEquals(line(), "未稿")
+    execute("grep! 終点")
+    execute("grepstop")
+    assert(!pollScan(3000))
+    assert(panel.isEmpty() && dirty())
+  } cleanup deleteTree(root)
+}
 
 @test
 def file_operations_keep_edits_and_never_replace_an_existing_target() = {

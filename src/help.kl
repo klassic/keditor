@@ -28,6 +28,8 @@ EVERYDAY EDITING
   :Ex folder         Space expands a directory, Enter opens it
   :find mk           Fuzzy file search in the selected directory
   :grep [.kl] word   Search saved files. Enter continues, Esc cancels
+  :grep! word        Keep editing during search. :grepstop cancels
+  Tab in search      Return to the document while the search continues
   :results  :back    Return to results or to the original position
   :goto 12:4         Jump to line 12, character 4
   :preview a => b    Space toggles a change, Enter applies, Esc cancels

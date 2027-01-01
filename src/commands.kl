@@ -127,6 +127,8 @@ export def showPanel(title: String, content: Array<String>): Unit = {
 export def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
 
 mutable scan: Scan? = null
+mutable readyResults: Scan? = null
+mutable background = false
 mutable matches: Array<Hit> = Array#empty()
 mutable resultIndex = 0
 mutable resultTitle = ""
@@ -135,6 +137,17 @@ mutable origin: Window? = null
 
 export def cancelScan(): Unit = {
   scan = null
+  background = false
+}
+
+export def scanning(): Boolean = scan != null
+export def searchInBackground(): Boolean = background
+
+export def hideSearch(): Unit = {
+  if(scan == null) return ()
+  background = true
+  panel = Array#empty()
+  status = "Searching    :results to view    :grepstop to cancel"
 }
 
 export def resultsOpen(): Boolean = !panel.isEmpty() && startsWith(panelTitle, "Results  ")
@@ -159,23 +172,45 @@ export def presentHits(hits: Array<Hit>, description: String): Unit = {
   } else showResults()
 }
 
-export def pollScan(wait: Int = 0): Boolean = {
-  val job = scan ?? return false
-  if(!advanceScan(job, max(wait, 12))) {
-    panel[0] = "Found #{job.hits.size()}   Pending #{job.pending.size()}   Enter: continue    Esc: cancel"
-    return false
-  }
-  scan = null
+def showScan(job: Scan): Unit = {
   val note = if(job.hits.size() >= 5000) "First 5000" else "#{job.hits.size()}"
   presentHits(job.hits, note + "   skipped #{job.skipped[0]}")
+}
+
+def viewResults(): Unit = {
+  val job = scan
+  val ready = readyResults
+  if(job != null) {
+    background = false
+    showPanel("Searching", Array#fromList([scanStatus(job)]))
+  } else if(ready != null) {
+    readyResults = null
+    showScan(ready)
+  } else showResults()
+}
+
+export def pollScan(wait: Int = 0): Boolean = {
+  val job = scan ?? return false
+  if(!background && (panel.isEmpty() || panelTitle != "Searching")) { cancelScan(); return false }
+  if(!advanceScan(job, max(wait, 12))) {
+    if(!background) panel[0] = scanStatus(job)
+    return false
+  }
+  val hidden = background
+  cancelScan()
+  if(hidden) {
+    readyResults = job
+    status = "Found #{job.hits.size()}    :results to view"
+  } else showScan(job)
   true
 }
 
-def startScan(arg: String, names: Boolean): Unit = {
-  cancelScan()
+def startScan(arg: String, names: Boolean, hidden: Boolean): Unit = {
   val root = if(directory != "") directory else if(path == "" || dirname(path) == "") "." else dirname(path)
   scan = searchFiles(root, arg, names)
-  showPanel("Searching", Array#fromList(["Scanning " + root + "   Enter: refresh    Esc: cancel"]))
+  readyResults = null
+  if(hidden) return hideSearch()
+  viewResults()
   pollScan(50)
   ()
 }
@@ -618,8 +653,14 @@ export def execute(text: String): Unit = {
     val c = if(coords.size() > 1) coords[1].toIntOr(0) else 1
     if(r < 1 || r > lines.size() || c < 1 || coords.size() > 2) __fail("Use :goto line:column")
     position(Pos { row = r - 1; col = c - 1 })
-  } else if(op == "grep" || op == "find") startScan(arg, op == "find")
-  else if(op == "results") showResults()
+  } else if(op == "grep" || op == "find") startScan(arg, op == "find", force)
+  else if(op == "grepstop") {
+    if(scan == null) __fail("No search in progress")
+    cancelScan()
+    if(panelTitle == "Searching") panel = Array#empty()
+    status = "Search cancelled"
+  }
+  else if(op == "results") viewResults()
   else if(op == "back") goBack()
   else if(op == "ls" || op == "buffers") showBuffers()
   else if(op == "split" || op == "sp" || op == "vsplit" || op == "vs") splitWindow(op == "vsplit" || op == "vs", filePath(arg))

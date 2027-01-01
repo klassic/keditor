@@ -1,16 +1,21 @@
 module workspace
 
-import std.file.{fileInfo}
-import std.list.{sort}
+import std.file.{fileInfo, openFile, withFile}
+import std.bytes.{bytesOf, firstInvalid}
+import std.list.{sort, range}
 import std.result.{attempt}
-import document.{readText}
 import std.math.{max}
 
 export record Hit { file: String; row: Int; col: Int; label: String }
+record Progress {
+  offset: Long; size: Long; modified: Long; row: Int; column: Int
+  tail: String; matched: Boolean; hits: Array<Hit>
+}
 export record Scan {
   root: String; term: String; suffix: String; names: Boolean
   pending: Array<String>; hits: Array<Hit>
   skipped: Array<Int>
+  progress: Array<Progress>
 }
 
 def fuzzy(name: String, pattern: String): Boolean = {
@@ -28,12 +33,63 @@ export def searchFiles(root: String, arg: String, names: Boolean): Scan = {
   val suffix = if(splitAt > 0) substring(arg, 1, splitAt) else ""
   val term = if(splitAt > 0) arg.drop(splitAt + 2) else arg
   if(term == "" && !names) __fail("Use :grep [.kl] text or :grep text")
-  Scan { root; term; suffix; names; pending = Array#fromList([root]); hits = Array#empty(); skipped = Array#fromList([0]) }
+  Scan { root; term; suffix; names; pending = Array#fromList([root]); hits = Array#empty(); skipped = Array#fromList([0]); progress = Array#empty() }
+}
+
+// Keep only the end of an unfinished line, with enough overlap to find
+// a term spanning blocks and show some context before the match.
+def scanBlock(job: Scan, file: String, relative: String, previous: Progress, raw: String): Progress = {
+  val invalid = firstInvalid(bytesOf(raw))
+  if(invalid >= 0 && (invalid == 0 || raw.byteLength() - invalid > 3 ||
+    previous.offset + long(raw.byteLength()) >= previous.size)) __fail("Invalid UTF-8")
+  // readSome can split a code point. Resume at the first incomplete byte.
+  val valid = if(invalid < 0) raw else raw.byteSlice(0, invalid)
+  if(valid == "" || contains(valid, "\u0000")) __fail("Binary or truncated file")
+  val chunk = if(previous.offset == 0L && startsWith(valid, "\ufeff")) valid.drop(1) else valid
+  val offset = previous.offset + long(valid.byteLength())
+  if(previous.hits.size() + job.hits.size() >= 5000) return previous.copy(offset = offset)
+  val keep = length(job.term) + 30
+  // The common case is a whole block with no matches. Only its final
+  // partial line needs to be carried forward.
+  if(!contains(previous.tail + chunk, job.term)) {
+    val breaks = chunk.count("\n")
+    if(breaks == 0 && previous.matched) return previous.copy(offset = offset)
+    val last = if(breaks == 0) previous.tail + chunk else chunk.drop(lastIndexOf(chunk, "\n") + 1)
+    val start = max(0, length(last) - keep)
+    return previous.copy(offset = offset, row = previous.row + breaks, matched = false,
+      tail = last.drop(start), column = start + (if(breaks == 0) previous.column else 0))
+  }
+  val parts = Array#fromList(split(chunk, "\n"))
+  mutable matched = previous.matched
+  mutable column = previous.column
+  mutable tail = previous.tail
+  mutable row = previous.row
+  foreach(i in range(0, parts.size())) {
+    if(i > 0) { row += 1; column = 0; tail = ""; matched = false }
+    if(matched || previous.hits.size() + job.hits.size() >= 5000) continue
+    val line = tail + parts[i]
+    val at = indexOf(line, job.term)
+    if(at >= 0) {
+      val col = column + at
+      val context = line.drop(max(0, at - 30)).take(140).withoutSuffix("\r")
+      previous.hits.push(Hit { file; row; col; label = "#{relative}:#{row + 1}:#{col + 1}   " + context })
+      matched = true
+      tail = ""
+    } else if(i + 1 == parts.size()) {
+      val start = max(0, length(line) - keep)
+      tail = line.drop(start)
+      column += start
+    }
+  }
+  previous.copy(row = row, column = column, tail = tail, matched = matched, offset = offset)
 }
 
 def visit(job: Scan, file: String): Unit = {
+  val partial = if(job.progress.isEmpty()) null else job.progress.pop()
   val info = fileInfo(file, false)
   if(info == null || info.isLink) { job.skipped[0] += 1; return () }
+  if(partial != null && (!info.isFile || info.size != partial.size || info.modified != partial.modified))
+    __fail("File changed during search")
   if(info.isDirectory) {
     val entries = Array#fromList(sort(Dir#list(file)))
     while(!entries.isEmpty()) {
@@ -48,20 +104,34 @@ def visit(job: Scan, file: String): Unit = {
     if(fuzzy(relative, job.term)) job.hits.push(Hit { file; row = 0; col = 0; label = relative })
     return ()
   }
-  val body = readText(file)
-  mutable lineNo = 0
-  foreach(line in body.lines()) {
-    if(job.hits.size() >= 5000) break
-    val column = indexOf(line, job.term)
-    if(column >= 0) {
-      val context = line.drop(max(0, column - 30)).take(140)
-      job.hits.push(Hit { file; row = lineNo; col = column; label = "#{relative}:#{lineNo + 1}:#{column + 1}   " + context })
-    }
-    lineNo += 1
+  if(info.size == 0L) return ()
+  val cursor = partial ?? Progress {
+    offset = 0L; size = info.size; modified = info.modified; row = 0; column = 0
+    tail = ""; matched = false; hits = Array#empty()
+  }
+  val raw = withFile(openFile(file), (input) => {
+    if(cursor.offset > 0L) input.seek(cursor.offset)
+    input.readSome()
+  })
+  val next = scanBlock(job, file, relative, cursor, raw)
+  if(next.offset < info.size) {
+    job.pending.push(file)
+    job.progress.push(next)
+  } else {
+    // Publish only after validating the entire file, including the last byte.
+    foreach(hit in next.hits) job.hits.push(hit)
   }
 }
 
-// Yield between files. A discarded job holds no threads or file handles.
+export def scanStatus(job: Scan): String = {
+  val progress = if(job.progress.isEmpty()) "" else {
+    val p = job.progress[0]
+    "  #{p.offset / 1024L}/#{p.size / 1024L} KiB"
+  }
+  "Found #{job.hits.size()}   Pending #{job.pending.size()}" + progress + "   Enter: continue    Esc: cancel"
+}
+
+// Yield between 64 KiB blocks. A discarded job holds no threads or handles.
 export def advanceScan(job: Scan, millis: Int): Boolean = {
   val until = Time#nowMillis() + long(millis)
   while(!job.pending.isEmpty() && job.hits.size() < 5000) {

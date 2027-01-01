@@ -10,7 +10,7 @@ import desktop_preferences.{loadSettings, standard}
 import document
 import edit.{mode}
 import keys.{failed}
-import commands.{openDocument}
+import commands.{openDocument, execute, scanning, panel}
 
 val tmp = temporaryDirectory("ke standard ")
 {
@@ -149,6 +149,23 @@ val tmp = temporaryDirectory("ke standard ")
       assert(!dirty())
       println("Automatic IME cancellation, commit, Right and Undo passed")
     }
+    send("End")
+    execute("grep! 新しい版")
+    assert(scanning() && panel.isEmpty())
+    send("T")
+    foreach(i in range(0, 60)) {
+      if(!scanning()) break
+      sleep(15)
+      step(false)
+    }
+    assert(!scanning() && panel.isEmpty())
+    send("X")
+    assertEquals(fileText(), "新しい版ztx\n")
+    execute("results")
+    assertEquals(panel.size(), 1)
+    assert(contains(panel[0], "複製.txt"))
+    send("Escape")
+    println("The document kept focus while a folder search ran")
   } cleanup {
     if(clipboard() == "hi") setClipboard(before)
     close(app.win)

@@ -1,0 +1,24 @@
+// Measure work between opportunities to cancel, including a long UTF-8 line.
+import std.file.{temporaryDirectory, write}
+import std.dir.{deleteTree}
+import std.time.{nowMillis}
+import workspace.{searchFiles, advanceScan}
+
+val root = temporaryDirectory("ke search ")
+{
+  write(root + "/駅.txt", "東京駅\r\n".repeat(5000000) + "あ".repeat(15000000) + "終点")
+  val job = searchFiles(root, "終点", false)
+  val started = nowMillis()
+  mutable longest = 0L
+  mutable count = 0
+  mutable done = false
+  while(!done) {
+    val begin = nowMillis()
+    done = advanceScan(job, 12)
+    val elapsed = nowMillis() - begin
+    if(elapsed > longest) longest = elapsed
+    count += 1
+  }
+  assert(job.hits.size() == 1 && job.hits[0].row == 5000000 && job.hits[0].col == 15000000)
+  println("100 MB, #{count} passes, #{longest} ms longest, #{nowMillis() - started} ms total")
+} cleanup deleteTree(root)

@@ -98,7 +98,7 @@ export def redraw(app: Desktop): Unit = {
   val next = (if(dirty()) "* " else "") + labelFor(active) + "  —  keditor   " + (if(standard) "Standard" else "Vim") + "  (F12)"
   if(title != next) { title = next; setText(app.win, title) }
   val available = filetypeCommands()
-  foreach((name, item) in app.actions) setEnabled(item, available.contains(name) || pluginHas(name))
+  foreach((name, item) in app.actions) setEnabled(item, if(name == "grepstop") scanning() else available.contains(name) || pluginHas(name))
   val (width, height) = canvasSize(app.paper)
   if(width < 10 || height < 10) return ()
   preparePanels(width)
@@ -301,7 +301,7 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
 def palette(app: Desktop): Unit = {
   val basic = ["New buffer", "Open file", "Save", "Save as", "Copy", "Cut", "Paste", "Select all", "Undo", "Redo", "Find and replace", "Find file", "Search folder", "Settings", "Switch Standard / Vim"]
   val more = ["duplicate", "moveup", "movedown", "sort", "recent", "resume", "pin", "reopen", "results", "back", "vs", "sp", "only", "wincmd", "buffers", "diskdiff", "recover", "plugins", "manage", "help"]
-  val choice = paletteChoice(app.win, basic + more + filetypeCommands() + pluginCommands())
+  val choice = paletteChoice(app.win, basic + (if(scanning()) ["Stop search"] else []) + more + filetypeCommands() + pluginCommands())
   if(choice == "New buffer") command(app, "enew")
   else if(choice == "Open file") loadFiles(app, openFiles(app.win))
   else if(choice == "Save" || choice == "Save as") saveCurrent(app, choice == "Save as")
@@ -311,6 +311,7 @@ def palette(app: Desktop): Unit = {
   else if(choice == "Undo" || choice == "Redo") command(app, toLowerCase(choice))
   else if(choice == "Find and replace") findText(app)
   else if(choice == "Search folder" || choice == "Find file") folderQuery(app, choice == "Find file")
+  else if(choice == "Stop search") interact(app, () => execute("grepstop"))
   else if(choice == "Settings") interact(app, () => preferences(app.win))
   else if(choice == "Switch Standard / Vim") toggleMode(app)
   else if(choice != "") command(app, choice)
@@ -487,6 +488,7 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desk
   menuItem(file, "Find file…", () => folderQuery(app, true))
   menuItem(file, "Search folder…", () => folderQuery(app, false))
   menuItem(file, "Search results", () => command(app, "results"))
+  app.actions.push(("grepstop", menuItem(file, "Stop search", () => interact(app, () => execute("grepstop")))))
   menuItem(file, "Back to previous position", () => command(app, "back"))
   menuItem(file, "Pin / unpin tab", () => command(app, "pin"))
   menuItem(file, "Reopen closed file", () => command(app, "reopen"), "Ctrl+Shift+T")
@@ -613,7 +615,9 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null): Desk
   onFilesDropped(win, (paths) => loadFiles(app, paths))
   onClose(win, () => requestClose(app))
   every(win, 750, () => protectDrafts())
-  every(win, 100, () => { if(pollScan()) redraw(app) })
+  every(win, 20, () => {
+    if(scanning() && (pollScan() || !searchInBackground())) redraw(app)
+  })
   every(win, 75, () => {
     val e = dragEvent
     if(e != null && dragging) {

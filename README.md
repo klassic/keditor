@@ -61,6 +61,8 @@ View → Settings also controls wrapping, whitespace marks, indentation guides, 
 
 Choose File → Choose folder or run `:Ex directory`, then press Esc to return to the document. Use `:find mkl` to match those letters in order in relative paths. Use `:grep station` to search saved files, or `:grep [.kl] station` to filter by suffix. Searches skip hidden entries and links and stop at 5,000 matching lines. In the terminal press Enter to continue a long scan or Esc to cancel.
 
+To keep editing, press Tab while the search is running, or start with `:grep! station` or `:find! mkl`. The GUI continues automatically. In the terminal each key advances the search. Use `:results` to see progress or results, and File → Stop search or `:grepstop` to cancel. Searches read at most 64 KiB at a time. Files that change size or modification time between blocks are skipped.
+
 Press Enter on a result to jump there. Use `:results` for the list and `:back` for your original position. Use `:goto 12:4` for line 12, character 4. Drag a tab or run `:tabmove 2` to reorder it. Use `:pin` to toggle close protection and `:reopen` to reopen a closed file from disk.
 
 Toggle the sidebar with View → File tree. Click a folder to expand or collapse it, or the heading to refresh. Drag the sidebar edge or a split divider to resize it. In the `:Ex` browser press Space on a folder to toggle it.

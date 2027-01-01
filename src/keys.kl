@@ -56,7 +56,7 @@ def clearPending(): Unit = {
 }
 
 export def resetInput(): Unit = {
-  cancelScan()
+  if(!searchInBackground()) cancelScan()
   menu = null
   if(inserting()) finishInsert()
   mode = "NORMAL"
@@ -148,6 +148,7 @@ def panelKey(key: String): Unit = {
     }
   }
   if(panelTitle == "Searching") {
+    if(key == "tab") return hideSearch()
     if(key == "enter") { pollScan(50); return () }
     if(["q", "escape", "ctrl-c", "f1"].contains(key)) cancelScan()
   }
