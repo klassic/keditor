@@ -1,0 +1,30 @@
+// Issue #1: AppKit could abort on the first fixed-pitch font lookup.
+// Exercise the tab label and editor text on one canvas before the first paint.
+import std.gui.{window, canvas, drawText, drawMonoText, textWidth, monoTextWidth, onPress, pressAt, show, step, isOpen, close}
+import std.test.{assertEquals}
+
+val win = window("keditor canvas", 360, 180)
+{
+  val paper = canvas(win, 320, 120)
+  val narrow = "iiiiii"
+  val wide = "WWWWWW"
+  drawText(paper, 8, 8, "notes.kl", 10, "#343434", true)
+  assert(textWidth(narrow, 12) < textWidth(wide, 12))
+  foreach(bold in [false, true]) {
+    val width = monoTextWidth(narrow, 12, bold)
+    assert(width > 0)
+    assertEquals(monoTextWidth(wide, 12, bold), width)
+    val y = if(bold) 68 else 42
+    drawMonoText(paper, 8, y, narrow + " " + wide + "  東京", 12, "#171B24", bold)
+  }
+
+  mutable pressed = false
+  onPress(paper, (x, y) => { pressed = x == 24 && y == 48 })
+  show(win)
+  step(false)
+  assert(isOpen(win))
+  pressAt(paper, 24, 48)
+  step(false)
+  assert(pressed)
+} cleanup close(win)
+println("Canvas font measurement, drawing and input passed")

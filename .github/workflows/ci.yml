@@ -4,31 +4,54 @@ permissions:
   contents: read
 jobs:
   editor:
+    name: editor (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            asset: x86_64-unknown-linux-musl.tar.gz
+            sha256: b20ded812af86bef9d37a3ccdac8b815245953b26714338c593aaade76737913
+          - os: ubuntu-24.04-arm
+            asset: aarch64-unknown-linux-musl.tar.gz
+            sha256: cd1b3a98581ae4c1b73a501ddd33e74eb380954edbe3087a77a3dac604ee4405
+          - os: windows-latest
+            asset: x86_64-pc-windows-msvc.zip
+            sha256: 930177e13eff8de9486b26e14aee3767ba7ab3c6da9e0560b720d36dcac58c57
+          - os: macos-latest
+            asset: aarch64-apple-darwin.tar.gz
+            sha256: b622f8d230a052c2b6d92e59e1a1c1f894aad8b1552d581ad2212605da29a092
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: klassic/klassic@1ee6b58a01881039c5d2ce7fa1b3bf08e87faf35 # v0.17.0
-        with:
-          version: v0.17.0
+      - name: Install the official Klassic release
+        shell: bash
+        env:
+          VERSION: v0.17.0
+          ASSET: ${{ matrix.asset }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/klassic"
+          cd "$RUNNER_TEMP/klassic"
+          archive="klassic-$VERSION-$ASSET"
+          curl -fsSL --retry 3 "https://github.com/klassic/klassic/releases/download/$VERSION/$archive" -o "$archive"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "$SHA256  $archive" | shasum -a 256 -c -
+          else
+            echo "$SHA256  $archive" | sha256sum -c -
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            unzip -q "$archive"
+          else
+            tar -xzf "$archive"
+          fi
+          echo "$RUNNER_TEMP/klassic" >> "$GITHUB_PATH"
       - run: klassic --version
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y libgtk-3-0 xvfb xauth
-      - name: Check out the matching AppKit canvas test
-        if: runner.os == 'macOS'
-        uses: actions/checkout@v4
-        with:
-          repository: klassic/klassic
-          ref: 1ee6b58a01881039c5d2ce7fa1b3bf08e87faf35
-          path: build/compiler
-          sparse-checkout: tests/gui/alone
-      - if: runner.os == 'macOS'
-        run: klassic --deny-warnings build/compiler/tests/gui/alone/canvas.kl
-      - run: klassic build.kl --test --require-mono --package
+      - name: Build, run canvas and editor tests, and package
+        run: klassic build.kl --test --require-mono --package
       - name: Launch the installed macOS editor with no arguments and with split panes
         if: runner.os == 'macOS'
         run: |
