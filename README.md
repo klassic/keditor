@@ -45,6 +45,16 @@ Press Ctrl-H in Standard mode or choose Edit → Find and replace. Enter a searc
 
 In Vim or the terminal use `:preview [iw] Tokyo => 東京`. The optional flags are `i` for case-insensitive, `w` for whole words, and `r` for regular expressions with captures such as `\1`. Run the command from Visual mode to limit it to the selection. Move with j/k, toggle with Space, then press Enter to apply or Esc to cancel.
 
+### Working across files
+
+Choose File → Choose folder or run `:Ex directory`, then press Esc to return to the document. Use `:find mkl` to match those letters in order in relative paths. Use `:grep station` to search saved files, or `:grep [.kl] station` to filter by suffix. Searches skip hidden entries and links and stop at 5,000 matching lines. In the terminal press Enter to continue a long scan or Esc to cancel.
+
+Press Enter on a result to jump there. Use `:results` for the list and `:back` for your original position. Use `:goto 12:4` for line 12, character 4. Drag a tab or run `:tabmove 2` to reorder it. Use `:pin` to toggle close protection and `:reopen` to reopen a closed file from disk.
+
+### Editing Klassic code
+
+Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path. The editor sends the current .kl document and other open .kl files in the same directory to the local language server. Press Ctrl-X then Ctrl-O in Insert mode for completion. Use `:definition` to jump to a definition, `:references` for a reference list and `:Outline` for document symbols. Select a diagnostic from `:Check` and press Enter to jump to it. Use `:Format` before saving. Ctrl-N still offers word completion when the language server is unavailable.
+
 ### Saving and recovery
 
 After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline. Convert other encodings to UTF-8 before opening.

@@ -47,7 +47,10 @@ val otherFile = folder + "/words.kl"
     dropFiles(app.win, [otherFile])
     step(false)
     assertEquals(active, 1)
-    foreach((cmd, item) in app.actions) if(cmd == "Format") assert(!isEnabled(item))
+    foreach((cmd, item) in app.actions) {
+      if(["Format", "Check", "Outline", "definition", "references"].contains(cmd)) assert(isEnabled(item))
+      if(cmd == "Minify") assert(!isEnabled(item))
+    }
     send("Shift+O")
     foreach(key in ["P", "R", "I", "Tab", "Escape"]) send(key)
     assertEquals(lines[0], "println")
