@@ -55,6 +55,7 @@ def clearPending(): Unit = {
 }
 
 export def resetInput(): Unit = {
+  cancelScan()
   menu = null
   if(inserting()) finishInsert()
   mode = "NORMAL"
@@ -134,6 +135,11 @@ def promptKey(key: String): Unit = {
 }
 
 def panelKey(key: String): Unit = {
+  if(panelTitle == "Searching") {
+    if(key == "enter") { pollScan(50); return () }
+    if(["q", "escape", "ctrl-c", "f1"].contains(key)) cancelScan()
+  }
+  if(resultsOpen() && key == "enter") return chooseResult()
   if(panelTitle == "Replace" && [" ", "enter", "escape", "ctrl-c", "q"].contains(key)) return previewKey(key)
   if(exploring() && (key == "enter" || key == "-" || key == ".")) return chooseFile(key)
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {

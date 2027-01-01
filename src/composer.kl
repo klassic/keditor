@@ -15,13 +15,13 @@ export record EditorArea { paper: Widget; field: Widget }
 
 export def editorArea(win: Widget): EditorArea = {
   val holder = panel(win).grow()
-  val field = textField(holder)
+  val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val front = if(windows) textField(holder) else null
   val paper = canvas(holder, 300, 180)
+  val field = front ?? textField(holder)
   setAccessibleName(field, "Compose text at the caret. Enter to insert. Ctrl+I to cancel.")
   setVisible(field, false)
   place(paper, 0, 0, 300, 180)
-  // A panel doesn't receive resize callbacks on Windows 0.17.0.
-  // The window includes the toolbar in its logical client size.
   onResize(holder, (w, h) => place(paper, 0, 0, max(1, w), max(1, h)))
   EditorArea { paper; field }
 }

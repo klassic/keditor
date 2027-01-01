@@ -17,7 +17,7 @@ export def decide(owner: Widget, title: String, message: String, choices: List<S
 
 // A native entry field also accepts IME composition on backends whose
 // canvas only receives individual key events.
-export def inputString(win: Widget): String = prompt(win, "Insert text at the cursor") match {
+export def inputString(win: Widget, message: String = "Insert text at the cursor"): String = prompt(win, message) match {
   case None => ""
   case Some(value) => value
 }

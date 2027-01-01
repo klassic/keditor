@@ -1,0 +1,59 @@
+import commands
+import document
+import keys
+import std.file.{temporaryDirectory, write}
+import std.dir.{deleteTree}
+import std.test.{assertEquals, assertFails}
+
+@test
+def folder_search_returns_to_the_row_and_origin() = {
+  val tmp = temporaryDirectory("work")
+  {
+    singleWindow()
+    resetInput()
+    Dir#mkdirs(tmp + "/東")
+    Dir#mkdirs(tmp + "/西")
+    write(tmp + "/東/main.kl", "東\n駅\n")
+    write(tmp + "/西/main.kl", "西\n東京駅\n")
+    write(tmp + "/notes.txt", "駅\n")
+    execute("Ex " + tmp)
+    feed("escape")
+    execute("e " + tmp + "/東/main.kl")
+    val first = active
+    execute("vs " + tmp + "/西/main.kl")
+    execute("goto 2:2")
+    assertEquals(col, 1)
+    execute("grep [.kl] 駅")
+    if(panelTitle == "Searching") assert(pollScan(3000))
+    assertEquals(panel.size(), 2)
+    feed("enter")
+    assertEquals(active, first)
+    assertEquals(row, 1)
+    execute("results")
+    feed("j")
+    feed("enter")
+    assertEquals(col, 2)
+    execute("back")
+    assertEquals(line(), "東京駅")
+    assertEquals(col, 1)
+    execute("find 西mk")
+    if(panelTitle == "Searching") assert(pollScan(3000))
+    assertEquals(panel.size(), 1)
+    feed("enter")
+    assertEquals(line(), "西")
+    execute("pin")
+    assertFails(() => execute("bd"))
+    execute("pin")
+    execute("tabmove #{first + 1}")
+    assertEquals(active, first)
+    focusOther()
+    assertEquals(line(), "東")
+    focusOther()
+    execute("bd")
+    execute("reopen")
+    assertEquals(line(), "西")
+    singleWindow()
+    execute("bd")
+    execute("bd")
+  } cleanup deleteTree(tmp)
+}

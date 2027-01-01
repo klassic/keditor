@@ -13,6 +13,7 @@ import workshop
 import std.math.{max, min}
 import help
 import explorer
+import workspace
 import std.path.{dirname}
 
 export mutable running: Boolean = true
@@ -95,6 +96,85 @@ export def showPanel(title: String, content: Array<String>): Unit = {
 }
 
 export def exploring(): Boolean = panel.size() > 0 && startsWith(panelTitle, "Files  ")
+
+mutable scan: Scan? = null
+mutable matches: Array<Hit> = Array#empty()
+mutable resultIndex = 0
+mutable resultTitle = ""
+mutable originId = -1
+mutable origin: Window? = null
+
+export def cancelScan(): Unit = {
+  val job = scan ?? return ()
+  job.cancel.close()
+  scan = null
+}
+
+export def resultsOpen(): Boolean = !panel.isEmpty() && startsWith(panelTitle, "Results  ")
+
+def showResults(): Unit = {
+  if(matches.isEmpty()) __fail("No results")
+  val labels: Array<String> = Array#empty()
+  foreach(hit in matches) labels.push(hit.label)
+  showPanel(resultTitle, labels)
+  panelRow = resultIndex
+}
+
+export def presentHits(hits: Array<Hit>, description: String): Unit = {
+  origin = windowHere()
+  originId = bufferAt(active).uid
+  matches = hits
+  resultIndex = 0
+  resultTitle = "Results  " + description
+  if(hits.isEmpty()) {
+    panel = Array#empty()
+    status = "No results  " + description
+  } else showResults()
+}
+
+export def pollScan(wait: Int = 0): Boolean = {
+  val job = scan ?? return false
+  if(wait == 0 && job.results.size() == 0) return false
+  job.results.receiveWithin(wait) match {
+    case None => false
+    case Some(batch) => {
+      scan = null
+      val note = if(batch.hits.size() >= 5000) "First 5000" else "#{batch.hits.size()}"
+      presentHits(batch.hits, note + "   skipped #{batch.skipped}")
+      true
+    }
+  }
+}
+
+def startScan(arg: String, names: Boolean): Unit = {
+  cancelScan()
+  val root = if(directory != "") directory else if(path == "" || dirname(path) == "") "." else dirname(path)
+  scan = searchFiles(root, arg, names)
+  showPanel("Searching", Array#fromList(["Scanning " + root + "   Enter: refresh    Esc: cancel"]))
+  pollScan(50)
+  ()
+}
+
+export def chooseResult(): Unit = {
+  resultIndex = panelRow
+  val hit = matches[resultIndex]
+  openDocument(hit.file)
+  position(Pos { row = hit.row; col = hit.col })
+  panel = Array#empty()
+  status = ":results  list    :back  return to previous position"
+}
+
+def goBack(): Unit = {
+  val w = origin ?? __fail("No previous position")
+  foreach(i in range(0, bufferCount())) if(bufferAt(i).uid == originId) {
+    switchBuffer(i)
+    position(w.cursor)
+    top = w.top
+    left = w.left
+    return ()
+  }
+  __fail("Previous buffer was closed")
+}
 
 export def explore(folder: String): Unit = {
   val page = browse(if(folder == "") "." else folder, showHidden)
@@ -193,7 +273,8 @@ export def applyEffect(effect: PluginEffect): Unit = {
   if(!effect.ok) __fail(effect.message)
   foreach(option in effect.options) setOptions(option)
   if(effect.changed) {
-    if(inserting()) beginInsertEdit() else checkpoint()
+    checkpoint()
+    if(inserting()) startInsert(mode == "REPLACE")
     lines = effect.lines
   }
   position(Pos { row = effect.row; col = effect.col }, inserting())
@@ -411,6 +492,18 @@ export def execute(text: String): Unit = {
   else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount())
   else if(op == "b" || op == "buffer") switchBuffer(if(arg.isInteger()) arg.toInt() - 1 else findBuffer(name))
   else if(op == "bd" || op == "bdelete") closeBuffer(force)
+  else if(op == "pin") pinTab()
+  else if(op == "reopen") reopenTab()
+  else if(op == "tabmove") moveTab(arg.toIntOr(0) - 1)
+  else if(op == "goto") {
+    val coords = split(arg, ":")
+    val r = coords[0].toIntOr(0)
+    val c = if(coords.size() > 1) coords[1].toIntOr(0) else 1
+    if(r < 1 || r > lines.size() || c < 1 || coords.size() > 2) __fail("Use :goto line:column")
+    position(Pos { row = r - 1; col = c - 1 })
+  } else if(op == "grep" || op == "find") startScan(arg, op == "find")
+  else if(op == "results") showResults()
+  else if(op == "back") goBack()
   else if(op == "ls" || op == "buffers") showBuffers()
   else if(op == "split" || op == "sp" || op == "vsplit" || op == "vs") splitWindow(op == "vsplit" || op == "vs", filePath(arg))
   else if(op == "only" || op == "on") singleWindow()

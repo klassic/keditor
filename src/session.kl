@@ -20,6 +20,8 @@ export def editorFrame(width: Int, height: Int): Frame = {
     else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
   val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
   val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
+    else if(resultsOpen()) "Enter  jump    :results  return to list    :back  original position"
+    else if(panelTitle == "Searching") "Enter  refresh    Esc  cancel"
     else if(panelTitle == "Buffers") "Enter  switch    q  close"
     else if(panelTitle == "Outline") "Enter  jump    q  close"
     else if(exploring()) "Enter  open    -  parent    .  hidden    q  close" else "j/k  scroll    q  close"

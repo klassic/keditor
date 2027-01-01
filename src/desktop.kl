@@ -2,8 +2,8 @@ module desktop
 
 import std.gui.{Widget, MouseEvent, KeyEvent, window, menu, menuItem, menuSeparator, toolbar, button, separator, canvasSize, clear, drawText, drawIcon, fillRect, fillOval, setText, setTheme, setAccent, setAccessibleName, openFiles, saveFile, confirmDanger, setClipboard, clipboard, onMouse, onKey, onClose, onResize, onFilesDropped, shortcut, focus, show, close, isOpen}
 import std.math.{clamp, min, max}
-import std.gui.{setEnabled, place, isVisible}
-import std.path.{basename}
+import std.gui.{setEnabled, place, isVisible, openFolder, rememberWindow, windowSize}
+import std.path.{basename, dirname}
 import std.unicode.{cutToWidth}
 import std.result.{attempt}
 import desktop_grid
@@ -28,12 +28,17 @@ mutable tabsFrom = 0
 mutable tabCount = 0
 mutable tabWidth = 178
 mutable dragging = false
+mutable movingTab = false
 mutable title = ""
 mutable currentTheme = ""
 
-def labelFor(i: Int): String = {
-  val name = bufferPath(i)
-  if(name == "") "Untitled #{i + 1}" else basename(replaceAll(name, "\\", "/"))
+export def labelFor(i: Int): String = {
+  val name = filePath(bufferPath(i))
+  if(name == "") return "Untitled #{i + 1}"
+  val base = basename(name)
+  foreach(n in range(0, bufferCount())) if(i != n && basename(filePath(bufferPath(n))) == base)
+    return basename(dirname(name)) + "/" + base
+  base
 }
 
 def tabs(paper: Widget, light: Boolean): Unit = {
@@ -54,7 +59,8 @@ def tabs(paper: Widget, light: Boolean): Unit = {
     }
     drawIcon(paper, "file", x + 10, 11, 16, if(selected) accent(light) else muted)
     drawText(paper, x + 32, 9, cutToWidth(labelFor(i), max(1, (tabWidth - 59) / 9), "…"), 10, if(selected) text else muted, selected)
-    if(bufferDirty(i)) fillOval(paper, x + tabWidth - 19, 15, 8, 8, accent(light))
+    if(pinned(i)) drawText(paper, x + tabWidth - 26, 9, if(bufferDirty(i)) "P*" else "P", 10, accent(light), true)
+    else if(bufferDirty(i)) fillOval(paper, x + tabWidth - 19, 15, 8, 8, accent(light))
     else drawIcon(paper, "close", x + tabWidth - 23, 11, 16, muted)
   }
   drawIcon(paper, "add", tabWidth * tabCount + 10, 10, 18, muted)
@@ -123,7 +129,7 @@ def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
 
 def saveOne(app: Desktop, saveAs: Boolean): Boolean = {
   if(saveAs || path == "") {
-    saveFile(app.win, [], if(path == "") "" else labelFor(active)) match {
+    saveFile(app.win, [], if(path == "") "" else basename(filePath(path))) match {
       case None => return false
       case Some(name) => {
         val target = filePath(name)
@@ -167,6 +173,7 @@ def canClose(app: Desktop): Boolean = {
 
 def closeTab(app: Desktop): Unit = interact(app, () => {
   resetInput()
+  if(pinned(active)) __fail("Use File > Pin / unpin tab before closing")
   if(canClose(app)) closeBuffer(true)
 })
 
@@ -259,6 +266,11 @@ def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   redraw(app)
 }
 
+def folderQuery(app: Desktop, names: Boolean): Unit = {
+  val value = inputString(app.win, if(names) "File name fragments" else "Search text or [.kl] text")
+  if(value != "") command(app, (if(names) "find " else "grep ") + value)
+}
+
 def resizeText(app: Desktop, delta: Int): Unit = {
   zoom = if(delta == 0) 14 else clamp(zoom + delta, 9, 28)
   rememberSettings(app.win)
@@ -275,7 +287,11 @@ def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
 }
 
 def pointAt(app: Desktop, event: MouseEvent): Unit = {
-  if(event.action == "release") { dragging = false; return () }
+  if(event.action == "release") { dragging = false; movingTab = false; return () }
+  if(event.action == "drag" && movingTab) {
+    moveTab(tabsFrom + clamp(event.x / tabWidth, 0, tabCount - 1))
+    return redraw(app)
+  }
   if(event.action == "wheel") {
     if(event.ctrl) return resizeText(app, event.wheel)
     if(!panel.isEmpty()) panelRow = clamp(panelRow - 3 * event.wheel, 0, panel.size() - 1)
@@ -295,7 +311,8 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
       val tab = max(0, event.x) / tabWidth
       if(tab < tabCount) {
         command(app, "b #{tabsFrom + tab + 1}")
-        if(event.x % tabWidth >= tabWidth - 28) closeTab(app)
+        if(event.x % tabWidth >= tabWidth - 28 && !pinned(active)) closeTab(app)
+        else movingTab = true
       } else if(event.x < tabWidth * tabCount + 40) command(app, "enew")
       return ()
     }
@@ -338,6 +355,7 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
 export def createDesktop(face: CodeFont? = null): Desktop = {
   setTheme(if(theme == "light") "light" else "dark")
   val win = window("keditor", startWidth, startHeight).padding(0).spacing(0)
+  if(rememberPlacement()) rememberWindow(win, "keditor")
   val file = menu(win, "File")
   val editing = menu(win, "Edit")
   val view = menu(win, "View")
@@ -351,6 +369,16 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   menuItem(file, "New buffer", () => command(app, "enew"), "Ctrl+Shift+N").icon("new")
   menuItem(file, "Open…", () => loadFiles(app, openFiles(win)), "Ctrl+Shift+O").icon("open")
   menuItem(file, "Open folder browser", () => command(app, "Ex")).icon("folder")
+  menuItem(file, "Choose folder…", () => openFolder(win) match {
+    case Some(folder) => command(app, "Ex " + folder)
+    case None => ()
+  })
+  menuItem(file, "Find file…", () => folderQuery(app, true))
+  menuItem(file, "Search folder…", () => folderQuery(app, false))
+  menuItem(file, "Search results", () => command(app, "results"))
+  menuItem(file, "Back to previous position", () => command(app, "back"))
+  menuItem(file, "Pin / unpin tab", () => command(app, "pin"))
+  menuItem(file, "Reopen closed file", () => command(app, "reopen"), "Ctrl+Shift+T")
   menuSeparator(file)
   menuItem(file, "Save", () => saveCurrent(app, false), "Ctrl+S").icon("save")
   menuItem(file, "Save as…", () => saveCurrent(app, true), "Ctrl+Shift+S")
@@ -434,15 +462,20 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   onKey(paper, (e) => keyPressed(app, e))
   onMouse(paper, (e) => pointAt(app, e))
   onResize(paper, (w, h) => redraw(app))
-  onResize(win, (w, h) => {
+  // Panel resize events are not available on every backend in 0.17.0.
+  def fit(w: Int, h: Int): Unit = {
     place(paper, 0, 0, max(1, w), max(1, h - 44))
     redraw(app)
-  })
+  }
+  onResize(win, (w, h) => fit(w, h))
   onFilesDropped(win, (paths) => loadFiles(app, paths))
   onClose(win, () => requestClose(app))
   every(win, 750, () => protectDrafts())
+  every(win, 100, () => { if(pollScan()) redraw(app) })
   if(standard && startsWith(status, "F1  Help")) status = "Type to edit    Ctrl+A Select all    Ctrl+C Copy    Ctrl+V Paste    Ctrl+Z Undo    Ctrl+S Save"
   show(win)
+  val (width, height) = windowSize(win)
+  fit(width, height)
   focus(paper)
   redraw(app)
   app

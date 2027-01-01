@@ -27,6 +27,8 @@ export mutable startWidth: Int = 1060
 export mutable startHeight: Int = 710
 mutable settingsFile = ""
 
+export def rememberPlacement(): Boolean = settingsFile != "" && !hasEnv("KE_STATE_HOME")
+
 export def loadSettings(vim: Boolean, remember: Boolean): Unit = {
   standard = !vim
   val root = stateHome()
