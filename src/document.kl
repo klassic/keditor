@@ -449,6 +449,8 @@ export def pinTab(): Unit = {
   status = "Pinned"
 }
 
+export def canReopen(): Boolean = !closed.isEmpty()
+
 export def reopenTab(): Unit = {
   if(closed.isEmpty()) __fail("No recently closed files")
   val (name, cursor, encoding) = closed[closed.size() - 1]
@@ -554,9 +556,13 @@ export def savingPath(): String = {
   current.name
 }
 
-export def requireIdleBuffer(): Unit = {
+export def savingCurrent(): Boolean = {
   val current = job
-  if(current != null && current.source == uid) __fail("Save in progress. Ctrl+G to cancel")
+  current != null && current.source == uid
+}
+
+export def requireIdleBuffer(): Unit = {
+  if(savingCurrent()) __fail("Save in progress. Ctrl+G to cancel")
 }
 
 export def cancelSave(): Unit = {

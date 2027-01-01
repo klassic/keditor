@@ -179,6 +179,14 @@ def showScan(job: Scan): Unit = {
   presentHits(job.hits, note + "   skipped #{job.skipped[0]}")
 }
 
+export def hasResults(): Boolean = scanning() || readyResults != null || !matches.isEmpty()
+
+export def hasOrigin(): Boolean = {
+  if(origin == null) return false
+  foreach(i in range(0, bufferCount())) if(bufferAt(i).uid == originId) return true
+  false
+}
+
 def viewResults(): Unit = {
   val job = scan
   val ready = readyResults
@@ -507,7 +515,7 @@ export record ExRange { first: Int; last: Int; rest: String; explicit: Boolean }
 def parseRange(text: String): ExRange = {
   if(startsWith(text, "%")) return ExRange { first = 0; last = lines.size() - 1; rest = text.drop(1); explicit = true }
   if(startsWith(text, "'<,'>")) return ExRange {
-    first = min(row, anchorRow); last = if(mode == "V-SELECT") inclusiveEnd().row else max(row, anchorRow)
+    first = min(row, anchorRow); last = if(mode == "V-SELECT") lastSelectedRow() else max(row, anchorRow)
     rest = text.drop(5); explicit = true
   }
   mutable i = 0

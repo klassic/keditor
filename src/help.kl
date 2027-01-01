@@ -7,10 +7,21 @@ keditor                                                 QUICK HELP
 
       j/k  scroll    Ctrl-D/U  half page    gg/G  ends    q  close
 
-GETTING STARTED
-  gke Standard       Type immediately. F12 switches Standard / Vim
-  Ctrl-P             Standard command line. Omit the leading colon
-  Ctrl-Shift-P       Desktop command palette
+GKE STANDARD EDITING
+  Type to edit       F12 switches between Standard and Vim
+  Ctrl-O  Ctrl-S     Open and save. File > Reload from disk reads it back
+  Shift + arrows     Select text. Ctrl-A selects all. Esc clears selection
+  Ctrl-C  Ctrl-X     Copy or cut the selection
+  Ctrl-V             Paste at cursor or replace selection
+  Ctrl-Z  Ctrl-Y     Undo and redo
+  Ctrl-F  Ctrl-H     Find and replace
+  Ctrl-Shift-P       Search available commands by name
+  Ctrl-P             Enter a command without the leading colon
+  Ctrl-Space         Request Klassic completion
+  Ctrl-G             Cancel opening or saving a large file
+  Ctrl-I             Compose text at the cursor
+
+VIM AND TERMINAL
   Japanese (Windows) Turn the IME on while typing. Confirm a candidate once
   Ctrl-I             Pause automatic IME or open the manual input field
   i                  Start typing at the cursor

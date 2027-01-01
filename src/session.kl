@@ -17,7 +17,7 @@ export mutable preferVim: Boolean = false
 export mutable rememberDesktop: Boolean = true
 export val screenRows: Array<Segment> = Array#empty()
 
-export def editorFrame(width: Int, height: Int): Frame = {
+export def editorFrame(width: Int, height: Int, idle: String = ""): Frame = {
   val overlay = panel.size() > 0
   val w = other
   pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
@@ -40,7 +40,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     mode = showing
     path = if(overlay) panelTitle else path
     dirty = !overlay && dirty()
-    status = if(opening() && !failed) "Opening…  Ctrl+G to cancel" else if(saving() && !failed) "Saving…  Ctrl+G to cancel" else if(overlay && !failed) hint else status
+    status = if(opening() && !failed) "Opening…  Ctrl+G to cancel" else if(saving() && !failed) "Saving…  Ctrl+G to cancel" else if(overlay && !failed) hint else if(status == "") idle else status
     prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
     query = if(!overlay && highlight && !hideMatches) query else ""
     preview = if(overlay) null else highlights

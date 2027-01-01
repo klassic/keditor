@@ -58,6 +58,9 @@ export def inclusiveEnd(): Pos = {
   else Pos { row = end.row - 1; col = length(lines[end.row - 1]) }
 }
 
+export def lastSelectedRow(): Int =
+  if(!visual()) row else if(mode == "V-SELECT") inclusiveEnd().row else max(row, anchorRow)
+
 export def visualMode(next: String): Unit = {
   if(!visual()) {
     anchorRow = row

@@ -39,6 +39,10 @@ In the development build, start typing as soon as `gke` opens. Use Ctrl-A to sel
 
 In Standard mode, drag or hold Shift and use the arrow keys to select text. Reverse direction to shrink the selection. Press Left or Right without Shift to go to the start or end. From the end of a line, Shift-Right selects just the line break. In both editors, Insert mode treats a letter with a combining accent or an emoji such as 👩‍💻 as one unit for Left, Right, Backspace and Delete.
 
+In Standard mode, Ctrl-X cuts the selection. With nothing selected, Ctrl-C and Ctrl-X leave the text and clipboard alone. Check the bottom line for the shortcuts you can use now, or press F1 for the full guide. The Edit menu also lists shortcuts that work in both modes.
+
+When the window is narrow, some toolbar buttons disappear. Press Ctrl-Shift-P to find an available command by name. For example, type `reload from disk` and press Enter. To reload a document with unsaved changes, confirm that you want to discard those changes. If the command is unavailable, check that you have saved the file.
+
 In View → Settings, adjust the text size (9–28 pt), extra line spacing (0–12 px) and theme. **Use system UI font for wide characters** is on by default. Clear it to use the fixed-pitch font for all text. You can also hold Ctrl and scroll to zoom, then press Ctrl-0 to return to 14 pt. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
 
 In Vim mode, the block cursor and the Replace mode underline span both cells of a wide character. Insert mode uses a thin vertical caret.
@@ -121,7 +125,7 @@ For documents with 512 KiB or more of internal text, the packaged editors write 
 | Switch buffers | Click a tab, or use Ctrl-Tab and Ctrl-Shift-Tab |
 | Select text | Drag to select, double-click a word, or click a line number to select the line |
 | Copy, cut, and paste | Ctrl-Shift-C, Ctrl-Shift-X, and Ctrl-Shift-V. In Normal mode, Ctrl-V starts a rectangular selection |
-| Enter Japanese text | In the Windows development build, turn on the Japanese IME in Standard or Vim Insert mode. Select and confirm a candidate to insert it directly. Ctrl-I pauses automatic input until the IME is switched off and back on |
+| Enter Japanese text | In the Windows development build, turn on the Japanese IME in Standard or Vim Insert mode. Select and confirm a candidate to insert it directly. To cancel, press Esc before switching windows. Google Japanese Input can commit text when focus moves to another window. Ctrl-I pauses automatic input until the IME is switched off and back on |
 | Compose manually | With automatic input off, Ctrl-I opens a field at the caret on all platforms. After confirming the candidate, press Enter again to insert the text or Ctrl-I to cancel. Ctrl-Shift-I opens a separate dialog |
 | Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets to 14 pt. Latin text uses a fixed-pitch face. Wide characters use the system UI font centered in two cells. A glyph too wide even at 6 pt appears as a box. Its text stays intact |
 | Run plugins | The Plugins menu and toolbar offer actions for the current file type |

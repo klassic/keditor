@@ -29,7 +29,8 @@ val otherFile = folder + "/words.kl"
       if(failed) __fail(status)
     }
     step(false)
-    foreach((cmd, item) in app.actions) if(cmd == "Minify") {
+    foreach(entry in app.actions) if(entry.id == "Minify") {
+      val item = entry.widgets[0]
       assert(isEnabled(item))
       click(item)
       step(false)
@@ -48,7 +49,8 @@ val otherFile = folder + "/words.kl"
     dropFiles(app.win, [otherFile])
     step(false)
     assertEquals(active, 1)
-    foreach((cmd, item) in app.actions) {
+    foreach(entry in app.actions) foreach(item in entry.widgets) {
+      val cmd = entry.id
       if(["Format", "Check", "Outline", "definition", "references"].contains(cmd)) assert(isEnabled(item))
       if(cmd == "Minify") assert(!isEnabled(item))
     }
@@ -64,6 +66,17 @@ val otherFile = folder + "/words.kl"
     assertEquals(columnAt("\t駅a", 5, 4), 1)
     assertEquals(columnAt("\t駅a", 6, 4), 2)
     println("Initial window #{windowSize(app.win)} canvas #{canvasSize(app.paper)}")
+    if(hasEnv("OS") && getEnv("OS") == "Windows_NT") {
+      setWindowSize(app.win, 420, 320)
+      foreach(i in range(0, 10)) { sleep(15); step(false) }
+      val (narrow, height) = canvasSize(app.paper)
+      println("Narrow editor #{narrow} x #{height}")
+      assert(narrow <= 420 && narrow >= 300 && height > 180)
+      foreach(entry in app.actions) {
+        if(entry.id == "save") assert(isVisible(entry.widgets[1]))
+        if(entry.id == "Outline") assert(!isVisible(entry.widgets[1]))
+      }
+    }
     setWindowSize(app.win, 810, 490)
     foreach(i in range(0, 10)) { sleep(15); step(false) }
     val (w, h) = canvasSize(app.paper)

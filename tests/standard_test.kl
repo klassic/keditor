@@ -4,7 +4,7 @@ import std.file.{temporaryDirectory, readAll, write, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals}
 import std.bytes.{readBytes, writeBytes}
-import desktop.{createDesktop, visitDirty}
+import desktop.{createDesktop, palette, visitDirty}
 import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
 import desktop_search.{findDialog}
 import std.gui.{insertText, click, isEnabled, checkRow, isRowChecked}
@@ -36,9 +36,35 @@ val tmp = temporaryDirectory("ke standard ")
       step(false)
       if(failed) __fail(status)
     }
+    def controls(id: String, enabled: Boolean): Array<Widget> = {
+      foreach(entry in app.actions) if(entry.id == id) {
+        foreach(item in entry.widgets) if(isEnabled(item) != enabled) __fail("Wrong enabled state for " + id)
+        return entry.widgets
+      }
+      __fail("Missing action " + id)
+    }
     step(false)
     assert(standard && mode == "INSERT")
-    foreach(key in ["H", "I", "Ctrl+A", "Ctrl+C"]) send(key)
+    foreach(id in ["undo", "redo", "cut", "copy"]) assertEquals(controls(id, false).size(), 3)
+    controls("saveAll", false)
+    controls("selectAll", false)
+    controls("only", false)
+    controls("reopen", false)
+    send("H")
+    send("I")
+    setClipboard("preserve")
+    send("Ctrl+X")
+    assertEquals(fileText(), "hi\n")
+    assertEquals(clipboard(), "preserve")
+    send("Ctrl+C")
+    assertEquals(clipboard(), "preserve")
+    controls("undo", true)
+    controls("saveAll", true)
+    controls("selectAll", true)
+    send("Ctrl+A")
+    controls("cut", true)
+    controls("copy", true)
+    send("Ctrl+C")
     assertEquals(clipboard(), "hi")
     send("Escape")
     send("End")
@@ -46,8 +72,41 @@ val tmp = temporaryDirectory("ke standard ")
     assertEquals(fileText(), "hihi\n")
     send("Ctrl+Z")
     assertEquals(fileText(), "hi\n")
+    controls("redo", true)
+    click(controls("redo", true)[2])
+    step(false)
+    assertEquals(fileText(), "hihi\n")
+    click(controls("undo", true)[1])
+    step(false)
+    assertEquals(fileText(), "hi\n")
     send("Ctrl+S")
     assertEquals(readAll(name), "hi\n")
+    controls("saveAll", false)
+    controls("reloadDisk", true)
+    palette(app, (ui) => {
+      step(false)
+      insertText(ui.input, "Cut")
+      step(false)
+      assert(!isEnabled(ui.run))
+      click(ui.cancel)
+      step(false)
+    })
+    palette(app, (ui) => {
+      step(false)
+      insertText(ui.input, "select all")
+      step(false)
+      assert(isEnabled(ui.run))
+      click(ui.run)
+      step(false)
+    })
+    assert(visual())
+    click(controls("cut", true)[1])
+    step(false)
+    assertEquals(line(), "")
+    send("Ctrl+Z")
+    assertEquals(line(), "hi")
+    assert(!dirty())
+    println("Menu, toolbar, context, palette and guarded clipboard actions passed")
     send("Ctrl+Shift+W")
     assertEquals(path, "")
     openDocument(name)
@@ -184,7 +243,8 @@ val tmp = temporaryDirectory("ke standard ")
     send("Ctrl+S")
     assertEquals(readBytes(japanese).toList(), [130B, 160B, 182B, 120B, 13B, 10B])
     def chooseEncoding(cmd: String): Unit = {
-      foreach((name, item) in app.actions) if(name == cmd) {
+      foreach(entry in app.actions) if(entry.id == cmd) {
+        val item = entry.widgets[0]
         assert(isEnabled(item))
         click(item)
         step(false)
@@ -437,7 +497,7 @@ val tmp = temporaryDirectory("ke standard ")
     println("Standard selection, drag, paste, Delete and Undo passed")
     println("Cancelled preview, updated query and three checked pages with one Undo passed")
   } cleanup {
-    if(clipboard() == "hi" || clipboard() == "👩‍💻") setClipboard(before)
+    if(["hi", "hi\n", "hi\r\n", "preserve", "👩‍💻"].contains(clipboard())) setClipboard(before)
     close(app.win)
   }
 } cleanup deleteTree(tmp)
