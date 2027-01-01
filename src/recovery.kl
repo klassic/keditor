@@ -2,7 +2,7 @@ module recovery
 
 import document
 import std.env.{getOrElse}
-import std.file.{temporaryFile, fileInfo, replaceFile, setPermissions, delete}
+import std.file.{File, temporaryFile, temporaryDirectory, fileInfo, replaceFile, setPermissions, delete, updateFile, withFile}
 import std.json.{encode, decode}
 import std.time.{nowIso}
 import std.result.{attempt}
@@ -10,15 +10,63 @@ import std.path.{basename}
 
 record Header { source: String; time: String; row: Int; col: Int; crlf: Boolean; eol: Boolean; bom: Boolean }
 record Journal { uid: Int; name: String; tick: Int }
+record Owner { directory: String; lock: File }
+record Candidate { name: String; session: String }
 val owned: Array<Journal> = Array#empty()
-val candidates: Array<String> = Array#empty()
+val candidates: Array<Candidate> = Array#empty()
 mutable folder = ""
+mutable owner: Owner? = null
 
 export def stateHome(): String = getOrElse("KE_STATE_HOME", Dir#home() + "/.keditor")
 
 def regular(name: String): Boolean = {
   val info = fileInfo(name, false)
   info != null && info.isFile && !info.isLink
+}
+
+// The journal itself is atomically replaced, so hold the OS lock on a
+// separate file for the lifetime of this session. A crash releases it.
+def journalDirectory(): String = {
+  val current = owner
+  if(current != null) return current.directory
+  val directory = temporaryDirectory("session-", folder)
+  val lock = updateFile(directory + "/owner")
+  if(!lock.tryLock()) {
+    lock.close()
+    __fail("Cannot lock recovery directory")
+  }
+  owner = Owner { directory; lock }
+  directory
+}
+
+def abandoned(directory: String): Boolean = {
+  val current = owner
+  if(current != null && current.directory == directory) return false
+  val info = fileInfo(directory, false)
+  if(info == null || !info.isDirectory || info.isLink) return false
+  val marker = directory + "/owner"
+  if(!regular(marker)) return false
+  withFile(updateFile(marker), (f) => f.tryLock())
+}
+
+def collect(name: String, session: String): Unit = {
+  if(startsWith(basename(name), "draft-") && endsWith(name, ".ke") && regular(name)) candidates.push(Candidate { name; session })
+}
+
+def scan(): Unit = {
+  if(folder == "") return ()
+  candidates.clear()
+  foreach(name in Dir#listFull(folder)) {
+    if(startsWith(basename(name), "session-")) {
+      // A concurrent normal shutdown can remove this directory mid-scan.
+      attempt(() => {
+        if(abandoned(name)) foreach(draft in Dir#listFull(name)) collect(draft, name)
+      }) match {
+        case Ok(_) => ()
+        case Err(_) => ()
+      }
+    } else collect(name, "") // Older releases stored drafts directly in the root.
+  }
 }
 
 export def startRecovery(root: String): Unit = {
@@ -28,10 +76,7 @@ export def startRecovery(root: String): Unit = {
   if(info == null || !info.isDirectory || info.isLink) __fail("Invalid recovery directory")
   if(getOrElse("OS", "") != "Windows_NT") setPermissions(root, "rwx------")
   folder = root
-  candidates.clear()
-  foreach(name in Dir#listFull(folder)) {
-    if(startsWith(basename(name), "draft-") && endsWith(name, ".ke") && regular(name)) candidates.push(name)
-  }
+  scan()
   if(!candidates.isEmpty()) status = "#{candidates.size()} recovery file(s) available. Use :recover"
 }
 
@@ -43,29 +88,41 @@ def parseHeader(raw: String): Header = {
 }
 
 export def recoveryList(): Array<String> = {
+  scan()
   if(candidates.isEmpty()) __fail("No recovery files from earlier sessions")
   val labels: Array<String> = Array#empty()
-  foreach(name in candidates) {
+  foreach(candidate in candidates) {
+    val name = candidate.name
     attempt(() => {
       val h = parseHeader(readText(name))
       labels.push("#{labels.size() + 1}  #{h.time}  " + (if(h.source == "") "[Untitled]" else h.source))
     }) match {
       case Ok(_) => ()
-      case Err(_) => labels.push("Unreadable draft " + basename(name))
+      case Err(_) => labels.push("#{labels.size() + 1}  Unreadable draft " + basename(name))
     }
   }
   labels
+}
+
+def removeEmptySession(directory: String): Unit = {
+  val entries = Dir#list(directory)
+  if(entries.size() != 1 || entries[0] != "owner") return ()
+  delete(directory + "/owner")
+  Dir#delete(directory)
 }
 
 // A draft never inherits its source path or executes an open hook.
 // Accepting it creates a dirty copy. Saving it requires choosing a name.
 export def recoverDraft(index: Int, discard: Boolean = false): Unit = {
   if(index < 0 || index >= candidates.size()) __fail("Use :recover to list drafts")
-  val name = candidates[index]
+  val name = candidates[index].name
+  val session = candidates[index].session
+  if(session != "" && !abandoned(session)) __fail("Draft unavailable. Refresh with :recover")
   if(!regular(name)) __fail("Recovery file unavailable")
   if(discard) {
     delete(name)
     candidates.removeAt(index)
+    if(session != "") removeEmptySession(session)
     status = "Removed recovery file"
     return ()
   }
@@ -84,9 +141,18 @@ export def recoverDraft(index: Int, discard: Boolean = false): Unit = {
 }
 
 export def finishRecovery(): Unit = {
-  foreach(item in owned) if(regular(item.name)) delete(item.name)
-  owned.clear()
-  folder = ""
+  val current = owner
+  {
+    foreach(item in owned) if(regular(item.name)) delete(item.name)
+  } cleanup {
+    owned.clear()
+    folder = ""
+    owner = null
+    if(current != null) {
+      current.lock.close()
+      removeEmptySession(current.directory)
+    }
+  }
 }
 
 def updateJournals(): Unit = {
@@ -98,7 +164,7 @@ def updateJournals(): Unit = {
     mutable j = 0
     while(j < owned.size() && owned[j].uid != b.uid) j += 1
     if(j == owned.size()) {
-      val name = temporaryFile("draft-", ".ke", folder)
+      val name = temporaryFile("draft-", ".ke", journalDirectory())
       owned.push(Journal { uid = b.uid; name; tick = -1 })
     }
     val item = owned[j]

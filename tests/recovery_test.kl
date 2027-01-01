@@ -7,6 +7,18 @@ import commands.{execute, panel}
 import session.{sendKeys}
 import recovery
 
+val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+val program = "build/recovery_test" + ext
+
+if(args().size() == 2) {
+  openBuffer("")
+  startRecovery(args()[0] + "/private")
+  assertFails(() => execute("recover"))
+  assertFails(() => execute("recover! 1"))
+  finishRecovery()
+  Process#exit(0)
+}
+
 if(!args().isEmpty()) {
   val root = args()[0]
   startRecovery(root + "/private")
@@ -17,6 +29,9 @@ if(!args().isEmpty()) {
   execute("enew")
   sendKeys("i下書き<CR>二行目")
   protectDrafts()
+  assertFails(() => execute("recover"))
+  val observer = Process#run(program, [root, "observe"])
+  if(observer.exitCode != 0) __fail(observer.stderr)
   Process#exit(77)
 }
 
@@ -24,13 +39,14 @@ val tmp = temporaryDirectory("ke recovery ")
 {
   val file = tmp + "/原稿.txt"
   write(file, "\ufeff一\r\n二")
-  val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
-  val result = Process#run("build/recovery_test" + ext, [tmp])
+  openBuffer(file)
+  startRecovery(tmp + "/private")
+  assertFails(() => execute("recover"))
+  val result = Process#run(program, [tmp])
   if(result.exitCode != 77) __fail(result.stderr)
   assertEquals(readAll(file), "\ufeff一\r\n二")
   write(file, "external")
-  openBuffer(file)
-  startRecovery(tmp + "/private")
+  // A previously running editor can refresh after the writer crashes.
   execute("recover")
   assertEquals(panel.size(), 2)
   val named = if(contains(panel[0], "原稿")) 1 else 2
@@ -47,9 +63,21 @@ val tmp = temporaryDirectory("ke recovery ")
   assertEquals(fileText(), "下書き\n二行目\n")
   protectDrafts()
   finishRecovery()
-  assertEquals(Dir#list(tmp + "/private").size(), 2)
+  assertEquals(Dir#list(tmp + "/private").size(), 1)
   execute("recover! 2")
   execute("recover! 1")
+  assert(Dir#list(tmp + "/private").isEmpty())
+  startRecovery(tmp + "/private")
+  val legacy = tmp + "/private/draft-legacy.ke"
+  write(legacy, "{\"source\":\"\",\"time\":\"then\",\"row\":0,\"col\":0,\"crlf\":false,\"eol\":false,\"bom\":false}\n旧形式")
+  assertEquals(recoveryList().size(), 1)
+  recoverDraft(0)
+  assertEquals(fileText(), "旧形式")
+  recoverDraft(0, true)
+  protectDrafts()
+  execute("saveas " + tmp + "/既存.txt")
+  protectDrafts()
+  finishRecovery()
   assert(Dir#list(tmp + "/private").isEmpty())
 } cleanup deleteTree(tmp)
 println("Abnormal exit, recovery of named and unnamed drafts, and safe Save As passed")

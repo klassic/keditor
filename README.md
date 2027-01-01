@@ -77,7 +77,7 @@ Put the official `klassic` release on PATH or set `KLASSIC` to its absolute path
 
 After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline. Convert other encodings to UTF-8 before opening.
 
-Interactive sessions write plaintext drafts under `~/.keditor/recovery` after terminal input or about every 750 ms in the GUI. After a crash, choose File → Recover drafts or `:recover`, then Enter to open an unnamed copy. Compare it with the original, save it separately and use `:recover! number` to remove a draft you no longer need. Other live sessions' drafts may appear too. Set `KE_STATE_HOME` to change the parent directory.
+Interactive sessions write plaintext drafts under `~/.keditor/recovery` after terminal input or about every 750 ms in the GUI. Each running editor locks its own recovery folder. After a crash, choose File → Recover drafts or `:recover` to refresh the list, then Enter to open an unnamed copy. Compare it with the original, save it separately and use `:recover! number` to remove a draft you no longer need. Drafts from older builds without locks can still appear while those builds are running. Set `KE_STATE_HOME` to change the parent directory.
 
 | Action | Desktop controls |
 | --- | --- |
