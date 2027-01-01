@@ -132,6 +132,8 @@ For documents with 512 KiB or more of internal text, the packaged editors write 
 | Change font size | Hold Ctrl and scroll the mouse wheel, or use the View menu. Ctrl-0 resets to 14 pt. Latin text uses a fixed-pitch face. Wide characters use the system UI font centered in two cells. A glyph too wide even at 6 pt appears as a box. Its text stays intact |
 | Run plugins | The Plugins menu and toolbar offer actions for the current file type |
 
+On Linux with IBus and Mozc, press Ctrl-I to compose at the caret. If the candidate list appears far from the text when using `GDK_SCALE=2` on X11, try setting it for the editor alone with `GDK_SCALE=2 gke`. Leave the input method at its normal scale.
+
 ## Manual installation
 
 Download the archive for your platform from the [latest release](https://github.com/klassic/keditor/releases/latest).

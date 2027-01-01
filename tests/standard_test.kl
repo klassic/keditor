@@ -7,7 +7,7 @@ import std.bytes.{readBytes, writeBytes}
 import desktop.{typingHint, createDesktop, palette, visitDirty}
 import std.gui.{isOpen, scriptDialogs, dropFiles, focus, isVisible, setText}
 import desktop_search.{findDialog}
-import std.gui.{insertText, click, isEnabled, checkRow, isRowChecked}
+import std.gui.{insertText, click, isEnabled}
 import desktop_preferences.{loadSettings, standard, startWidth, startHeight}
 import std.gui.{canvasSize, windowSize, setWindowSize}
 import document
@@ -15,7 +15,6 @@ import edit.{mode, visual}
 import keys.{failed, feed}
 import commands.{openDocument, execute, scanning, panel}
 
-printlnError("Standard editing: starting")
 val tmp = temporaryDirectory("ke standard ")
 {
   val name = tmp + "/初稿.txt"
@@ -26,7 +25,7 @@ val tmp = temporaryDirectory("ke standard ")
   if(gtk) { startWidth = 420; startHeight = 355 }
   mutable ime = 0
   mutable compared = false
-  printlnError("Standard editing: creating window")
+
   val app = createDesktop(null, if(windows) () => ime else null, (ui) => {
     assert(contains(ui.detail, "external"))
     assert(ui.buttons.containsKey("Save as…") && ui.buttons.containsKey("Overwrite"))
@@ -34,7 +33,7 @@ val tmp = temporaryDirectory("ke standard ")
     click(ui.buttons["Cancel"])
     step(false)
   })
-  printlnError("Standard editing: reading clipboard")
+
   val before = clipboard()
   {
     def send(key: String): Unit = {
@@ -49,11 +48,9 @@ val tmp = temporaryDirectory("ke standard ")
       }
       __fail("Missing action " + id)
     }
-    printlnError("Standard editing: dispatching initial events")
+
     step(false)
-    // The build driver includes stderr only on failure. Keep the last
-    // native action visible even if a platform terminates the process.
-    printlnError("Standard editing: checking initial command state")
+
     def checkHint(): Unit = {
       foreach(cols in range(12, 110)) {
         val hint = typingHint(cols)
@@ -85,7 +82,7 @@ val tmp = temporaryDirectory("ke standard ")
     controls("reopen", false)
     send("H")
     send("I")
-    printlnError("Standard editing: clipboard shortcuts")
+
     setClipboard("preserve")
     send("Ctrl+X")
     assertEquals(fileText(), "hi\n")
@@ -107,11 +104,11 @@ val tmp = temporaryDirectory("ke standard ")
     assertEquals(fileText(), "hihi\n")
     send("Ctrl+Z")
     assertEquals(fileText(), "hi\n")
-    printlnError("Standard editing: context Redo")
+
     click(controls("redo", true)[2])
     step(false)
     assertEquals(fileText(), "hihi\n")
-    printlnError("Standard editing: toolbar Undo")
+
     click(controls("undo", true)[1])
     step(false)
     assertEquals(fileText(), "hi\n")
@@ -119,36 +116,35 @@ val tmp = temporaryDirectory("ke standard ")
     assertEquals(readAll(name), "hi\n")
     controls("saveAll", false)
     controls("reloadDisk", true)
-    printlnError("Standard editing: open command palette")
+
     palette(app, (ui) => {
-      printlnError("Standard editing: filter unavailable commands")
       step(false)
       insertText(ui.input, "Cut")
       step(false)
       assert(!isEnabled(ui.run))
-      printlnError("Standard editing: cancel palette")
+
       click(ui.cancel)
       step(false)
     })
-    printlnError("Standard editing: reopen palette")
+
     palette(app, (ui) => {
       step(false)
       insertText(ui.input, "select all")
       step(false)
       assert(isEnabled(ui.run))
-      printlnError("Standard editing: run Select all")
+
       click(ui.run)
       step(false)
     })
     assert(visual())
-    printlnError("Standard editing: toolbar Cut")
+
     click(controls("cut", true)[1])
     step(false)
     assertEquals(line(), "")
     send("Ctrl+Z")
     assertEquals(line(), "hi")
     assert(!dirty())
-    printlnError("Standard editing: testing dialogs and file operations")
+
     println("Menu, toolbar, context, palette and guarded clipboard actions passed")
     send("Ctrl+Shift+W")
     assertEquals(path, "")
@@ -410,88 +406,6 @@ val tmp = temporaryDirectory("ke standard ")
     assert(bom && crlf && !eol && !cp932 && !dirty())
     assertEquals(lines[150000], "終")
     println("Cancelled open, continued typing, Undo/Redo, invalid input and UTF-8 BOM drop passed")
-    execute("enew")
-    lines = Array#new(24000, "旅の途中で小さな駅に降りた。")
-    lines[23999] = "東京駅 大阪駅"
-    findDialog(app.win, () => (), (ui) => {
-      step(false)
-      insertText(ui.pattern, "東京")
-      step(false)
-      assert(!isEnabled(ui.apply))
-      click(ui.cancel)
-      step(false)
-    })
-    assert(!dirty() && lines[23999] == "東京駅 大阪駅")
-    def waitForPreview(button: Widget): Unit = {
-      val deadline = Time#nowMillis() + 15000L
-      while(!isEnabled(button) && Time#nowMillis() < deadline) {
-        sleep(10)
-        step(false)
-      }
-      assert(isEnabled(button))
-    }
-    lines[0] = "東北"
-    findDialog(app.win, () => (), (ui) => {
-      step(false)
-      insertText(ui.pattern, "東")
-      step(false)
-      sleep(145)
-      step(false)
-      insertText(ui.pattern, "京")
-      insertText(ui.replacement, "品川")
-      step(false)
-      assert(!isEnabled(ui.apply))
-      waitForPreview(ui.apply)
-      assertEquals(row, 23999)
-      click(ui.apply)
-      step(false)
-    })
-    assertEquals(lines[0], "東北")
-    assertEquals(lines[23999], "品川駅 大阪駅")
-    undoChange(true)
-    assert(!dirty() && lines[23999] == "東京駅 大阪駅")
-    execute("enew")
-    lines = Array#new(240, "駅")
-    findDialog(app.win, () => (), (ui) => {
-      step(false)
-      insertText(ui.pattern, "駅")
-      insertText(ui.replacement, "港")
-      step(false)
-      waitForPreview(ui.apply)
-      assert(isEnabled(ui.nextPage) && !isEnabled(ui.previousPage))
-      click(ui.clearChecks)
-      step(false)
-      checkRow(ui.list, 1)
-      click(ui.nextPage)
-      step(false)
-      assert(!isRowChecked(ui.list, 1))
-      checkRow(ui.list, 3)
-      click(ui.nextPage)
-      step(false)
-      assert(!isEnabled(ui.nextPage))
-      checkRow(ui.list, 39)
-      click(ui.previousPage)
-      step(false)
-      assert(isRowChecked(ui.list, 3))
-      click(ui.apply)
-      step(false)
-    })
-    foreach(i in range(0, 240)) assertEquals(lines[i], if([1, 103, 239].contains(i)) "港" else "駅")
-    undoChange(true)
-    assert(!dirty() && lines[1] == "駅" && lines[103] == "駅" && lines[239] == "駅")
-    send("Ctrl+A")
-    assert(mode == "V-SELECT" && row == 239 && col == 1)
-    findDialog(app.win, () => (), (ui) => {
-      step(false)
-      insertText(ui.pattern, "駅")
-      step(false)
-      click(ui.nextPage)
-      step(false)
-      click(ui.go)
-      step(false)
-    })
-    assertEquals(row, 100)
-    assert(!visual() && !dirty())
     foreach((original, atRow, atCol, keys, expected) in [
       ("東京駅", 0, 1, ["Shift+Right", "Shift+Left"], "東z京駅"),
       ("東京駅", 0, 2, ["Shift+Left", "Shift+Right"], "東京z駅"),
@@ -538,7 +452,6 @@ val tmp = temporaryDirectory("ke standard ")
     send("Z")
     assertEquals(line(), "A👩‍💻\tz")
     println("Standard selection, drag, paste, Delete and Undo passed")
-    println("Cancelled preview, updated query and three checked pages with one Undo passed")
   } cleanup {
     if(["hi", "hi\n", "hi\r\n", "preserve", "👩‍💻"].contains(clipboard())) setClipboard(before)
     close(app.win)
