@@ -1,6 +1,7 @@
 module keys
 
 import document
+import recovery.{recoverDraft}
 import edit
 import commands
 import plugins
@@ -137,6 +138,7 @@ def panelKey(key: String): Unit = {
   if(key == "q" || key == "escape" || key == "ctrl-c" || key == "f1" || key == "enter") {
     if(key == "enter" && panelTitle == "Buffers") switchBuffer(panelRow)
     if(key == "enter" && panelTitle == "Outline") chooseOutline()
+    if(key == "enter" && panelTitle == "Recovery") recoverDraft(panelRow)
     panel = Array#empty()
     clearPending()
   } else if(key == "g" && awaiting != "g") awaiting = "g"
@@ -427,6 +429,7 @@ def typing(key: String, shown: Completion?, extended: Boolean): Unit = {
       if(key == "escape" || length(key) == 1 && !wordCode(codePoint(key))) return accept(shown, key, true)
     }
   }
+  if(startsWith(key, "paste:")) return pasteChunk(key)
   val previousRow = row
   insertKey(key)
   if(key == "backspace" || length(key) == 1 && wordCode(codePoint(key))) {

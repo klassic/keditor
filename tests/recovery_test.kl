@@ -1,0 +1,55 @@
+import std.file.{temporaryDirectory, readAll, write}
+import std.dir.{deleteTree}
+import std.test.{assertEquals, assertFails}
+import std.env.{getOrElse}
+import document
+import commands.{execute, panel}
+import session.{sendKeys}
+import recovery
+
+if(!args().isEmpty()) {
+  val root = args()[0]
+  startRecovery(root + "/private")
+  openBuffer(root + "/原稿.txt")
+  sendKeys("A!")
+  protectDrafts()
+  sendKeys("続き<Esc>")
+  execute("enew")
+  sendKeys("i下書き<CR>二行目")
+  protectDrafts()
+  Process#exit(77)
+}
+
+val tmp = temporaryDirectory("ke recovery ")
+{
+  val file = tmp + "/原稿.txt"
+  write(file, "\ufeff一\r\n二")
+  val ext = if(getOrElse("OS", "") == "Windows_NT") ".exe" else ""
+  val result = Process#run("build/recovery_test" + ext, [tmp])
+  if(result.exitCode != 77) __fail(result.stderr)
+  assertEquals(readAll(file), "\ufeff一\r\n二")
+  write(file, "external")
+  openBuffer(file)
+  startRecovery(tmp + "/private")
+  execute("recover")
+  assertEquals(panel.size(), 2)
+  val named = if(contains(panel[0], "原稿")) 1 else 2
+  sendKeys("<Esc>")
+  execute("recover #{named}")
+  assert(dirty() && path == "")
+  assertEquals(fileText(), "\ufeff一!続き\r\n二")
+  assertFails(() => execute("w"))
+  assertFails(() => execute("saveas " + file))
+  execute("saveas " + tmp + "/new.txt")
+  assertEquals(readAll(file), "external")
+  execute("recover #{3 - named}")
+  assert(dirty() && path == "")
+  assertEquals(fileText(), "下書き\n二行目\n")
+  protectDrafts()
+  finishRecovery()
+  assertEquals(Dir#list(tmp + "/private").size(), 2)
+  execute("recover! 2")
+  execute("recover! 1")
+  assert(Dir#list(tmp + "/private").isEmpty())
+} cleanup deleteTree(tmp)
+println("Abnormal exit, recovery of named and unnamed drafts, and safe Save As passed")

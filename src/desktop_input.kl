@@ -1,6 +1,19 @@
 module desktop_input
 
-import std.gui.{Widget, prompt}
+import std.gui.{Widget, prompt, dialog, showDialog, close, button, row, label, textArea, setReadOnly, shortcut}
+
+export def decide(owner: Widget, title: String, message: String, choices: List<String>, detail: String = ""): String = {
+  val box = dialog(owner, title, 580, if(detail == "") 170 else 440).padding(16).spacing(12)
+  mutable answer = "Cancel"
+  label(box, message)
+  if(detail != "") setReadOnly(textArea(box, detail).grow())
+  val actions = row(box)
+  foreach(choice in choices) button(actions, choice, () => { answer = choice; close(box) })
+  button(actions, "Cancel", () => close(box))
+  shortcut(box, "Escape", () => close(box))
+  showDialog(box)
+  answer
+}
 
 // A native entry field also accepts IME composition on backends whose
 // canvas only receives individual key events.

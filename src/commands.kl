@@ -1,6 +1,7 @@
 module commands
 
 import document
+import recovery.{recoveryList, recoverDraft}
 import edit
 import motion
 import plugins
@@ -159,7 +160,10 @@ export def setOptions(text: String): Unit = {
     else if(name == "syntax") syntax = on
     else if(name == "hls" || name == "hlsearch") highlight = on
     else if(name == "ro" || name == "readonly") readOnly = on
-    else if(name == "eol" || name == "endofline") {
+    else if(name == "bomb" || name == "bom") {
+      if(bom != on) checkpoint()
+      bom = on
+    } else if(name == "eol" || name == "endofline") {
       if(eol != on) checkpoint()
       eol = on
     } else if(startsWith(option, "ts=") || startsWith(option, "tabstop=")) {
@@ -206,6 +210,7 @@ export def openDocument(name: String, reload: Boolean = false): Unit = {
 export def saveDocument(name: String, force: Boolean, rename: Boolean): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   if(readOnly && !force) __fail("Read-only mode (use :w! to override)")
+  if(!pluginHooks("pre-write").isEmpty()) validateSave(name, force)
   hooks("pre-write", name)
   writeBuffer(name, force, rename)
   hooks("post-write", name)
@@ -381,7 +386,12 @@ export def execute(text: String): Unit = {
   else if(op == "noh" || op == "nohlsearch") hideMatches = true
   else if(op == "undo" || op == "u" || op == "redo") undoChange(op != "redo")
   else if(op == "reg" || op == "registers") showRegisters()
-  else if(op == "f" || op == "file") status = "#{path}   #{row + 1}/#{lines.size()}  col #{col + 1}" + (if(crlf) " CRLF" else " LF") + (if(eol) "" else " [noeol]")
+  else if(op == "recover") {
+    if(arg == "" && !force) showPanel("Recovery", recoveryList())
+    else recoverDraft(arg.toIntOr(0) - 1, force)
+  }
+  else if(op == "diskdiff") showPanel("Disk changes", diskDiff())
+  else if(op == "f" || op == "file") status = "#{path}   #{row + 1}/#{lines.size()}  col #{col + 1}" + " " + formatLabel(bufferAt(active).state)
   else if(op == "help" || op == "h") showPanel("Help", helpLines())
   else if(op == "Filetype" || op == "ft") {
     val lang = languageFor(path)

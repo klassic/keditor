@@ -3,9 +3,14 @@ module session
 import std.math.{max, clamp}
 import screen.{render, renderPair, View, Frame}
 import document
+import recovery
+import std.result.{attempt}
 import edit
 import commands
 import keys
+
+export mutable preferVim: Boolean = false
+export mutable rememberDesktop: Boolean = true
 
 export def editorFrame(width: Int, height: Int): Frame = {
   val overlay = panel.size() > 0
@@ -28,6 +33,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     status = if(overlay && !failed) hint else status
     prompt; caret; pending = pendingKeys(); anchorRow; anchorCol
     query = if(!overlay && highlight && !hideMatches) query else ""
+    format = if(overlay) "" else formatLabel(bufferAt(active).state)
     numbering = !overlay && numbering
     relative = !overlay && relative
     tabstop; syntax; buffer = active + 1; total = bufferCount(); theme; ignoreCase; menu
@@ -38,7 +44,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     val r = clamp(w.cursor.row, 0, content.size() - 1)
     val c = clamp(w.cursor.col, 0, max(0, length(content[r]) - 1))
     val passive = view.copy(lines = content, row = r, col = c, top = w.top, left = w.left,
-      mode = "NORMAL", path = b.path, dirty = bufferDirty(w.index), buffer = w.index + 1,
+      mode = "NORMAL", path = b.path, format = formatLabel(b.state), dirty = bufferDirty(w.index), buffer = w.index + 1,
       status = "", prompt = "", caret = 0, pending = "", menu = null)
     renderPair(view, passive, width, height, vertical, activeFirst)
   }
@@ -97,7 +103,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
       println("keditor 0.2.1")
       return ()
     } else if(arg == "--headless") batch = true
-    else if(arg == "--clean") { config = ""; bundled = false }
+    else if(arg == "--clean") { config = ""; bundled = false; rememberDesktop = false }
     else if(arg == "-R") readOnly = true
     else if(arg == "-c" || arg == "--keys" || arg == "--plugin" || arg == "--plugin-dir" || arg == "--config") {
       if(i == argv.size()) __fail("Expected a value after " + arg)
@@ -118,6 +124,7 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     foreach(mapping in ["f2 Check", "f3 Format", "f4 Outline", "f5 Stats", "f8 Prefix //", "f9 Unprefix //"])
       execute("map " + mapping)
   }
+  preferVim = config != "" || !startup.isEmpty()
   if(config != "") configure(filePath(config))
   if(files.size() == 0) files.push("")
   foreach(file in files) {
@@ -135,5 +142,13 @@ export def startEditor(command: String, interactive: () => Unit): Unit = {
     } else sendKeys(action.drop(1))
   }
   if(batch) print(fileText())
-  else if(running) interactive()
+  else if(running) {
+    val home = stateHome()
+    if(home != "") attempt(() => startRecovery(home + "/recovery")) match {
+      case Ok(_) => protectDrafts()
+      case Err(message) => status = "Recovery unavailable. Save a copy. " + message
+    }
+    interactive()
+    if(!running) finishRecovery()
+  }
 }

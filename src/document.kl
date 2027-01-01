@@ -13,6 +13,7 @@ export record Revision {
   id: Int
   eol: Boolean
   crlf: Boolean
+  bom: Boolean
 }
 
 export record Buffer {
@@ -21,7 +22,8 @@ export record Buffer {
   saved: Int
   original: String
   existsOnDisk: Boolean
-  bom: Boolean
+  uid: Int
+  tick: Int
   undo: Array<Revision>
   redo: Array<Revision>
   marks: Map<String, Pos>
@@ -41,7 +43,12 @@ export mutable marks: Map<String, Pos> = %[]
 export mutable active: Int = 0
 export mutable status: String = ""
 
-mutable bom = false
+export mutable bom: Boolean = false
+mutable nextUid = 0
+mutable uid = 0
+mutable tick = 0
+
+export def touchBuffer(): Unit = { tick += 1 }
 mutable undoStack: Array<Revision> = Array#empty()
 mutable redoStack: Array<Revision> = Array#empty()
 mutable saved = 0
@@ -90,17 +97,19 @@ export def position(p: Pos, inserting: Boolean = false): Unit = {
   col = clamp(p.col, 0, max(0, length(line()) - (if(inserting) 0 else 1)))
 }
 
-def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf }
+def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf; bom }
 
 def restore(s: Revision): Unit = {
   lines = s.lines
   revision = s.id
   eol = s.eol
   crlf = s.crlf
+  bom = s.bom
   position(s.cursor)
 }
 
 export def checkpoint(): Unit = {
+  touchBuffer()
   undoStack.push(snapshot())
   // Limit retained line references as well as the number of undo steps.
   val limit = clamp(1000000 / lines.size(), 8, 256)
@@ -116,6 +125,7 @@ export def undoChange(back: Boolean): Unit = {
   val dest = if(back) redoStack else undoStack
   if(source.size() == 0) status = if(back) "Already at oldest change" else "Already at newest change"
   else {
+    touchBuffer()
     dest.push(snapshot())
     restore(source.pop())
     status = if(back) "Undone" else "Redone"
@@ -123,7 +133,7 @@ export def undoChange(back: Boolean): Unit = {
 }
 
 def park(): Buffer = Buffer {
-  path; state = snapshot(); saved; original; existsOnDisk; bom
+  path; state = snapshot(); saved; original; existsOnDisk; uid; tick
   undo = undoStack; redo = redoStack; marks; top; left
 }
 
@@ -132,7 +142,8 @@ def resume(b: Buffer): Unit = {
   saved = b.saved
   original = b.original
   existsOnDisk = b.existsOnDisk
-  bom = b.bom
+  uid = b.uid
+  tick = b.tick
   undoStack = b.undo
   redoStack = b.redo
   marks = b.marks
@@ -150,9 +161,17 @@ export def switchBuffer(index: Int): Unit = {
 
 val signature = "\ufeff"
 
-export def fileText(): String =
-  (if(bom) signature else "") + lines.join(if(crlf) "\r\n" else "\n") +
-  (if(!eol) "" else if(crlf) "\r\n" else "\n")
+export def bufferAt(i: Int): Buffer = if(i == active) park() else buffers[i]
+
+export def serialize(s: Revision): String = {
+  val ending = if(s.crlf) "\r\n" else "\n"
+  (if(s.bom) signature else "") + s.lines.join(ending) + (if(s.eol) ending else "")
+}
+
+export def fileText(): String = serialize(snapshot())
+
+export def formatLabel(s: Revision): String =
+  (if(s.bom) "UTF-8+BOM" else "UTF-8") + (if(s.crlf) " CRLF" else " LF") + (if(s.eol) "" else " noeol")
 
 export def readText(name: String): String = {
   val info = fileInfo(name)
@@ -211,20 +230,10 @@ export def openBuffer(name: String, reload: Boolean = false): Unit = {
   if(found >= 0 && !(reload && found == active)) return switchBuffer(found)
   val present = name != "" && fileInfo(name) != null
   val raw = if(present) readText(name) else ""
-  val mark = startsWith(raw, signature)
-  val body = if(mark) raw.drop(1) else raw
-  // Preserve CRs in mixed files. Convert only a uniform DOS document.
-  val dos = contains(body, "\r\n") && !contains(replaceAll(body, "\r\n", ""), "\n")
-  val plain = if(dos) replaceAll(body, "\r\n", "\n") else body
-  val terminated = endsWith(plain, "\n")
-  val content = if(terminated) plain.take(length(plain) - 1) else plain
-  val data = Array#fromList(split(content, "\n"))
-  val state = Revision {
-    lines = data; cursor = Pos { row = 0; col = 0 }; id = 0
-    eol = terminated || !present; crlf = dos
-  }
+  val state = parseText(raw, !present)
+  nextUid += 1
   val b = Buffer {
-    path = name; state; saved = 0; original = raw; existsOnDisk = present; bom = mark
+    path = name; state; saved = 0; original = raw; existsOnDisk = present; uid = nextUid; tick = 0
     undo = Array#empty(); redo = Array#empty(); marks = %[]; top = 0; left = 0
   }
   if(reload && buffers.size() > 0) buffers[active] = b
@@ -234,7 +243,44 @@ export def openBuffer(name: String, reload: Boolean = false): Unit = {
     buffers.push(b)
   }
   resume(b)
-  status = if(present) "#{data.size()} lines" else "[New File]"
+  status = if(present) "#{lines.size()} lines" else "[New File]"
+}
+
+export def parseText(raw: String, newFile: Boolean = false): Revision = {
+  val mark = startsWith(raw, signature)
+  val body = if(mark) raw.drop(1) else raw
+  // Preserve CRs in mixed files. Convert only a uniform DOS document.
+  val dos = contains(body, "\r\n") && !contains(replaceAll(body, "\r\n", ""), "\n")
+  val plain = if(dos) replaceAll(body, "\r\n", "\n") else body
+  val terminated = endsWith(plain, "\n")
+  val content = if(terminated) plain.take(length(plain) - 1) else plain
+  val data = Array#fromList(split(content, "\n"))
+  Revision {
+    lines = data; cursor = Pos { row = 0; col = 0 }; id = 0
+    eol = terminated || newFile; crlf = dos; bom = mark
+  }
+}
+
+export def diskDiff(): Array<String> = {
+  if(path == "") __fail("Unnamed buffer. Use :saveas filename")
+  val out: Array<String> = Array#empty()
+  if(fileInfo(path) == null) {
+    out.push("File removed from disk")
+    return out
+  }
+  val disk = parseText(readText(path))
+  out.push("- Disk    " + formatLabel(disk))
+  out.push("+ Editor  " + formatLabel(snapshot()))
+  mutable i = 0
+  while(i < max(lines.size(), disk.lines.size()) && out.size() < 202) {
+    if(i >= lines.size() || i >= disk.lines.size() || lines[i] != disk.lines[i]) {
+      if(i < disk.lines.size()) out.push("- #{i + 1}  " + disk.lines[i].take(400))
+      if(i < lines.size()) out.push("+ #{i + 1}  " + lines[i].take(400))
+    }
+    i += 1
+  }
+  if(i < max(lines.size(), disk.lines.size())) out.push("More differences omitted")
+  out
 }
 
 export def closeBuffer(force: Boolean): Unit = {
@@ -252,6 +298,9 @@ export def closeBuffer(force: Boolean): Unit = {
   }
 }
 
+export def validateSave(name: String, force: Boolean): Unit =
+  checkDestination(name, name == path || findBuffer(name) == active, force)
+
 def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
   if(name == "") __fail("No file name. Use :w filename")
   val info = fileInfo(name, false)
@@ -259,7 +308,7 @@ def checkDestination(name: String, same: Boolean, force: Boolean): Unit = {
     if(info.isLink || !info.isFile) __fail("Refusing to replace a link or special file")
     if(!force && !(same && existsOnDisk)) __fail("File exists (use :w! to replace)")
     if(!force && info.permissions[1] != "w") __fail("Read-only file")
-    if(!force && readAll(name) != original) __fail("File changed on disk (use :e! or :w!)")
+    if(!force && readAll(name) != original) __fail("File changed on disk. :diskdiff  :e! reload  :saveas file  :w! overwrite")
   } else if(same && existsOnDisk && !force) __fail("File removed on disk (use :w! to recreate)")
   if(!same && findBuffer(name) >= 0) __fail("File already open in another buffer")
 }

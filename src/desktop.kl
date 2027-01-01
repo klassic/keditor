@@ -11,14 +11,16 @@ import session.{editorFrame}
 import screen.{gutterWidth, Pane, fitsPair, panePair}
 import motion.{Pos}
 import document
+import recovery.{protectDrafts}
+import std.gui.{every, contextMenu}
+import desktop_preferences
 import commands
 import keys.{feed, resetInput, failed, prompt}
-import desktop_input.{inputString}
-import edit.{mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
+import desktop_input.{inputString, decide}
+import edit.{startInsert, mode, inserting, visual, visualMode, tabstop, registers, operate, selection, rowSpan}
 
 export record Desktop { win: Widget; paper: Widget; face: CodeFont?; actions: Array<(String, Widget)> }
 
-mutable zoom = 14
 mutable grid = gridSize(1000, 600, 11)
 mutable tabsFrom = 0
 mutable tabCount = 0
@@ -56,16 +58,28 @@ def tabs(paper: Widget, light: Boolean): Unit = {
   drawIcon(paper, "add", tabWidth * tabCount + 10, 10, 18, muted)
 }
 
+def typingMode(): Unit = {
+  if(standard && mode == "NORMAL" && panel.isEmpty() && prompt == "") startInsert()
+}
+
+def resetDesktop(): Unit = {
+  val cursor = here()
+  val preserve = standard && inserting()
+  resetInput()
+  if(preserve) position(cursor, true)
+}
+
 def redraw(app: Desktop): Unit = {
   if(!isOpen(app.win)) return ()
   if(!running) return close(app.win)
+  typingMode()
   val light = theme == "light"
   if(theme != currentTheme) {
     currentTheme = theme
     setTheme(if(light) "light" else "dark")
     setAccent(accent(light))
   }
-  val next = (if(dirty()) "* " else "") + labelFor(active) + "  —  keditor"
+  val next = (if(dirty()) "* " else "") + labelFor(active) + "  —  keditor   " + (if(standard) "Standard" else "Vim") + "  (F12)"
   if(title != next) { title = next; setText(app.win, title) }
   val available = filetypeCommands()
   foreach((name, item) in app.actions) setEnabled(item, available.contains(name))
@@ -90,7 +104,7 @@ def interact(app: Desktop, work: () => Unit): Unit = {
 
 def command(app: Desktop, cmd: String): Unit = interact(app, () => {
   val range = visual() && filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype"
-  if(!range) resetInput()
+  if(!range) resetDesktop()
   execute(if(range) "'<,'>" + cmd else cmd)
   if(range) resetInput()
 })
@@ -103,35 +117,92 @@ def loadFiles(app: Desktop, files: List<String>): Unit = interact(app, () => {
   }
 })
 
-def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
-  resetInput()
-  if(!saveAs && path != "") saveDocument(path, false, false)
-  else saveFile(app.win, [], if(path == "") "" else labelFor(active)) match {
-    case None => ()
-    case Some(name) => {
-      val target = filePath(name)
-      val replace = Dir#isFile(target) && findBuffer(target) != active
-      if(readOnly) __fail("Read-only mode")
-      if(!replace || confirmDanger(app.win, "Replace this file?", target, "Replace"))
-        saveDocument(target, replace, true)
+def saveOne(app: Desktop, saveAs: Boolean): Boolean = {
+  if(saveAs || path == "") {
+    saveFile(app.win, [], if(path == "") "" else labelFor(active)) match {
+      case None => return false
+      case Some(name) => {
+        val target = filePath(name)
+        if(readOnly) __fail("Read-only mode")
+        if(findBuffer(target) != active) {
+          val replace = Dir#isFile(target)
+          if(replace && !confirmDanger(app.win, "Replace this file?", target, "Replace")) return false
+          saveDocument(target, replace, true)
+          return !dirty()
+        }
+      }
     }
   }
+  attempt(() => saveDocument(path, false, false)) match {
+    case Ok(_) => ()
+    case Err(message) => {
+      if(!startsWith(message, "File changed on disk") && !startsWith(message, "File removed on disk"))
+        __fail(message + "  Try Save as…")
+      val choice = decide(app.win, "File changed on disk", path, ["Reload from disk", "Save as…", "Overwrite"], diskDiff().join("\n"))
+      if(choice == "Reload from disk" && Dir#isFile(path)) openDocument(path, true)
+      else if(choice == "Save as…") return saveOne(app, true)
+      else if(choice == "Overwrite") saveDocument(path, true, false)
+      else return false
+    }
+  }
+  !dirty()
+}
+
+def saveCurrent(app: Desktop, saveAs: Boolean): Unit = interact(app, () => {
+  resetDesktop()
+  saveOne(app, saveAs)
+  ()
 })
 
-def closeTab(app: Desktop): Unit = {
-  if(!dirty() || confirmDanger(app.win, "Discard the changes to " + labelFor(active) + "?", "The changes have not been saved.", "Discard"))
-    command(app, "bd!")
+def canClose(app: Desktop): Boolean = {
+  if(!dirty()) return true
+  val name = if(path == "") labelFor(active) else path
+  val choice = decide(app.win, "Unsaved changes", "Save changes to #{name}?", ["Save", "Discard"])
+  choice == "Discard" || choice == "Save" && saveOne(app, false)
 }
 
-def requestClose(app: Desktop): Unit = {
-  val unsaved = range(0, bufferCount()).filter((i) => bufferDirty(i)).map((i) => labelFor(i))
-  if(unsaved.isEmpty() || confirmDanger(app.win, "Discard all unsaved changes?", join(unsaved, "\n"), "Discard and close"))
-    close(app.win)
-  else focus(app.paper)
+def closeTab(app: Desktop): Unit = interact(app, () => {
+  resetInput()
+  if(canClose(app)) closeBuffer(true)
+})
+
+// Postpone all discards until every prompt has been answered.
+def visitDirty(app: Desktop, quitting: Boolean): Unit = {
+  resetInput()
+  val previous = active
+  foreach(i in range(0, bufferCount())) if(bufferDirty(i)) {
+    switchBuffer(i)
+    redraw(app)
+    val proceed = if(quitting) canClose(app) else saveOne(app, false)
+    if(!proceed) return ()
+  }
+  switchBuffer(previous)
+  if(quitting) { rememberSettings(app.win); running = false; close(app.win) }
 }
+
+def requestClose(app: Desktop): Unit = interact(app, () => visitDirty(app, true))
+
+def selectAll(app: Desktop): Unit = interact(app, () => {
+  resetDesktop()
+  row = 0
+  col = 0
+  visualMode("VISUAL")
+  row = lines.size() - 1
+  col = max(0, length(line()) - 1)
+})
+
+def toggleMode(app: Desktop): Unit = interact(app, () => {
+  resetDesktop()
+  standard = !standard
+  position(here(), standard)
+  rememberSettings(app.win)
+  status = if(standard) "Standard • Type to edit   Ctrl+S Save   F12 Vim" else "Vim • i Insert   Esc Normal   F12 Standard"
+})
 
 def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
-  if(!visual()) resetInput()
+  if(!visual()) resetDesktop()
+  val oldMode = mode
+  val oldPos = here()
   val span = if(visual()) selection() else rowSpan(row, row)
   operate("y", span)
   val clip = registers[""]
@@ -141,6 +212,7 @@ def copyText(app: Desktop, cut: Boolean): Unit = interact(app, () => {
     operate("d", span)
   }
   resetInput()
+  if(standard && !cut && startsWith(oldMode, "V")) { mode = oldMode; position(oldPos) }
 })
 
 def pasteText(app: Desktop): Unit = interact(app, () => {
@@ -151,17 +223,36 @@ def pasteText(app: Desktop): Unit = interact(app, () => {
 
 def keyPressed(app: Desktop, event: KeyEvent): Unit = {
   val key = keyName(event)
+  if(key == "f12") return toggleMode(app)
+  if(standard && prompt == "" && panel.isEmpty()) {
+    if(key == "ctrl-a") return selectAll(app)
+    if(key == "ctrl-x" || key == "ctrl-c") return copyText(app, key == "ctrl-x")
+    if(key == "ctrl-v") return pasteText(app)
+    if(key == "ctrl-n") return command(app, "enew")
+    if(key == "ctrl-o") return loadFiles(app, openFiles(app.win))
+    if(key == "ctrl-z" || key == "ctrl-y") return command(app, if(key == "ctrl-z") "undo" else "redo")
+    if(key == "ctrl-f") return interact(app, () => { resetDesktop(); feed("/") })
+    if(key == "ctrl-p") return interact(app, () => { resetDesktop(); feed(":") })
+    if(key == "escape") return interact(app, () => resetDesktop())
+    if(visual()) {
+      if(key == "delete" || key == "backspace") return interact(app, () => operate("d", selection()))
+      if(length(key) == 1 || key == "enter" || key == "tab" || length(event.text) > 1) operate("c", selection())
+      else if(["left", "right", "up", "down", "home", "end"].contains(key)) resetDesktop()
+    }
+    typingMode()
+  }
   if(key == "ctrl-v" && (inserting() || prompt != "")) return pasteText(app)
   if(key == "ctrl-c" && visual()) return copyText(app, false)
   if(key == "ctrl-o" && mode == "NORMAL" && prompt == "") return loadFiles(app, openFiles(app.win))
-  if(key == "ctrl-s" && path == "" && prompt == "") return saveCurrent(app, true)
-  if(length(event.text) > 1 && !event.ctrl) foreach(ch in event.text) feed(ch)
+  if(key == "ctrl-s" && prompt == "") return saveCurrent(app, false)
+  if(length(event.text) > 1 && !event.ctrl) feed("paste:" + event.text)
   else if(key != "") feed(key)
   redraw(app)
 }
 
 def resizeText(app: Desktop, delta: Int): Unit = {
-  zoom = if(delta == 0) 14 else clamp(zoom + delta, 9, 22)
+  zoom = if(delta == 0) 14 else clamp(zoom + delta, 9, 28)
+  rememberSettings(app.win)
   redraw(app)
 }
 
@@ -236,7 +327,7 @@ def pointAt(app: Desktop, event: MouseEvent): Unit = {
 
 export def createDesktop(face: CodeFont? = null): Desktop = {
   setTheme(if(theme == "light") "light" else "dark")
-  val win = window("keditor", 1060, 710).padding(0).spacing(0)
+  val win = window("keditor", startWidth, startHeight).padding(0).spacing(0)
   val file = menu(win, "File")
   val editing = menu(win, "Edit")
   val view = menu(win, "View")
@@ -252,7 +343,16 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   menuSeparator(file)
   menuItem(file, "Save", () => saveCurrent(app, false), "Ctrl+S").icon("save")
   menuItem(file, "Save as…", () => saveCurrent(app, true), "Ctrl+Shift+S")
-  menuItem(file, "Save all", () => command(app, "wa"))
+  menuItem(file, "Reload from disk", () => interact(app, () => {
+    if(path == "") __fail("Choose a file first")
+    if(!dirty() || confirmDanger(win, "Discard edits and reload?", path, "Reload")) {
+      resetDesktop()
+      openDocument(path, true)
+    }
+  }))
+  menuItem(file, "Recover drafts…", () => command(app, "recover"))
+  menuItem(file, "Compare with disk", () => command(app, "diskdiff"))
+  menuItem(file, "Save all", () => interact(app, () => visitDirty(app, false)))
   menuItem(file, "Close buffer", () => closeTab(app), "Ctrl+Shift+W")
   menuSeparator(file)
   menuItem(file, "Quit", () => requestClose(app))
@@ -266,8 +366,10 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
     val value = inputString(win)
     if(value != "") feed("paste:" + value)
   }), "Ctrl+Shift+I")
-  menuItem(editing, "Select all", () => interact(app, () => { resetInput(); foreach(k in "ggVG") feed(k) }))
+  menuItem(editing, "Select all", () => selectAll(app))
   menuItem(editing, "Find", () => interact(app, () => { resetInput(); feed("/") }), "Ctrl+Shift+F").icon("search")
+  menuItem(view, "Switch Standard / Vim", () => toggleMode(app), "F12")
+  menuItem(view, "Settings…", () => interact(app, () => { resetDesktop(); preferences(win) }))
   menuItem(view, "Buffers", () => command(app, "ls"))
   menuItem(view, "Split right", () => command(app, "vs"))
   menuItem(view, "Split below", () => command(app, "sp"))
@@ -299,7 +401,15 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   app.actions.push(("Outline", button(bar, "Outline", () => command(app, "Outline")).icon("list")))
   separator(bar)
   button(bar, "Split", () => command(app, if(other == null) "vs" else "only")).tooltip("Toggle split view")
+  button(bar, "Mode  F12", () => toggleMode(app)).tooltip("Switch Standard / Vim")
   button(bar, "Help", () => command(app, "help")).tooltip("F1")
+  val context = contextMenu(paper)
+  menuItem(context, "Copy", () => copyText(app, false))
+  menuItem(context, "Cut", () => copyText(app, true))
+  menuItem(context, "Paste", () => pasteText(app))
+  menuItem(context, "Select all", () => selectAll(app))
+  menuItem(context, "Undo", () => command(app, "undo"))
+  menuItem(context, "Save", () => saveCurrent(app, false))
   shortcut(win, "Tab", () => { feed("tab"); redraw(app) })
   shortcut(win, "Shift+Tab", () => { feed("shift-tab"); redraw(app) })
   shortcut(win, "Ctrl+Tab", () => command(app, "bn"))
@@ -309,6 +419,8 @@ export def createDesktop(face: CodeFont? = null): Desktop = {
   onResize(paper, (w, h) => redraw(app))
   onFilesDropped(win, (paths) => loadFiles(app, paths))
   onClose(win, () => requestClose(app))
+  every(win, 750, () => protectDrafts())
+  if(standard && startsWith(status, "F1  Help")) status = "Type to edit    Ctrl+A Select all    Ctrl+C Copy    Ctrl+V Paste    Ctrl+Z Undo    Ctrl+S Save"
   show(win)
   focus(paper)
   redraw(app)

@@ -1,0 +1,53 @@
+import std.gui.{step, pressKey, close, clipboard, setClipboard}
+import std.file.{temporaryDirectory, readAll}
+import std.dir.{deleteTree}
+import std.test.{assertEquals}
+import desktop.{createDesktop}
+import desktop_preferences.{loadSettings, standard}
+import document
+import edit.{mode}
+import keys.{failed}
+import commands.{openDocument}
+
+val tmp = temporaryDirectory("ke standard ")
+{
+  val name = tmp + "/初稿.txt"
+  openDocument(name)
+  loadSettings(false, false)
+  val app = createDesktop()
+  val before = clipboard()
+  {
+    def send(key: String): Unit = {
+      pressKey(app.paper, key)
+      step(false)
+      if(failed) __fail(status)
+    }
+    step(false)
+    assert(standard && mode == "INSERT")
+    foreach(key in ["H", "I", "Ctrl+A", "Ctrl+C"]) send(key)
+    assertEquals(clipboard(), "hi")
+    send("Escape")
+    send("End")
+    send("Ctrl+V")
+    assertEquals(fileText(), "hihi\n")
+    send("Ctrl+Z")
+    assertEquals(fileText(), "hi\n")
+    send("Ctrl+S")
+    assertEquals(readAll(name), "hi\n")
+    send("Ctrl+Shift+W")
+    assertEquals(path, "")
+    openDocument(name)
+    assertEquals(fileText(), "hi\n")
+    send("F12")
+    assert(!standard && mode == "NORMAL")
+    send("Ctrl+V")
+    assertEquals(mode, "V-BLOCK")
+    send("Escape")
+    send("F12")
+    assert(standard && mode == "INSERT")
+  } cleanup {
+    if(clipboard() == "hi") setClipboard(before)
+    close(app.win)
+  }
+} cleanup deleteTree(tmp)
+println("First launch, copy, paste, undo, save, reopen and Vim block selection passed")

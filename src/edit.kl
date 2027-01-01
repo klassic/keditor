@@ -116,12 +116,13 @@ export def blockInsert(after: Boolean, changed: Boolean = false): Unit = {
 }
 
 export def beginInsertEdit(): Unit = {
-  if(!started) checkpoint()
+  if(!started) checkpoint() else touchBuffer()
   started = true
 }
 
 export def finishInsert(): Unit = {
   if(started && row == blockRow && blockLast > row && col > blockStart) {
+    touchBuffer()
     val added = substring(line(), blockStart, col)
     mutable i = row + 1
     while(i <= blockLast && i < lines.size()) {
@@ -196,6 +197,12 @@ export def completeWord(start: Int, word: String): Unit = {
     lines[row] = updated
   }
   col = end
+}
+
+export def pasteChunk(key: String): Unit = {
+  if(blockLast < 0) started = false
+  insertKey(key)
+  if(blockLast < 0) started = false
 }
 
 export def insertKey(key: String): Unit = {

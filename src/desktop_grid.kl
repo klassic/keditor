@@ -4,6 +4,7 @@ import std.gui.{Widget, KeyEvent, drawText, textWidth, drawRect, fillRect}
 import std.unicode.{graphemes, displayWidth}
 import std.math.{max}
 import screen.{Frame, cellWidth}
+import desktop_preferences.{leading, fallback}
 
 export record Grid { width: Int; height: Int; font: Int; stepX: Int; stepY: Int; cols: Int; rows: Int }
 export val originX: Int = 8
@@ -25,7 +26,7 @@ def advance(size: Int, face: CodeFont?): Int = {
 
 export def gridSize(width: Int, height: Int, font: Int, face: CodeFont? = null): Grid = {
   val stepX = advance(font, face)
-  val stepY = font * 2 + 1
+  val stepY = font * 2 + 1 + leading
   Grid { width; height; font; stepX; stepY; cols = max(1, (width - 2 * originX) / stepX); rows = max(2, (height - originY) / stepY) }
 }
 
@@ -147,7 +148,7 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
       val measure = face.measure
       if(measure(run, grid.font, bold) == cells * dx) {
         val draw = face.draw
-        draw(canvas, x, y + 2, run, grid.font, fg, bold)
+        draw(canvas, x, y + 2 + leading / 2, run, grid.font, fg, bold)
         x += cells * dx
         continue
       }
@@ -156,16 +157,16 @@ export def paintFrame(canvas: Widget, grid: Grid, frame: Frame, light: Boolean, 
       val width = if(ascii) 1 else displayWidth(ch)
       if(ch == "│") fillRect(canvas, x + dx / 2, y, 1, dy, shade("243"))
       else if(ch != " ") {
-        if(face != null && width == 1) {
+        if(face != null && (width == 1 || !fallback)) {
           val draw = face.draw
-          draw(canvas, x, y + 2, ch, grid.font, fg, bold)
+          draw(canvas, x, y + 2 + leading / 2, ch, grid.font, fg, bold)
         }
         else {
           val id = "#{grid.font}/#{bold}/" + ch
           if(widths.size() > 1024) widths = %[]
           if(!widths.containsKey(id)) widths = widths.put(id, textWidth(ch, grid.font, bold))
           val offset = (width * dx - widths[id]) / 2
-          drawText(canvas, x + offset, y + 1, ch, grid.font, fg, bold)
+          drawText(canvas, x + offset, y + 1 + leading / 2, ch, grid.font, fg, bold)
         }
       }
       x += width * dx

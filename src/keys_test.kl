@@ -285,3 +285,42 @@ def quit_and_buffer_switches_keep_hidden_changes() = {
   assertFails(() => execute("q"))
   assert(running)
 }
+
+@test
+def paste_has_its_own_history_inside_insert() = {
+  fresh("")
+  typeKeys("iA")
+  feed("paste:東京")
+  typeKeys("B\u001bu")
+  assertEquals(line(), "A東京")
+  typeKeys("u")
+  assertEquals(line(), "A")
+  feed("ctrl-r")
+  assertEquals(line(), "A東京")
+}
+
+@test
+def bom_changes_are_undoable() = {
+  fresh("plain")
+  execute("set bomb")
+  assertEquals(fileText(), "\ufeffplain\n")
+  execute("undo")
+  assertEquals(fileText(), "plain\n")
+}
+
+@test
+def conflict_preview_never_discards_the_draft() = {
+  val name = temporaryFile()
+  {
+    write(name, "original")
+    openBuffer(name)
+    typeKeys("A!\u001b")
+    write(name, "external")
+    execute("diskdiff")
+    assert(contains(panel.join("\n"), "external"))
+    assert(contains(panel.join("\n"), "original!"))
+    feed("escape")
+    assertEquals(fileText(), "original!")
+    assertEquals(readAll(name), "external")
+  } cleanup delete(name)
+}

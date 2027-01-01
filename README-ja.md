@@ -35,7 +35,15 @@ irm https://github.com/klassic/keditor/releases/latest/download/install.ps1 | ie
 
 ![gke で Klassic のコードを開き、入力した pri に対する候補を表示](docs/gke.png)
 
-同じファイルと設定を `ke` と `gke` で使えます。GUI でも `i` で挿入、Esc で通常モード、`:w` で保存します。開きたいファイルをウィンドウにドロップすることもできます。
+開発版の `gke` は初回起動時から本文に入力できます。Ctrl-A で全選択、Ctrl-C でコピー、Esc で選択解除、End で行末に移動し、Ctrl-V で貼り付けます。Ctrl-Z で取り消し、Ctrl-S で保存、File → Reload from disk で再読み込みできます。F12 で Vim と標準編集を切り替えます。明示的な設定ファイルや起動時コマンドを使う場合は Vim 優先です。標準編集では Ctrl-P からコマンドを入力できます。
+
+View → Settings で文字サイズ、行間、全角文字のフォント、配色を選べます。設定と終了時のウィンドウサイズは `~/.keditor/desktop.json` に保存されます。`--clean` では画面設定を読み書きしません。
+
+### 保存と復旧
+
+外部で変更されたときは `:diskdiff` でディスクと本文を比較します。`:saveas 別の名前` なら両方を残せます。`:e!` は編集を破棄し、`:w!` はディスク上のファイルを上書きします。GUI の保存時にも選択できます。`:set bomb` と `:set nobomb` で UTF-8 BOM、`:set ff=dos` と `:set ff=unix` で CRLF / LF、`:set eol` と `:set noeol` で最終改行を指定します。UTF-8 以外のファイルは事前に変換してください。
+
+対話中は未保存の本文を平文で `~/.keditor/recovery` に退避します。GUI は約750ミリ秒ごと、端末はキー入力後に更新します。異常終了したら File → Recover drafts または `:recover` で候補を選び、Enter で無名の複製として開きます。元ファイルと照合して別名で保存したあと、不要な候補だけを `:recover! 番号` で削除します。他の実行中のセッションの退避ファイルも見えることがあります。`KE_STATE_HOME` で保存先の親ディレクトリを変更できます。
 
 | 操作 | GUI での使い方 |
 | --- | --- |

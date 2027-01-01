@@ -1,0 +1,128 @@
+module recovery
+
+import document
+import std.env.{getOrElse}
+import std.file.{temporaryFile, fileInfo, replaceFile, setPermissions, delete}
+import std.json.{encode, decode}
+import std.time.{nowIso}
+import std.result.{attempt}
+import std.path.{basename}
+
+record Header { source: String; time: String; row: Int; col: Int; crlf: Boolean; eol: Boolean; bom: Boolean }
+record Journal { uid: Int; name: String; tick: Int }
+val owned: Array<Journal> = Array#empty()
+val candidates: Array<String> = Array#empty()
+mutable folder = ""
+
+export def stateHome(): String = getOrElse("KE_STATE_HOME", Dir#home() + "/.keditor")
+
+def regular(name: String): Boolean = {
+  val info = fileInfo(name, false)
+  info != null && info.isFile && !info.isLink
+}
+
+export def startRecovery(root: String): Unit = {
+  if(root == "") return ()
+  Dir#mkdirs(root)
+  val info = fileInfo(root, false)
+  if(info == null || !info.isDirectory || info.isLink) __fail("Invalid recovery directory")
+  if(getOrElse("OS", "") != "Windows_NT") setPermissions(root, "rwx------")
+  folder = root
+  candidates.clear()
+  foreach(name in Dir#listFull(folder)) {
+    if(startsWith(basename(name), "draft-") && endsWith(name, ".ke") && regular(name)) candidates.push(name)
+  }
+  if(!candidates.isEmpty()) status = "#{candidates.size()} recovery file(s) available. Use :recover"
+}
+
+def parseHeader(raw: String): Header = {
+  val n = indexOf(raw, "\n")
+  if(n < 0) __fail("Incomplete recovery file")
+  val header: Header = decode(raw.take(n))
+  header
+}
+
+export def recoveryList(): Array<String> = {
+  if(candidates.isEmpty()) __fail("No recovery files from earlier sessions")
+  val labels: Array<String> = Array#empty()
+  foreach(name in candidates) {
+    attempt(() => {
+      val h = parseHeader(readText(name))
+      labels.push("#{labels.size() + 1}  #{h.time}  " + (if(h.source == "") "[Untitled]" else h.source))
+    }) match {
+      case Ok(_) => ()
+      case Err(_) => labels.push("Unreadable draft " + basename(name))
+    }
+  }
+  labels
+}
+
+// A draft never inherits its source path or executes an open hook.
+// Accepting it creates a dirty copy. Saving it requires choosing a name.
+export def recoverDraft(index: Int, discard: Boolean = false): Unit = {
+  if(index < 0 || index >= candidates.size()) __fail("Use :recover to list drafts")
+  val name = candidates[index]
+  if(!regular(name)) __fail("Recovery file unavailable")
+  if(discard) {
+    delete(name)
+    candidates.removeAt(index)
+    status = "Removed recovery file"
+    return ()
+  }
+  val raw = readText(name)
+  val h = parseHeader(raw)
+  val content = raw.drop(indexOf(raw, "\n") + 1)
+  val data = Array#fromList(split(content, "\n"))
+  openBuffer("")
+  checkpoint()
+  lines = data
+  crlf = h.crlf
+  eol = h.eol
+  bom = h.bom
+  position(here().copy(row = h.row, col = h.col))
+  status = "Recovered copy of " + (if(h.source == "") "[Untitled]" else h.source) + "  Use :saveas"
+}
+
+export def finishRecovery(): Unit = {
+  foreach(item in owned) if(regular(item.name)) delete(item.name)
+  owned.clear()
+  folder = ""
+}
+
+def updateJournals(): Unit = {
+  val live: Array<Int> = Array#empty()
+  foreach(i in range(0, bufferCount())) {
+    if(!bufferDirty(i)) continue
+    val b = bufferAt(i)
+    live.push(b.uid)
+    mutable j = 0
+    while(j < owned.size() && owned[j].uid != b.uid) j += 1
+    if(j == owned.size()) {
+      val name = temporaryFile("draft-", ".ke", folder)
+      owned.push(Journal { uid = b.uid; name; tick = -1 })
+    }
+    val item = owned[j]
+    if(item.tick == b.tick) continue
+    if(!regular(item.name)) __fail("Draft path has changed")
+    val s = b.state
+    val h = Header { source = b.path; time = nowIso(); row = s.cursor.row; col = s.cursor.col; crlf = s.crlf; eol = s.eol; bom = s.bom }
+    replaceFile(item.name, encode(h) + "\n" + s.lines.join("\n"))
+    owned[j] = item.copy(tick = b.tick)
+  }
+  mutable j = owned.size()
+  while(j > 0) {
+    j -= 1
+    if(!live.contains(owned[j].uid)) {
+      if(regular(owned[j].name)) delete(owned[j].name)
+      owned.removeAt(j)
+    }
+  }
+}
+
+export def protectDrafts(): Unit = {
+  if(folder == "") return ()
+  attempt(() => updateJournals()) match {
+    case Ok(_) => ()
+    case Err(message) => status = "Recovery unavailable. Save a copy. " + message
+  }
+}

@@ -35,7 +35,15 @@ Open a file with `ke notes.txt` or `gke notes.txt`. The installed editor loads t
 
 ![The gke desktop editor suggesting completions for pri in a Klassic file](docs/gke.png)
 
-`ke` and `gke` use the same files and settings. In either editor, press `i` to insert text, Esc to return to Normal mode, and `:w` followed by Enter to save. You can also open files by dropping them onto the `gke` window.
+In the development build, start typing as soon as `gke` opens. Use Ctrl-A to select all, Ctrl-C to copy, Esc to clear the selection, End to go to the end of the line and Ctrl-V to paste. Ctrl-Z undoes the paste. Save with Ctrl-S and reopen with File → Reload from disk. Press F12 to switch between Standard and Vim. Explicit configuration files and startup commands prefer Vim. In Standard mode use Ctrl-P to enter a command.
+
+View → Settings controls font size, line spacing, the wide character font and theme. Preferences and window size live in `~/.keditor/desktop.json`. Use `--clean` to skip reading and writing these preferences.
+
+### Saving and recovery
+
+After an external change, use `:diskdiff` to compare disk and editor text. Use `:saveas other-name` to keep both, `:e!` to discard your edits, or `:w!` to overwrite the file. The GUI also offers these choices. Use `:set bomb` or `:set nobomb` for the UTF-8 BOM, `:set ff=dos` or `:set ff=unix` for CRLF or LF, and `:set eol` or `:set noeol` for the final newline. Convert other encodings to UTF-8 before opening.
+
+Interactive sessions write plaintext drafts under `~/.keditor/recovery` after terminal input or about every 750 ms in the GUI. After a crash, choose File → Recover drafts or `:recover`, then Enter to open an unnamed copy. Compare it with the original, save it separately and use `:recover! number` to remove a draft you no longer need. Other live sessions' drafts may appear too. Set `KE_STATE_HOME` to change the parent directory.
 
 | Action | Desktop controls |
 | --- | --- |

@@ -2,6 +2,7 @@ import std.terminal.{isInputTerminal, isTerminal, terminalColumns, terminalRows,
 import std.result.{attempt}
 import session.{startEditor, editorFrame}
 import edit.{mode}
+import recovery.{protectDrafts}
 import commands.{running, mappings}
 import keys.{feed}
 import plugins.{pluginKey}
@@ -20,6 +21,7 @@ def interactive(): Unit = {
           feed("escape")
           feed(key.drop(4))
         } else feed(key)
+        if(running) protectDrafts()
         if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
         running
       })

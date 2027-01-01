@@ -4,9 +4,10 @@ import std.gui.{run, alertError, window, close}
 import std.result.{attempt}
 import desktop.{createDesktop}
 import desktop_grid.{CodeFont}
-import session.{startEditor}
+import session.{startEditor, preferVim, rememberDesktop}
+import desktop_preferences.{loadSettings}
 
-export def launch(face: CodeFont? = null): Unit = attempt(() => startEditor("gke", () => { createDesktop(face); run() })) match {
+export def launch(face: CodeFont? = null): Unit = attempt(() => startEditor("gke", () => { loadSettings(preferVim, rememberDesktop); createDesktop(face); run() })) match {
   case Ok(_) => ()
   case Err(error) => {
     printlnError("gke: " + error)

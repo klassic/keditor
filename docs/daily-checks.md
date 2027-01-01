@@ -26,3 +26,8 @@ tests/bench.kl をビルドし、種類 ja、code、long と十進 MB 数を渡�
 ## 描画
 
 tools/windows_gallery.kl を Windows でビルドし、出力先ディレクトリを渡す。ウィンドウのクライアント領域を撮影するため、撮影中はほかのウィンドウを重ねない。empty、japanese、tabs、split、search、completion、error の7条件。tests/font_test.kl で修正前は「駅」が欧文用の描画に渡ることを確認。変更後は全角文字を中央に置き、B の位置は A の3セル後。本文入力用の変換状態と候補位置を指定する API は [Klassic #1041](https://github.com/klassic/klassic/issues/1041) で問い合わせた。対応版で変換開始、文節変更、確定と取消、スクロール後の候補位置を再検証する。
+
+## 検証結果
+
+- 初めての利用。Windows x64、tests/standard_test.kl の実ウィンドウで hi を入力し Ctrl-A、Ctrl-C、Esc、End、Ctrl-V で hihi、Ctrl-Z で hi、Ctrl-S で保存。タブを閉じて再読込後も hi と LF。F12 で Vim に変更し Ctrl-V が矩形選択になることも確認。自動操作であり、初見の利用者による評価は未実施。
+- 障害からの復旧。tests/recovery_test.kl で一時フォルダの BOM・CRLF・最終改行なしの文書と無名の2行を編集、子プロセスを終了コード77で終了。外部で元ファイルを書き換えた後、親プロセスが両方の複製を開いた。別名保存に成功し元ファイルは外部で変更したまま。未退避のキー入力と実際の電源断は未検証。
