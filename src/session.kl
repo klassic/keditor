@@ -24,6 +24,7 @@ export def editorFrame(width: Int, height: Int): Frame = {
     else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
   val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
   val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
+    else if(panelTitle == "Previewing") "Tab  edit while preparing    Esc  cancel"
     else if(panelTitle == "Installed") "Enter  inspect    e  enable    d  disable    r  reload    x  unregister"
     else if(resultsOpen()) "Enter  jump    :results  return to list    :back  original position"
     else if(panelTitle == "Searching") "Enter  continue    Tab  edit while searching    Esc  cancel"

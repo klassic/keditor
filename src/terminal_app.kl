@@ -6,7 +6,7 @@ import std.result.{attempt}
 import session.{startEditor, editorFrame}
 import edit.{mode}
 import recovery.{protectDrafts}
-import commands.{running, mappings, searchInBackground, pollScan}
+import commands.{running, mappings, searchInBackground, pollScan, previewing, pollPreview, cancelPreview}
 import keys.{feed, pollOpen, pollSave, interactiveFiles}
 import plugins.{pluginKey}
 
@@ -14,14 +14,15 @@ val csi = "\u001b["
 
 // Let the platform wait for a key while this thread publishes completed
 // saves and advances background searches. No polling when idle.
-def pending(): Boolean = opening() || saving() || searchInBackground()
+def pending(): Boolean = previewing() || opening() || saving() || searchInBackground()
 
 def advance(): Boolean = {
+  val prepared = pollPreview()
   val opened = pollOpen()
   val written = pollSave()
   val results = searchInBackground() && pollScan()
   if(written) protectDrafts()
-  if(opened || written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
+  if(prepared || opened || written || results) print(editorFrame(terminalColumns(), terminalRows()).text)
   pending()
 }
 
@@ -45,6 +46,7 @@ def interactive(wait: ((() => Boolean) => String?)?): Unit = {
         if(running) print(editorFrame(terminalColumns(), terminalRows()).text)
       }
       cancelOpen()
+      cancelPreview()
       while(saving()) {
         if(!pollSave()) sleep(15)
       }

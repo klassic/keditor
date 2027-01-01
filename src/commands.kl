@@ -8,6 +8,7 @@ import motion
 import plugins
 import filetype.{typeCommands, toggled}
 import std.regex.{regex}
+import std.result.{attempt}
 import substitute
 import preview
 import workshop
@@ -460,6 +461,7 @@ def quit(force: Boolean, all: Boolean): Unit = {
     }
   }
   cancelOpen()
+  cancelPreview()
   running = false
 }
 
@@ -515,27 +517,84 @@ def parseRange(text: String): ExRange = {
 }
 
 mutable pendingPreview: Preview? = null
+mutable preparing: PreviewJob? = null
+mutable previewHidden = false
 
-def previewCommand(arg: String, selected: Boolean): Unit = {
+export def previewing(): Boolean = preparing != null
+
+def previewPanel(): Boolean = !panel.isEmpty() && panelTitle == "Previewing"
+
+export def cancelPreview(): Unit = {
+  val job = preparing
+  if(job != null) job.stop.close()
+  preparing = null
+  pendingPreview = null
+  previewHidden = false
+  if(previewPanel()) panel = Array#empty()
+}
+
+export def hidePreview(): Unit = {
+  previewHidden = true
+  panel = Array#empty()
+  status = "Preparing replacements. :preview to review, :previewstop to cancel"
+}
+
+def showPreview(plan: Preview): Unit = {
+  verifyPreview(plan)
+  if(plan.items.isEmpty()) __fail("No matches")
+  val labels: Array<String> = Array#empty()
+  foreach(label in plan.labels) labels.push("[x] " + label)
+  pendingPreview = plan
+  showPanel("Replace", labels)
+}
+
+export def pollPreview(): Boolean = {
+  val job = preparing ?? return false
+  if(!previewHidden && !previewPanel()) { cancelPreview(); return false }
+  if(!job.work.isDone()) return false
+  preparing = null
+  if(previewPanel()) panel = Array#empty()
+  attempt(() => {
+    val plan = finishPreview(job) ?? __fail("Preview cancelled")
+    if(plan.items.isEmpty()) __fail("No matches")
+    if(previewHidden) {
+      pendingPreview = plan
+      status = "#{plan.items.size()} matches. :preview to review"
+    } else showPreview(plan)
+  }) match {
+    case Ok(_) => ()
+    case Err(reason) => status = reason
+  }
+  true
+}
+
+def previewCommand(arg: String, selected: Boolean, interactive: Boolean): Unit = {
+  if(arg == "") {
+    previewHidden = false
+    if(previewing()) return showPanel("Previewing", Array#fromList(["Preparing replacements…"]))
+    return showPreview(pendingPreview ?? __fail("No pending preview. Use :preview pattern => replacement"))
+  }
   val cut = indexOf(arg, " => ")
   if(cut < 1) __fail("Use :preview [flags] pattern => replacement")
   val first = arg.take(cut)
   val end = if(startsWith(first, "[")) indexOf(first, "] ") else -1
   val flags = (if(end > 0) substring(first, 1, end) else "") + (if(selected) "s" else "")
-  val plan = previewEdits(if(end > 0) first.drop(end + 2) else first, arg.drop(cut + 4), flags)
-  if(plan.items.isEmpty()) __fail("No matches")
-  val labels: Array<String> = Array#empty()
-  foreach(c in plan.items) labels.push("[x] " + describeChange(c))
-  pendingPreview = plan
-  showPanel("Replace", labels)
+  val pattern = if(end > 0) first.drop(end + 2) else first
+  val replacement = arg.drop(cut + 4)
+  cancelPreview()
+  if(interactive && largePreview()) {
+    preparing = startPreview(pattern, replacement, flags)
+    showPanel("Previewing", Array#fromList(["Preparing replacements…"]))
+  } else showPreview(previewEdits(pattern, replacement, flags))
 }
 
 export def previewKey(key: String): Unit = {
   val plan = pendingPreview ?? __fail("No pending edits")
   if(key == " ") {
+    verifyPreview(plan)
     val c = plan.items[panelRow]
     plan.items[panelRow] = c.copy(enabled = !c.enabled)
-    panel[panelRow] = (if(c.enabled) "[ ] " else "[x] ") + describeChange(c)
+    panel[panelRow] = (if(c.enabled) "[ ] " else "[x] ") + plan.labels[panelRow]
   } else {
     pendingPreview = null
     panel = Array#empty()
@@ -586,7 +645,7 @@ export def configure(file: String): Unit = {
   }
 }
 
-export def execute(text: String, backgroundOpen: Boolean = false): Unit = {
+export def execute(text: String, interactive: Boolean = false): Unit = {
   pluginSelected = false
   val r = parseRange(trimLeft(text))
   val cmd = r.rest
@@ -602,7 +661,12 @@ export def execute(text: String, backgroundOpen: Boolean = false): Unit = {
   val op = if(force) verb.take(length(verb) - 1) else verb
   val arg = if(space == -1) "" else trimLeft(cmd.drop(space + 1))
   val name = if(arg == "") path else filePath(arg)
-  if(op == "preview") return previewCommand(arg, r.explicit)
+  if(op == "preview") return previewCommand(arg, r.explicit, interactive)
+  if(op == "previewstop") {
+    cancelPreview()
+    status = "Preview cancelled"
+    return ()
+  }
   if(r.explicit && (op == "w" || op == "write")) {
     if(readOnly && !force) __fail("Read-only mode")
     if(arg == "" && r.first == 0 && r.last == lines.size() - 1) return saveDocument(path, force, false)
@@ -657,7 +721,7 @@ export def execute(text: String, backgroundOpen: Boolean = false): Unit = {
     val file = if(target == "") path else filePath(target)
     val same = file == path || findBuffer(file) == active
     if(same && dirty() && !force) __fail("Unsaved changes. Use :e! to discard")
-    if(same) openDocument(file, true, encoding) else requestOpen(file, backgroundOpen, encoding)
+    if(same) openDocument(file, true, encoding) else requestOpen(file, interactive, encoding)
   } else if(op == "enew" || op == "new") openDocument("")
   else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount())
   else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount())

@@ -180,6 +180,14 @@ def panelKey(key: String): Unit = {
       return ()
     }
   }
+  if(panelTitle == "Previewing") {
+    if(key == "tab") return hidePreview()
+    if(["escape", "ctrl-c", "q", "f1"].contains(key)) {
+      cancelPreview()
+      status = "Preview cancelled"
+    }
+    return ()
+  }
   if(panelTitle == "Searching") {
     if(key == "tab") return hideSearch()
     if(key == "enter") { pollScan(50); return () }

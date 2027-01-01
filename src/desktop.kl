@@ -232,7 +232,7 @@ export def visitDirty(app: Desktop, quitting: Boolean, ready: ((Decision) => Uni
     if(!proceed) return ()
   }
   visit(previous)
-  if(quitting) { cancelOpen(); rememberSettings(app.win); running = false; close(app.win) }
+  if(quitting) { cancelPreview(); cancelOpen(); rememberSettings(app.win); running = false; close(app.win) }
 }
 
 def requestClose(app: Desktop): Unit = interact(app, () => visitDirty(app, true))
@@ -670,6 +670,7 @@ export def createDesktop(face: CodeFont? = null, ime: (() => Int)? = null, onCon
   every(win, 20, () => {
     if(opening() && composing(app.area)) stayOnDocument()
     if(pollOpen()) redraw(app)
+    if(pollPreview()) redraw(app)
     if(pollSave()) {
       if(failed && diskConflict(status)) interact(app, () => {
         resetDesktop()

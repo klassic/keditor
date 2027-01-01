@@ -1,0 +1,47 @@
+// Pass the decimal size in MB. Run each case in a fresh process.
+import std.time.{nowMillis}
+import std.gui.{step, close, insertText, click, isEnabled}
+import desktop.{createDesktop}
+import desktop_preferences.{loadSettings}
+import desktop_search.{findDialog}
+import document
+
+val mb = args()[0].toInt()
+val sentence = "旅の途中で小さな駅に降りた。時刻表を見ながら、次の電車を待った。"
+openBuffer("")
+lines = Array#new(mb * 1000000 / (sentence.byteLength() + 1), sentence)
+lines.push("終点")
+loadSettings(false, false)
+val app = createDesktop()
+{
+  step(false)
+  foreach(cancel in [true, false]) {
+    findDialog(app.win, () => (), (ui) => {
+      step(false)
+      insertText(ui.replacement, "出発")
+      step(false)
+      val t = nowMillis()
+      insertText(ui.pattern, "終点")
+      step(false)
+      val input = nowMillis() - t
+      if(cancel) {
+        click(ui.cancel)
+        step(false)
+        println("MB=#{mb} first event=#{input}ms cancelled=#{nowMillis() - t}ms")
+      } else {
+        while(!isEnabled(ui.apply) && nowMillis() - t < 180000L) { sleep(5); step(false) }
+        assert(isEnabled(ui.apply))
+        val ready = nowMillis() - t
+        click(ui.apply)
+        step(false)
+        println("MB=#{mb} first event=#{input}ms ready=#{ready}ms applied=#{nowMillis() - t}ms")
+      }
+    })
+    if(cancel) assert(!dirty() && lines[lines.size() - 1] == "終点")
+    else {
+      assert(dirty() && lines[lines.size() - 1] == "出発")
+      undoChange(true)
+      assert(!dirty() && lines[lines.size() - 1] == "終点")
+    }
+  }
+} cleanup close(app.win)

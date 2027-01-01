@@ -1,7 +1,8 @@
 import document
 import edit.{visualMode}
 import preview
-import keys.{resetInput}
+import keys.{resetInput, feed}
+import commands.{execute, panel, panelTitle, previewing, pollPreview}
 import std.test.{assertEquals, assertFails}
 
 @test
@@ -39,4 +40,64 @@ def preview_tracks_code_points_and_selection_edges() = {
   assertEquals(lines.toList(), ["東京1 2", "駅 東京3", "東京4"])
   undoChange(true)
   assertEquals(lines.size(), 2)
+}
+
+@test
+def preview_job_cancelled_or_outdated_never_commits(): Unit = {
+  resetInput()
+  openBuffer("")
+  lines = Array#new(6000, "赤い駅")
+  val job = startPreview("駅", "港", "")
+  job.stop.close()
+  assert(finishPreview(job) == null && !dirty())
+  execute("preview 駅 => 港", true)
+  assert(previewing() && panelTitle == "Previewing")
+  feed("escape")
+  assert(!previewing() && panel.isEmpty() && !dirty() && !pollPreview())
+  execute("preview 駅 => 港", true)
+  feed("tab")
+  assert(previewing() && panel.isEmpty())
+  checkpoint()
+  lines[0] = "追記"
+  def settle(): Unit = {
+    val deadline = Time#nowMillis() + 20000L
+    while(previewing() && Time#nowMillis() < deadline) {
+      if(!pollPreview()) sleep(5)
+    }
+    assert(!previewing())
+  }
+  settle()
+  assertEquals(status, "Text changed. Preview again.")
+  assertFails(() => execute("preview"))
+  assertEquals(lines[0], "追記")
+  execute("preview [r] 赤い(駅) => 青い\\1", true)
+  feed("tab")
+  settle()
+  assert(panel.isEmpty())
+  execute("preview")
+  assertEquals(panel.size(), 5999)
+  feed(" ")
+  feed("enter")
+  assertEquals(lines[0], "追記")
+  assertEquals(lines[1], "赤い駅")
+  assertEquals(lines[2], "青い駅")
+  undoChange(true)
+  assertEquals(lines[2], "赤い駅")
+  undoChange(true)
+  assert(!dirty() && lines[0] == "赤い駅")
+}
+
+@test
+def preview_long_line_and_limits(): Unit = {
+  resetInput()
+  openBuffer("")
+  lines = Array#fromList(["a".repeat(22000) + "🚃駅42"])
+  val plan = previewEdits("駅(\\d+)$", "港\\1", "r")
+  assertEquals(plan.items.size(), 1)
+  assertEquals(plan.items[0].first, 22001)
+  applyPreview(plan)
+  assert(endsWith(lines[0], "🚃港42"))
+  undoChange(true)
+  assertFails(() => { previewEdits("a", "x", ""); () })
+  assert(!dirty() && endsWith(lines[0], "🚃駅42"))
 }

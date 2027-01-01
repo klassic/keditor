@@ -39,6 +39,10 @@ EVERYDAY EDITING
   :results  :back    Return to results or to the original position
   :goto 12:4         Jump to line 12, character 4
   :preview a => b    Space toggles a change, Enter applies, Esc cancels
+                     While preparing, Tab returns to the document
+  :preview           Review pending changes after Tab
+  :previewstop       Cancel pending changes
+  Find and replace   100 per page. Check all / Uncheck all span all pages
   :set wrap list     Wrap lines and show whitespace. Prefix no to disable
   :2,5cursors 1      Insert in four lines at once, Esc finishes
   :2,5fold  :unfold  Collapse a range or expand it

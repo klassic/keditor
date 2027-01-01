@@ -45,7 +45,11 @@ In Vim mode, the block cursor and the Replace mode underline span both cells of 
 
 Press Ctrl-H in Standard mode or choose Edit → Find and replace. Enter a search and replacement, then uncheck any changes you want to skip. Use F3 and Shift-F3 to navigate. Cancel leaves the document untouched. Apply checked commits one undoable edit.
 
+The list shows 100 matches per page. Your choices carry across pages. Check all and Uncheck all affect every page. To change just a few matches, choose Uncheck all, tick the rows you want, then choose Apply checked. Go to match closes the dialog and places the cursor at the selected match without editing the text.
+
 In Vim or the terminal use `:preview [iw] Tokyo => 東京`. The optional flags are `i` for case-insensitive, `w` for whole words, and `r` for regular expressions with captures such as `\1`. Run the command from Visual mode to limit it to the selection. Move with j/k, toggle with Space, then press Enter to apply or Esc to cancel.
+
+For documents with at least 2,000 lines or 64 KiB of text, the desktop dialog and packaged interactive editors prepare matches in the background. Change the query or cancel while you wait. In the `:preview` progress panel, press Esc to stop or Tab to return to the document. Use `:preview` to reopen the list or `:previewstop` to cancel. If you edit the text, start a fresh search. For more than 20,000 matches, narrow the search or select a smaller range.
 
 ### Editing long documents
 
