@@ -52,6 +52,19 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y libgtk-3-0 xvfb xauth
       - name: Build, run canvas and editor tests, and package
         run: klassic build.kl --test --require-mono --package
+      - name: Diagnose an abnormal AppKit test exit
+        if: failure() && runner.os == 'macOS' && hashFiles('build/standard_test') != ''
+        timeout-minutes: 3
+        run: |
+          ulimit -s
+          export NSUnbufferedIO=YES
+          build/standard_test || {
+            status=$?
+            echo "Direct launch exited with $status"
+            ulimit -s 65532
+            build/standard_test
+          }
+
       - name: Launch the installed macOS editor with no arguments and with split panes
         if: runner.os == 'macOS'
         run: |
