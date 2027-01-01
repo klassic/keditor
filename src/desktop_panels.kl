@@ -11,7 +11,7 @@ import motion.{Pos}
 import edit.{inserting, tabstop, indentation}
 import explorer.{DirectoryPage, browse}
 import desktop_grid.{Grid, originX, originY, accent, columnAt}
-import screen.{gutterWidth, cellOf, fitsPair, panePair, splitPercent}
+import screen.{gutterWidth, cellOf, fitsPair, panePair}
 import keys.{resetInput}
 
 mutable tree: DirectoryPage? = null

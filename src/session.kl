@@ -1,7 +1,7 @@
 module session
 
 import std.math.{max, clamp}
-import screen.{render, renderPair, View, Frame, Segment}
+import screen.{render, renderPair, View, Frame, Segment, fitsPair, panePair}
 import document
 import japanese.{isCp932}
 import recovery
@@ -20,8 +20,11 @@ export val screenRows: Array<Segment> = Array#empty()
 export def editorFrame(width: Int, height: Int, idle: String = ""): Frame = {
   val overlay = panel.size() > 0
   val w = other
-  pageHeight = if(overlay || w == null || vertical || height < 10) max(1, height - 2)
-    else if(activeFirst) (height - 3) / 2 else (height - 2) / 2
+  pageHeight = max(1, height - 2)
+  if(!overlay && w != null && !vertical && fitsPair(width, height, vertical)) {
+    val (first, second) = panePair(width, height, vertical)
+    pageHeight = (if(activeFirst) first.height else second.height) - 1
+  }
   val showing = if(overlay) "PANEL" else if(prompt == "") mode else if(prompt[0] == ":") "COMMAND" else "SEARCH"
   val hint = if(panelTitle == "Replace") "Space  toggle    Enter  apply checked    Esc  cancel"
     else if(panelTitle == "Previewing") "Tab  edit while preparing    Esc  cancel"

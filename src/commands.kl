@@ -657,7 +657,7 @@ export def configure(file: String): Unit = {
   }
 }
 
-export def execute(text: String, interactive: Boolean = false): Unit = {
+export def execute(text: String, interactive: Boolean = false, insertCaret: Boolean = false): Unit = {
   pluginSelected = false
   val r = parseRange(trimLeft(text))
   val cmd = r.rest
@@ -735,9 +735,9 @@ export def execute(text: String, interactive: Boolean = false): Unit = {
     if(same && dirty() && !force) __fail("Unsaved changes. Use :e! to discard")
     if(same) openDocument(file, true, encoding) else requestOpen(file, interactive, encoding)
   } else if(op == "enew" || op == "new") openDocument("")
-  else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount())
-  else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount())
-  else if(op == "b" || op == "buffer") switchBuffer(if(arg.isInteger()) arg.toInt() - 1 else findBuffer(name))
+  else if(op == "bn" || op == "bnext") switchBuffer((active + 1) % bufferCount(), insertCaret)
+  else if(op == "bp" || op == "bprev") switchBuffer((active + bufferCount() - 1) % bufferCount(), insertCaret)
+  else if(op == "b" || op == "buffer") switchBuffer(if(arg.isInteger()) arg.toInt() - 1 else findBuffer(name), insertCaret)
   else if(op == "bd" || op == "bdelete") closeBuffer(force)
   else if(op == "pin") pinTab()
   else if(op == "reopen") reopenTab()
@@ -760,7 +760,7 @@ export def execute(text: String, interactive: Boolean = false): Unit = {
   else if(op == "ls" || op == "buffers") showBuffers()
   else if(op == "split" || op == "sp" || op == "vsplit" || op == "vs") splitWindow(op == "vsplit" || op == "vs", filePath(arg))
   else if(op == "only" || op == "on") singleWindow()
-  else if(op == "wincmd") focusOther()
+  else if(op == "wincmd") focusOther(insertCaret)
   else if(op == "Ex" || op == "Explore") explore(if(arg == "") dirname(path) else name)
   else if(op == "recent") {
     val entries = recentFiles()
@@ -768,7 +768,7 @@ export def execute(text: String, interactive: Boolean = false): Unit = {
     showPanel("Recent", entries)
   }
   else if(op == "resume") {
-    restoreFiles((item, legacy) => openDocument(item, false, legacy))
+    restoreFiles((item, legacy, reuse) => openDocument(item, reuse, legacy), insertCaret)
     directory = lastRoot()
   }
   else if(op == "newfile") {

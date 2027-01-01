@@ -1,6 +1,7 @@
 module screen
 
 import completion.{Completion}
+import document.{splitPercent}
 import motion.{Pos, matching}
 import preview.{Preview, firstChange}
 import plugins.{languageFor}
@@ -677,8 +678,6 @@ export def render(view: View, width: Int, height: Int): Frame = {
 
 export def fitsPair(width: Int, height: Int, vertical: Boolean): Boolean =
   if(vertical) width >= 50 else height >= 10
-
-export mutable splitPercent: Int = 50
 
 export def panePair(cols: Int, rows: Int, vertical: Boolean): (Pane, Pane) = {
   // One separator cell between columns. In a stack the upper status bar

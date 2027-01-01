@@ -201,7 +201,7 @@ def interact(app: Desktop, work: () => Unit): Unit = {
 def command(app: Desktop, cmd: String): Unit = interact(app, () => {
   val range = visual() && (["duplicate", "moveup", "movedown", "cursors", "fold", "sort", ">", "<"].contains(cmd) || pluginHas(cmd) || filetypeCommands().contains(cmd) && cmd != "Outline" && cmd != "Filetype" && (!endsWith(path, ".kl") || cmd == "Comment"))
   if(!range) resetDesktop()
-  execute(if(range) "'<,'>" + cmd else cmd)
+  execute(if(range) "'<,'>" + cmd else cmd, insertCaret = standard)
   if(range && !pluginSelected && cmd != "cursors") resetInput()
 })
 
@@ -288,11 +288,7 @@ export def visitDirty(app: Desktop, quitting: Boolean, ready: ((Decision) => Uni
   if(saving()) __fail("Save in progress. Ctrl+G to cancel")
   resetDesktop()
   val previous = active
-  def visit(index: Int): Unit = {
-    val cursor = bufferAt(index).state.cursor
-    switchBuffer(index)
-    if(standard) position(cursor, true)
-  }
+  def visit(index: Int): Unit = switchBuffer(index, standard)
   foreach(i in range(0, bufferCount())) if(bufferDirty(i)) {
     visit(i)
     redraw(app)
@@ -470,7 +466,7 @@ def hitPane(cx: Int, cy: Int, press: Boolean): Pane = {
     return Pane { x = 0; y = 0; width = grid.cols; height = grid.rows - 1 }
   val (first, second) = panePair(grid.cols, grid.rows, vertical)
   val inFirst = if(vertical) cx < second.x else cy < second.y
-  if(press && inFirst != activeFirst) { resetInput(); focusOther() }
+  if(press && inFirst != activeFirst) { resetDesktop(); focusOther(standard) }
   if(activeFirst) first else second
 }
 

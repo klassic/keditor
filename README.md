@@ -85,7 +85,9 @@ Toggle the sidebar with View → File tree. Click a folder to expand or collapse
 
 Use `:newfile path` to create an empty file and `:movefile path` to move or rename the current file. Existing destinations are refused. Use `:trash!` to move a saved file to a sibling backup ending in `.deleted-timestamp` and close it. Use `:reopen` immediately to open the backup.
 
-Use `:recent` for recent files and folders. Use `:resume` to reopen files from disk at their previous cursor positions. The editor records paths and positions in `~/.keditor/session.json` on exit. Use `--clean` to skip reading and writing this history. Recover unsaved text with `:recover`.
+Use `:recent` for recent files and folders. Choose **File → Restore last session** or run `:resume` to reopen files from disk with their pins and cursor positions. If you quit with two panes open (File → Quit or `:qa`), the editor restores their sizes, scroll positions and focus. Both panes must show saved files. They can show different parts of the same file. An existing split stays as it is.
+
+The editor records paths and view settings in `~/.keditor/session.json` on exit. Use `--clean` to skip reading and writing this history. Recover unsaved text with `:recover`.
 
 ### Editing Klassic code
 

@@ -42,7 +42,9 @@ VIM AND TERMINAL
   F1  :help          Show this guide
 
 EVERYDAY EDITING
-  :recent  :resume   Recent files and folders, restore previous tabs
+  :recent            Recent files and folders
+  :resume            Restore tabs, pins and split views from disk
+                     Quit with :qa or File > Quit to keep both views
   :recover           Open the last completed draft as an unnamed copy
                      Recent typing can still be waiting for backup
   :Ex folder         Space expands a directory, Enter opens it

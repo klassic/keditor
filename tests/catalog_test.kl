@@ -1,11 +1,12 @@
-import std.file.{temporaryDirectory, write, readAll}
+import std.file.{temporaryDirectory, write, readAll, delete}
 import std.dir.{deleteTree}
 import std.test.{assertEquals, assertFails}
 import std.process.{startProcess}
 import std.env.{getOrElse}
+import std.json.{encode}
 import commands
-import keys.{feed}
-import session.{sendKeys}
+import keys.{feed, pageHeight}
+import session.{sendKeys, editorFrame}
 import document
 import plugins.{pluginHas, customWords}
 import catalog.{restoreCatalog}
@@ -98,12 +99,119 @@ def exercise(dir: String): Unit = {
   feed("enter")
   assert(cp932 && line() == "一")
 }
+
+// Each step starts with fresh process state. The only state shared across
+// launches is the files in this test directory and the session on disk.
+def sessionStep(dir: String, taskName: String): Unit = {
+  val a = dir + "/一.txt"
+  val b = dir + "/二.txt"
+  val rows = "abcdef\n東京の駅前\nabcdef\nabcdef\nabcdef\nabcdef\n"
+  if(taskName == "legacy") {
+    write(a, rows)
+    val name = encode(a)
+    write(dir + "/session.json", """{"files":[{"file":""" + name + ""","row":1,"col":1,"top":0,"left":0,"pinned":true}],"recent":[],"root":"","focus":""" + name + "}")
+  }
+  loadHistory()
+  if(taskName == "stack") {
+    write(a, rows)
+    openDocument(a)
+    execute("pin")
+    execute("goto 2:3")
+    top = 1
+    left = 2
+    execute("sp")
+    splitPercent = 35
+    execute("goto 6:5")
+    top = 3
+    left = 1
+    saveHistory()
+    assert(!contains(readAll(dir + "/session.json"), "東京の駅前"))
+    return ()
+  }
+  openBuffer("")
+  if(taskName == "undone") sendKeys("iNote<Esc>u")
+  if(taskName == "unreadable") write(a, "a\u0000b")
+  if(taskName == "shortened") write(a, "短\n")
+  execute("resume", insertCaret = taskName == "standard")
+  if(taskName == "same") {
+    assert(other != null && !vertical && !activeFirst)
+    assertEquals(splitPercent, 35)
+    assertEquals(bufferCount(), 1)
+    assert(pinned(active) && row == 5 && col == 4 && top == 3 && left == 1)
+    editorFrame(90, 21)
+    assertEquals(pageHeight, 12)
+    sendKeys("iX<Esc>")
+    focusOther()
+    assert(activeFirst && row == 1 && col == 2 && top == 1 && left == 2)
+    assertEquals(lines[5], "abcdXef")
+    editorFrame(90, 21)
+    assertEquals(pageHeight, 6)
+    sendKeys("u")
+    assertEquals(fileText(), rows)
+    singleWindow()
+    write(b, "西\n東\n")
+    execute("vs " + b)
+    execute("goto 2:1")
+    execute("set fenc=cp932")
+    execute("w")
+    focusOther()
+    splitPercent = 65
+    saveHistory()
+  } else if(taskName == "pair") {
+    assert(other != null && vertical && activeFirst && splitPercent == 65)
+    assert(bufferCount() == 2 && pinned(active) && active == findBuffer(a))
+    focusOther()
+    assert(cp932 && line() == "東" && row == 1)
+    sendKeys("iX<Esc>")
+    execute("resume")
+    assert(dirty() && line() == "X東" && active == findBuffer(b))
+    assert(other != null && !activeFirst)
+  } else if(taskName == "undone") {
+    assertEquals(bufferCount(), 3)
+    switchBuffer(0)
+    sendKeys("<C-r>")
+    assertEquals(line(), "Note")
+  } else if(taskName == "unreadable") {
+    assert(contains(status, "Binary file"))
+    assert(other == null && bufferCount() == 1 && cp932 && line() == "東")
+    write(a, rows)
+  } else if(taskName == "missing" || taskName == "legacy") {
+    assert(other == null && bufferCount() == 1 && active == findBuffer(a))
+    assertEquals(fileText(), rows)
+    if(taskName == "legacy") assert(pinned(active) && row == 1 && col == 1)
+    if(taskName == "missing") {
+      execute("goto 2:1")
+      col = length(line())
+      execute("vs")
+      execute("goto 6:1")
+      col = length(line())
+      saveHistory()
+    }
+  } else if(taskName == "standard") {
+    assert(row == 5 && col == 6)
+    execute("wincmd", insertCaret = true)
+    assert(row == 1 && col == 5)
+  } else if(taskName == "shortened") {
+    assert(row == 0 && col == 0 && top == 0)
+    focusOther()
+    assert(row == 0 && col == 0 && top == 0)
+  }
+}
+
 if(args().isEmpty()) {
   val root = temporaryDirectory("catalog")
   {
     val child = startProcess("build/catalog_test" + ext, [root], environment = %["KE_STATE_HOME": root, "KE_CONFIG": ""], joinErrors = true)
     val output = child.exchange("")
     if(child.wait() != 0) __fail(output)
+    foreach(taskName in ["stack", "same", "pair", "undone", "unreadable", "missing", "standard", "shortened", "legacy"]) {
+      if(taskName == "missing") delete(root + "/二.txt")
+      val step = startProcess("build/catalog_test" + ext, [root, taskName], environment = %["KE_STATE_HOME": root], joinErrors = true)
+      val detail = step.exchange("")
+      if(step.wait() != 0) __fail(taskName + " " + detail)
+    }
+    println("Session restart restored shared and separate panes, focus, size and CP932")
   } cleanup deleteTree(root)
   println("Plugin inspection, settings, diagnostics, enable/disable, reload and removal passed")
-} else exercise(args()[0])
+} else if(args().size() == 2) sessionStep(args()[0], args()[1])
+else exercise(args()[0])

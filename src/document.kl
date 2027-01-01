@@ -69,17 +69,18 @@ export record Window { index: Int; cursor: Pos; top: Int; left: Int }
 export mutable other: Window? = null
 export mutable vertical: Boolean = true
 export mutable activeFirst: Boolean = true
+export mutable splitPercent: Int = 50
 
 export def windowHere(): Window = Window { index = active; cursor = here(); top; left }
 
 export def windowBuffer(w: Window): Buffer = if(w.index == active) park() else buffers[w.index]
 
-export def focusOther(): Unit = {
+export def focusOther(insertCaret: Boolean = false): Unit = {
   val w = other ?? return ()
   other = windowHere()
   activeFirst = !activeFirst
   switchBuffer(w.index)
-  position(w.cursor)
+  position(w.cursor, insertCaret)
   top = w.top
   left = w.left
 }
@@ -105,14 +106,14 @@ export def position(p: Pos, inserting: Boolean = false): Unit = {
 
 def snapshot(): Revision = Revision { lines; cursor = here(); id = revision; eol; crlf; bom; cp932 }
 
-def restore(s: Revision): Unit = {
+def restore(s: Revision, insertCaret: Boolean = false): Unit = {
   lines = s.lines
   revision = s.id
   eol = s.eol
   crlf = s.crlf
   bom = s.bom
   cp932 = s.cp932
-  position(s.cursor)
+  position(s.cursor, insertCaret)
 }
 
 // A complete replacement owns its array and can become the editable copy
@@ -146,7 +147,7 @@ def park(): Buffer = Buffer {
   undo = undoStack; redo = redoStack; marks; top; left
 }
 
-def resume(b: Buffer): Unit = {
+def resume(b: Buffer, insertCaret: Boolean = false): Unit = {
   path = b.path
   saved = b.saved
   original = b.original
@@ -159,7 +160,7 @@ def resume(b: Buffer): Unit = {
   marks = b.marks
   top = b.top
   left = b.left
-  restore(b.state)
+  restore(b.state, insertCaret)
 }
 
 // Plugin replies replace the line array. Keep both history stacks independent
@@ -174,17 +175,16 @@ export def withSaveRollback(write: () => Unit): Unit = {
     committed = true
   } cleanup {
     if(!committed) {
-      resume(before)
-      position(before.state.cursor, true)
+      resume(before, true)
     }
   }
 }
 
-export def switchBuffer(index: Int): Unit = {
+export def switchBuffer(index: Int, insertCaret: Boolean = false): Unit = {
   if(index < 0 || index >= buffers.size()) __fail("No such buffer")
   buffers[active] = park()
   active = index
-  resume(buffers[index])
+  resume(buffers[index], insertCaret)
 }
 
 export def bufferAt(i: Int): Buffer = if(i == active) park() else buffers[i]
