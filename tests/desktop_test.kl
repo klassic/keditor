@@ -69,6 +69,7 @@ val otherFile = folder + "/words.kl"
     val (w, h) = canvasSize(app.paper)
     println("Resized window #{windowSize(app.win)} canvas #{w} x #{h}")
     assert(w > 500 && h > 240)
+    if(hasEnv("OS") && getEnv("OS") == "Windows_NT") assert(w < 1060 && h < 666)
     send("Ctrl+I")
     assert(isVisible(app.area.field))
     insertText(app.area.field, "未確定")

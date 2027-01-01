@@ -9,6 +9,7 @@ import session.{sendKeys}
 import document
 import plugins.{pluginHas, customWords}
 import catalog.{restoreCatalog}
+import recent.{loadHistory, saveHistory}
 import edit.{mode}
 import omni.{compiler}
 
@@ -64,6 +65,24 @@ def exercise(dir: String): Unit = {
   assertEquals(fileText(), before)
   assert(Dir#isFile(manifest))
   assertEquals(trim(readAll(dir + "/plugins.json")), "[]")
+  loadHistory()
+  val name = dir + "/文書.txt"
+  write(name, "一\n二三\n")
+  openDocument(name)
+  execute("goto 2:2")
+  execute("pin")
+  saveHistory()
+  execute("pin")
+  execute("bd")
+  loadHistory()
+  execute("resume")
+  assertEquals(row, 1)
+  assertEquals(col, 1)
+  assert(pinned(active))
+  execute("recent")
+  assertEquals(panel.size(), 1)
+  feed("enter")
+  assertEquals(line(), "二三")
 }
 if(args().isEmpty()) {
   val root = temporaryDirectory("catalog")

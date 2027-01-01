@@ -45,11 +45,29 @@ Press Ctrl-H in Standard mode or choose Edit → Find and replace. Enter a searc
 
 In Vim or the terminal use `:preview [iw] Tokyo => 東京`. The optional flags are `i` for case-insensitive, `w` for whole words, and `r` for regular expressions with captures such as `\1`. Run the command from Visual mode to limit it to the selection. Move with j/k, toggle with Space, then press Enter to apply or Esc to cancel.
 
+### Editing long documents
+
+Use Ctrl-Shift-P to filter the command palette by name. In Standard mode use Ctrl-Space for Klassic completion. In Vim mode press Ctrl-X then Ctrl-O.
+
+View → Settings also controls wrapping, whitespace marks, indentation guides, automatic indentation and bracket insertion. In the terminal use `:set wrap list guides autoindent pairs matchpairs`. Prefix an option with no to switch it off, as in `:set nowrap`. Wrapping leaves the saved text untouched. Lines over 64 KiB skip wrapping and syntax colors to limit rendering work.
+
+| Action | Example |
+| --- | --- |
+| Type at the start of lines 2 through 5 | Run `:2,5cursors 1`, type and press Esc. This supports single-line input |
+| Duplicate or move a range of lines | `:2,5duplicate`, `:2,5moveup`, `:2,5movedown` |
+| Collapse and expand a range | `:2,5fold`, `:unfold`. Editing clears the fold |
+
 ### Working across files
 
 Choose File → Choose folder or run `:Ex directory`, then press Esc to return to the document. Use `:find mkl` to match those letters in order in relative paths. Use `:grep station` to search saved files, or `:grep [.kl] station` to filter by suffix. Searches skip hidden entries and links and stop at 5,000 matching lines. In the terminal press Enter to continue a long scan or Esc to cancel.
 
 Press Enter on a result to jump there. Use `:results` for the list and `:back` for your original position. Use `:goto 12:4` for line 12, character 4. Drag a tab or run `:tabmove 2` to reorder it. Use `:pin` to toggle close protection and `:reopen` to reopen a closed file from disk.
+
+Toggle the sidebar with View → File tree. Click a folder to expand or collapse it, or the heading to refresh. Drag the sidebar edge or a split divider to resize it. In the `:Ex` browser press Space on a folder to toggle it.
+
+Use `:newfile path` to create an empty file and `:movefile path` to move or rename the current file. Existing destinations are refused. Use `:trash!` to move a saved file to a sibling backup ending in `.deleted-timestamp` and close it. Use `:reopen` immediately to open the backup.
+
+Use `:recent` for recent files and folders. Use `:resume` to reopen files from disk at their previous cursor positions. The editor records paths and positions in `~/.keditor/session.json` on exit. Use `--clean` to skip reading and writing this history. Recover unsaved text with `:recover`.
 
 ### Editing Klassic code
 

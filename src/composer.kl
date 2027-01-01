@@ -14,8 +14,11 @@ mutable sourceCol = -1
 export record EditorArea { paper: Widget; field: Widget }
 
 export def editorArea(win: Widget): EditorArea = {
-  val holder = panel(win).grow()
+  // Otherwise each placed canvas becomes the panel's minimum size and
+  // the window can grow but can no longer shrink.
   val windows = hasEnv("OS") && getEnv("OS") == "Windows_NT"
+  val holder = panel(win).grow()
+  if(windows) { holder.width(300).height(180); () }
   val front = if(windows) textField(holder) else null
   val paper = canvas(holder, 300, 180)
   val field = front ?? textField(holder)

@@ -637,7 +637,7 @@ def finishFrame(view: View, placement: Viewport, p: Palette, cols: Int, rows: In
     val space = cols - displayWidth(pending)
     val menu = view.menu
     val hint = if(menu == null && view.status == "" && view.row >= 0 && view.row < view.lines.size() && view.lines[view.row].byteLength() > 65536)
-      "Line over 64 KiB • syntax coloring and automatic completion off to keep scrolling responsive"
+      "Line over 64 KiB • wrap, syntax and auto-completion off for speed"
       else if(menu == null) view.status else {
         val index = if(menu.selected < 0) "" else "#{menu.selected + 1}/"
         val detail = menu.items[max(0, menu.selected)].detail
